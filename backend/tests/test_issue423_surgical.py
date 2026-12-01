@@ -10,7 +10,7 @@ BODY = b"<edmx:Edmx/>"
 
 def test_issue423_surgical(clean_database, monkeypatch):
     secret = "s3cr3t"
-    monkeypatch.setenv("AIDW_423_SECRET", secret)
+    monkeypatch.setenv("SOURCE_SECRET_AIDW_423_SECRET", secret)
     auth = "Basic " + base64.b64encode(b"svc:" + secret.encode()).decode()
 
     class H(BaseHTTPRequestHandler):
@@ -45,7 +45,7 @@ def test_issue423_surgical(clean_database, monkeypatch):
                 "INSERT INTO source_credentials(id,source_id,auth_scheme,"
                 "principal,secret_ref,name,created_at)"
                 " VALUES(%s,%s,%s,%s,%s,%s,NOW())",
-                (sid + "d", sid, "basic", "svc", "AIDW_423_SECRET", "p"),
+                (sid + "d", sid, "basic", "svc", "SOURCE_SECRET_AIDW_423_SECRET", "p"),
             )
         assert _fetch_metadata(base + "/$metadata") == BODY
     finally:

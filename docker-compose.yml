@@ -108,6 +108,8 @@ services:
       # rotation orphans every entry. Generate `openssl rand -base64 48`, custody it offline
       # like a DB backup. See docs/BEHAVIORAL-ARCHITECTURE.md (Suppression) and .env.example.
       AIDW_SUPPRESSION_PEPPER: ${AIDW_SUPPRESSION_PEPPER:-}
+      # Allowlist of env-var prefixes an egress secret reference may name (see .env.example).
+      SECRET_REF_PREFIXES: ${SECRET_REF_PREFIXES:-SOURCE_SECRET_}
     depends_on:
       db:
         condition: service_healthy
@@ -160,6 +162,8 @@ services:
       # Leave UNSET until the first deletion request; WRITE-ONCE thereafter.
       # See the backend service above, docs/BEHAVIORAL-ARCHITECTURE.md (Suppression), .env.example.
       AIDW_SUPPRESSION_PEPPER: ${AIDW_SUPPRESSION_PEPPER:-}
+      # Allowlist of env-var prefixes an egress secret reference may name (see .env.example).
+      SECRET_REF_PREFIXES: ${SECRET_REF_PREFIXES:-SOURCE_SECRET_}
     depends_on:
       db:
         condition: service_healthy

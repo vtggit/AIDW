@@ -116,8 +116,10 @@ def test_issue435_freeform(client, admin_headers, user_headers, monkeypatch):
     _create_config(client, admin_headers, source_id, "$metadata")
 
     # --- Case 1: credential present -> fetch succeeds -> status 'ok' --------
-    monkeypatch.setenv("ISSUE435_SECRET", "topsecret")
-    _create_credential(client, admin_headers, source_id, "ISSUE435_SECRET")
+    monkeypatch.setenv("SOURCE_SECRET_ISSUE435_SECRET", "topsecret")
+    _create_credential(
+        client, admin_headers, source_id, "SOURCE_SECRET_ISSUE435_SECRET"
+    )
     test_id = _create_test(client, admin_headers, source_id)
 
     # Pin the reuse: capture the ORIGINAL fetch_bytes BEFORE patching, then
@@ -149,7 +151,7 @@ def test_issue435_freeform(client, admin_headers, user_headers, monkeypatch):
     assert calls[0] == f"{endpoint}/$metadata", calls
 
     # --- Case 2: env var unset -> auth failure -> status 'auth_failed' ------
-    monkeypatch.delenv("ISSUE435_SECRET", raising=False)
+    monkeypatch.delenv("SOURCE_SECRET_ISSUE435_SECRET", raising=False)
     resp2 = client.post(f"/api/connection-tests/{test_id}/run", headers=admin_headers)
     assert resp2.status_code == 200, resp2.text
     body2 = resp2.json()

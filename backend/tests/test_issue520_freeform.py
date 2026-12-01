@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from app.db.connection import get_cursor
 from app.egress.http import credential_for_url, fetch_bytes
 
-_SECRET_REF = "AIDW_TEST_EGRESS_SECRET_520"
+_SECRET_REF = "SOURCE_SECRET_AIDW_TEST_EGRESS_SECRET_520"
 _SENTINEL_SECRET = "SENTINEL-SECRET-520-DO-NOT-LEAK"
 
 

@@ -26,6 +26,20 @@ from app.egress import SecretRefInvalid, SecretUnavailable
 _SECRET_REF_PATTERN = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
 
 
+def allowed_prefixes() -> tuple[str, ...]:
+    """Return the prefixes a secret reference must start with.
+
+    ``SECRET_REF_PREFIXES`` is a comma-separated allowlist read at call time.
+    When it is unset, or no part survives stripping, only the default
+    ``SOURCE_SECRET_`` prefix is allowed.
+    """
+    raw = os.environ.get("SECRET_REF_PREFIXES")
+    if raw is None:
+        return ("SOURCE_SECRET_",)
+    parts = tuple(part.strip() for part in raw.split(",") if part.strip())
+    return parts or ("SOURCE_SECRET_",)
+
+
 def resolve_secret(secret_ref: str) -> str:
     """Resolve a secret reference to the value of the named environment variable.
 
@@ -51,6 +65,14 @@ def resolve_secret(secret_ref: str) -> str:
         raise SecretRefInvalid(
             f"Invalid secret reference: {secret_ref!r} does not match "
             "the required pattern ^[A-Z][A-Z0-9_]{2,63}$."
+        )
+
+    # Restrict resolvable names to the allowlist so a stored reference can
+    # never read an arbitrary environment variable by name.
+    if not any(secret_ref.startswith(prefix) for prefix in allowed_prefixes()):
+        raise SecretRefInvalid(
+            f"Invalid secret reference: {secret_ref!r} does not start with an "
+            "allowed prefix (see SECRET_REF_PREFIXES)."
         )
 
     value = os.environ.get(secret_ref)

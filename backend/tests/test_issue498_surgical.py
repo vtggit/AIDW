@@ -59,7 +59,7 @@ def _make_credential_row(**overrides):
         "name": "test-cred",
         "auth_scheme": "basic",
         "principal": "admin",
-        "secret_ref": "TEST_SECRET_VAR",
+        "secret_ref": "SOURCE_SECRET_TEST_SECRET_VAR",
         "token_endpoint": None,
         "source_id": 1,
         "created_at": "2024-01-01T00:00:00",
@@ -100,8 +100,8 @@ def test_issue498_surgical(monkeypatch, http_server):
         monkeypatch.setattr(egress_http, "credential_for_url", lambda u: row)
 
     # --- Case 1: unset env var → SecretUnavailableAuthError ---
-    monkeypatch.delenv("TEST_SECRET_VAR", raising=False)
-    _patch_credential(_make_credential_row(secret_ref="TEST_SECRET_VAR"))
+    monkeypatch.delenv("SOURCE_SECRET_TEST_SECRET_VAR", raising=False)
+    _patch_credential(_make_credential_row(secret_ref="SOURCE_SECRET_TEST_SECRET_VAR"))
     with pytest.raises(egress_http.SecretUnavailableAuthError) as exc_info:
         egress_http.fetch_bytes(url)
     assert isinstance(exc_info.value, egress_http.EgressAuthError)
@@ -110,8 +110,8 @@ def test_issue498_surgical(monkeypatch, http_server):
     assert "s3cret" not in str(exc_info.value)
 
     # --- Case 2: empty env var → SecretUnavailableAuthError ---
-    monkeypatch.setenv("TEST_SECRET_VAR", "")
-    _patch_credential(_make_credential_row(secret_ref="TEST_SECRET_VAR"))
+    monkeypatch.setenv("SOURCE_SECRET_TEST_SECRET_VAR", "")
+    _patch_credential(_make_credential_row(secret_ref="SOURCE_SECRET_TEST_SECRET_VAR"))
     with pytest.raises(egress_http.SecretUnavailableAuthError) as exc_info:
         egress_http.fetch_bytes(url)
     assert isinstance(exc_info.value, egress_http.EgressAuthError)
@@ -143,7 +143,7 @@ def test_issue498_surgical(monkeypatch, http_server):
     assert len(recorder.requests) == 0
 
     # --- Case 6: empty principal → EgressAuthError ---
-    monkeypatch.setenv("TEST_SECRET_VAR", "s3cret")
+    monkeypatch.setenv("SOURCE_SECRET_TEST_SECRET_VAR", "s3cret")
     _patch_credential(_make_credential_row(principal=""))
     with pytest.raises(egress_http.EgressAuthError) as exc_info:
         egress_http.fetch_bytes(url)
@@ -158,9 +158,11 @@ def test_issue498_surgical(monkeypatch, http_server):
     assert "s3cret" not in str(exc_info.value)
 
     # --- Positive control: well-formed credential → one request, Basic auth ---
-    monkeypatch.setenv("TEST_SECRET_VAR", "s3cret")
+    monkeypatch.setenv("SOURCE_SECRET_TEST_SECRET_VAR", "s3cret")
     _patch_credential(
-        _make_credential_row(principal="admin", secret_ref="TEST_SECRET_VAR")
+        _make_credential_row(
+            principal="admin", secret_ref="SOURCE_SECRET_TEST_SECRET_VAR"
+        )
     )
     result = egress_http.fetch_bytes(url)
     assert result == b"ok"

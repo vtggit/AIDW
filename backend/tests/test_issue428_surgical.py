@@ -56,7 +56,7 @@ def _insert_row(cur, table: str, values: dict) -> None:
 
 def test_issue428_surgical(clean_database, monkeypatch):
     principal, secret = "svc", "topsecret"
-    ref = "AIDW_TEST_SECRET"
+    ref = "SOURCE_SECRET_AIDW_TEST_SECRET"
     monkeypatch.setenv(ref, secret)
     auth = "Basic " + base64.b64encode(f"{principal}:{secret}".encode()).decode()
     body = b'{"value": [{"id": "1"}]}'

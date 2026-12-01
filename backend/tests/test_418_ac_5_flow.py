@@ -26,15 +26,15 @@ _KNOWN_SECRET = "s3cr3t-value-418"
 
 def test_418_ac_5_round_trips(monkeypatch):
     """A well-formed reference round-trips to the env var's content."""
-    monkeypatch.setenv("EGRESS_TEST_SECRET", _KNOWN_SECRET)
-    assert resolve_secret("EGRESS_TEST_SECRET") == _KNOWN_SECRET
+    monkeypatch.setenv("SOURCE_SECRET_EGRESS_TEST_SECRET", _KNOWN_SECRET)
+    assert resolve_secret("SOURCE_SECRET_EGRESS_TEST_SECRET") == _KNOWN_SECRET
 
 
 def test_418_ac_5_invalid_ref_raises_and_does_not_leak(monkeypatch):
     """Invalid references raise SecretRefInvalid without leaking the secret."""
     # The variable is set so that, if the code path were wrong, the value
     # would be available to leak — proving the message stays clean.
-    monkeypatch.setenv("EGRESS_TEST_SECRET", _KNOWN_SECRET)
+    monkeypatch.setenv("SOURCE_SECRET_EGRESS_TEST_SECRET", _KNOWN_SECRET)
 
     invalid_refs = [
         "lowercase",  # lowercase
@@ -50,17 +50,17 @@ def test_418_ac_5_invalid_ref_raises_and_does_not_leak(monkeypatch):
 
 def test_418_ac_5_missing_var_raises_and_does_not_leak(monkeypatch):
     """A missing variable raises SecretUnavailable without leaking the secret."""
-    monkeypatch.delenv("EGRESS_TEST_SECRET", raising=False)
+    monkeypatch.delenv("SOURCE_SECRET_EGRESS_TEST_SECRET", raising=False)
     with pytest.raises(SecretUnavailable) as excinfo:
-        resolve_secret("EGRESS_TEST_SECRET")
+        resolve_secret("SOURCE_SECRET_EGRESS_TEST_SECRET")
     assert isinstance(excinfo.value, EgressError)
     assert _KNOWN_SECRET not in str(excinfo.value)
 
 
 def test_418_ac_5_empty_var_raises_and_does_not_leak(monkeypatch):
     """An empty variable raises SecretUnavailable without leaking the secret."""
-    monkeypatch.setenv("EGRESS_TEST_SECRET", "")
+    monkeypatch.setenv("SOURCE_SECRET_EGRESS_TEST_SECRET", "")
     with pytest.raises(SecretUnavailable) as excinfo:
-        resolve_secret("EGRESS_TEST_SECRET")
+        resolve_secret("SOURCE_SECRET_EGRESS_TEST_SECRET")
     assert isinstance(excinfo.value, EgressError)
     assert _KNOWN_SECRET not in str(excinfo.value)
