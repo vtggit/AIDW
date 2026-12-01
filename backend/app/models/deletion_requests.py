@@ -1,6 +1,26 @@
 """DeletionRequest data models."""
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class DeletionRequestIntake(BaseModel):
+    """Intake payload for a new deletion request.
+
+    Only what the requester can state: name, dataset, subject key and
+    reason. Status is pinned to "received" (the field may be left out),
+    and any other field is rejected — the workflow columns are always
+    stored empty and filled by the request lifecycle.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1)
+    dataset_id: str | None = Field(default=None)
+    subject_key: str | None = Field(default=None)
+    reason: str | None = Field(default=None)
+    status: Literal["received"] = Field(default="received")
 
 
 class DeletionRequestCreate(BaseModel):
