@@ -1,5 +1,9 @@
 """Field-flow test — deletion_request_id (FK -> deletion_requests) round-trips through the suppression_entries API."""
 
+from app.repositories.suppression_entries_postgres_repository import (
+    SuppressionEntryPostgresRepository,
+)
+
 
 def test_suppression_entries_deletion_request_id_round_trips(client, admin_headers):
     parent = client.post(
@@ -9,9 +13,8 @@ def test_suppression_entries_deletion_request_id_round_trips(client, admin_heade
     parent_id = parent.json()["id"]
     body = {"name": "test"}
     body["deletion_request_id"] = parent_id
-    created = client.post("/api/suppression-entries", json=body, headers=admin_headers)
-    assert created.status_code == 201, created.text
-    _id = created.json()["id"]
+    created = SuppressionEntryPostgresRepository().create(body)
+    _id = created["id"]
     listing = client.get("/api/suppression-entries", headers=admin_headers)
     assert listing.status_code == 200, listing.text
     row = next((r for r in listing.json() if r.get("id") == _id), None)

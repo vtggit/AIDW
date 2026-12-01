@@ -21,6 +21,9 @@ import json
 import urllib.parse
 
 from app.ingest.service import _max_rows_per_run
+from app.repositories.delta_cursors_postgres_repository import (
+    DeltaCursorPostgresRepository,
+)
 
 ENDPOINT = "https://svc.example/odata"
 
@@ -403,16 +406,14 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
         for f in client.get("/api/discovered-fields", headers=admin_headers).json()
         if f["dataset_id"] == did
     }
-    client.post(
-        "/api/delta-cursors",
-        json={
+    DeltaCursorPostgresRepository().create(
+        {
             "name": "cursor:amp",
             "pipeline_id": pid,
             "cursor_field_id": fields["ShipCountry"]["id"],
             "cursor_kind": "string",
             "cursor_value": "A&B",
-        },
-        headers=admin_headers,
+        }
     )
     calls = _arm(client, admin_headers, monkeypatch, [_page([_row(1, t1)])])
     body = _run(client, admin_headers, pid)

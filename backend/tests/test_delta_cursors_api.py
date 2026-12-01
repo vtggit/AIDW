@@ -1,89 +1,91 @@
-"""DeltaCursor API CRUD tests (real Postgres)."""
+"""DeltaCursor API tests (real Postgres).
+
+The routes are read-only: POST, PUT and DELETE no longer exist, so they
+answer 405 for anyone, admin included.
+"""
+
+from app.repositories.delta_cursors_postgres_repository import (
+    DeltaCursorPostgresRepository,
+)
 
 
 def test_delta_cursor_list_unauthenticated_returns_401(client):
     assert client.get("/api/delta-cursors").status_code == 401
 
 
-def test_delta_cursor_create_requires_name(client, admin_headers):
+def test_delta_cursor_create_returns_405(client, admin_headers):
     r = client.post("/api/delta-cursors", json={}, headers=admin_headers)
-    assert r.status_code in (400, 422)
+    assert r.status_code == 405
 
 
-def test_delta_cursor_create_non_admin_returns_403(client, user_headers):
+def test_delta_cursor_create_non_admin_returns_405(client, user_headers):
     assert (
         client.post(
             "/api/delta-cursors", json={"name": "x"}, headers=user_headers
         ).status_code
-        == 403
+        == 405
     )
 
 
-def test_delta_cursor_bad_pipeline_fk_returns_422(client, admin_headers):
-    r = client.post(
-        "/api/delta-cursors",
-        json={"name": "c", "pipeline_id": "no-such-pipeline"},
+def test_delta_cursor_update_returns_405(client, admin_headers):
+    r = client.put(
+        "/api/delta-cursors/nope",
+        json={"cursor_value": "v"},
         headers=admin_headers,
     )
-    assert r.status_code == 422
+    assert r.status_code == 405
 
 
-def test_delta_cursor_out_of_enum_kind_returns_422(client, admin_headers):
-    r = client.post(
-        "/api/delta-cursors",
-        json={"name": "c", "cursor_kind": "vibes"},
-        headers=admin_headers,
+def test_delta_cursor_update_non_admin_returns_405(client, user_headers):
+    assert (
+        client.put(
+            "/api/delta-cursors/nope",
+            json={"cursor_value": "v"},
+            headers=user_headers,
+        ).status_code
+        == 405
     )
-    assert r.status_code == 422
 
 
-def test_delta_cursor_duplicate_pipeline_returns_409(client, admin_headers):
-    """UNIQUE(pipeline_id) — one live cursor per pipeline."""
-    pid = client.post(
-        "/api/pipelines", json={"name": "p-dup"}, headers=admin_headers
-    ).json()["id"]
-    first = client.post(
-        "/api/delta-cursors",
-        json={"name": "c1", "pipeline_id": pid},
-        headers=admin_headers,
+def test_delta_cursor_delete_returns_405(client, admin_headers):
+    assert (
+        client.delete("/api/delta-cursors/nope", headers=admin_headers).status_code
+        == 405
     )
-    assert first.status_code == 201
-    second = client.post(
-        "/api/delta-cursors",
-        json={"name": "c2", "pipeline_id": pid},
-        headers=admin_headers,
-    )
-    assert second.status_code == 409
 
 
-def test_delta_cursors_crud(client, admin_headers, user_headers):
-    """Full create -> read -> update(PUT) -> list -> delete round-trip; every field persists."""
-    r = client.post(
-        "/api/delta-cursors",
-        json={"name": "orders-cursor", "cursor_kind": "timestamp"},
-        headers=admin_headers,
+def test_delta_cursor_delete_non_admin_returns_405(client, user_headers):
+    assert (
+        client.delete("/api/delta-cursors/nope", headers=user_headers).status_code
+        == 405
     )
-    assert r.status_code == 201
-    created = r.json()
-    entity_id = created["id"]
-    assert created["cursor_kind"] == "timestamp"
-    assert created["cursor_value"] is None
+
+
+def test_delta_cursors_read(client, admin_headers, user_headers):
+    """A row seeded through the repository: a non-admin reads it by id and in the
+    listing; PUT and DELETE answer 405 for an admin and the row reads the same
+    afterwards."""
+    seeded = DeltaCursorPostgresRepository().create(
+        {"name": "orders-cursor", "cursor_kind": "timestamp"}
+    )
+    entity_id = seeded["id"]
     got = client.get(f"/api/delta-cursors/{entity_id}", headers=user_headers)
     assert got.status_code == 200 and got.json()["id"] == entity_id
+    row = got.json()
+    assert row["cursor_kind"] == "timestamp"
+    assert row["cursor_value"] is None
+    listing = client.get("/api/delta-cursors", headers=user_headers)
+    assert listing.status_code == 200
+    assert any(x["id"] == entity_id for x in listing.json())
     upd = client.put(
         f"/api/delta-cursors/{entity_id}",
         json={"cursor_value": "2026-01-01T00:00:00Z", "cursor_kind": "string"},
         headers=admin_headers,
     )
-    assert upd.status_code == 200
-    updated = upd.json()
-    assert updated["cursor_value"] == "2026-01-01T00:00:00Z"
-    assert updated["cursor_kind"] == "string"
+    assert upd.status_code == 405
+    dele = client.delete(f"/api/delta-cursors/{entity_id}", headers=admin_headers)
+    assert dele.status_code == 405
+    after = client.get(f"/api/delta-cursors/{entity_id}", headers=user_headers)
+    assert after.status_code == 200 and after.json() == row
     listing = client.get("/api/delta-cursors", headers=user_headers)
     assert any(x["id"] == entity_id for x in listing.json())
-    dele = client.delete(f"/api/delta-cursors/{entity_id}", headers=admin_headers)
-    assert dele.status_code == 204
-    assert (
-        client.get(f"/api/delta-cursors/{entity_id}", headers=admin_headers).status_code
-        == 404
-    )

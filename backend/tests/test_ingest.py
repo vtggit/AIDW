@@ -17,6 +17,9 @@ from app.ingest.mapper import (
     normalize_cursor_value,
     parse_rows,
 )
+from app.repositories.delta_cursors_postgres_repository import (
+    DeltaCursorPostgresRepository,
+)
 
 # --------------------------------------------------------------------------- pure helpers
 
@@ -458,9 +461,9 @@ def test_full_page_tie_is_not_lost_across_runs(client, admin_headers, monkeypatc
 def test_poisoned_watermark_records_failed_run_not_500(
     client, admin_headers, monkeypatch
 ):
-    """An unrenderable watermark (here: kind=numeric with a non-numeric value, reachable via the
-    delta-cursor CRUD) must land ON the run as status=failed — never a 500 that leaves the run
-    stuck at status='running'."""
+    """An unrenderable watermark (here: kind=numeric with a non-numeric value, seeded through
+    the delta-cursor repository) must land ON the run as status=failed — never a 500 that
+    leaves the run stuck at status='running'."""
     sid = _discovered(client, admin_headers, monkeypatch)
     pid, _did = _make_pipeline(client, admin_headers, sid)
     order_id_field = next(
@@ -468,16 +471,14 @@ def test_poisoned_watermark_records_failed_run_not_500(
         for f in client.get("/api/discovered-fields", headers=admin_headers).json()
         if f["name"] == "OrderID" and f["dataset_id"] == _did
     )
-    client.post(
-        "/api/delta-cursors",
-        json={
+    DeltaCursorPostgresRepository().create(
+        {
             "name": "poisoned",
             "pipeline_id": pid,
             "cursor_field_id": order_id_field,
             "cursor_kind": "numeric",
             "cursor_value": "not-a-number",
-        },
-        headers=admin_headers,
+        }
     )
     _arm(client, admin_headers, monkeypatch, [_PAGE_1])
 
