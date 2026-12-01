@@ -441,7 +441,7 @@ def test_issue820_freeform(client, admin_headers, caplog):
     # ------------------------------------------------------------------
     # Criterion: the 0105 migration downgrades and upgrades cleanly.
     # ------------------------------------------------------------------
-    _alembic("downgrade", "-1")
+    _alembic("downgrade", "-2")
     try:
         assert "last_used_at" not in _columns()
     finally:

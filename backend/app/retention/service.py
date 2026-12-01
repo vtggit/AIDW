@@ -43,6 +43,7 @@ _SWEEPABLE = {
     "runs": (False, _TERMINAL_ONLY),
     "discovery_runs": (False, _TERMINAL_ONLY),
     "ingested_records": (True, None),
+    "ingested_payloads": (True, None),
     "field_profiles": (False, None),
 }
 
