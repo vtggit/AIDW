@@ -30,21 +30,25 @@ from app.retention.planner import plan_sweep
 
 logger = logging.getLogger(__name__)
 
-# The ONLY sweepable tables: table_class -> (has dataset_id, extra WHERE fragment). The policy's
-# table_class is CHECK-constrained to this same set in the DB; the closed allowlist here keeps
-# raw identifiers impossible in the DELETE even if the two ever drift. Run-spine tables carry a
-# LIFECYCLE guard: `runs` is also the ingest worker's live queue (a pending row IS queued work,
-# a running row is in-flight evidence) and discovery_runs mirrors that lifecycle — retention
-# sweeps age out TERMINAL rows only, never live/queued ones. NULL-status rows stay sweepable
-# (they are results, not queue entries).
+# The ONLY sweepable tables: table_class -> (has dataset_id, extra WHERE fragment, age column).
+# The age column is what the sweep compares against the cutoff; like the table name it comes
+# from this allowlist, never from input. The upserted classes age by their last-seen column
+# (updated_at, or ingested_at for payloads): ingestion and profiling rewrite those rows in
+# place, so their created_at is only when a row was first seen. The policy's table_class is
+# CHECK-constrained to this same set in the DB; the closed allowlist here keeps raw identifiers
+# impossible in the DELETE even if the two ever drift. Run-spine tables carry a LIFECYCLE guard:
+# `runs` is also the ingest worker's live queue (a pending row IS queued work, a running row is
+# in-flight evidence) and discovery_runs mirrors that lifecycle — retention sweeps age out
+# TERMINAL rows only, never live/queued ones. NULL-status rows stay sweepable (they are results,
+# not queue entries).
 _TERMINAL_ONLY = "AND (status IS NULL OR status NOT IN ('pending', 'running'))"
 _SWEEPABLE = {
-    "connection_tests": (False, None),
-    "runs": (False, _TERMINAL_ONLY),
-    "discovery_runs": (False, _TERMINAL_ONLY),
-    "ingested_records": (True, None),
-    "ingested_payloads": (True, None),
-    "field_profiles": (False, None),
+    "connection_tests": (False, None, "created_at"),
+    "runs": (False, _TERMINAL_ONLY, "created_at"),
+    "discovery_runs": (False, _TERMINAL_ONLY, "created_at"),
+    "ingested_records": (True, None, "updated_at"),
+    "ingested_payloads": (True, None, "ingested_at"),
+    "field_profiles": (False, None, "updated_at"),
 }
 
 
@@ -154,7 +158,7 @@ def _do_sweep(run_id: str) -> None:
     if table not in _SWEEPABLE:
         _fail_precondition(run_id, f"table class {table!r} is not sweepable")
         return
-    has_dataset, lifecycle_guard = _SWEEPABLE[table]
+    has_dataset, lifecycle_guard, age_column = _SWEEPABLE[table]
     if policy["action"] != "purge":
         _fail_precondition(
             run_id,
@@ -162,7 +166,7 @@ def _do_sweep(run_id: str) -> None:
         )
         return
 
-    where, params = "created_at < %s", [cutoff]
+    where, params = f'"{age_column}" < %s', [cutoff]
     if lifecycle_guard:
         where += (
             " " + lifecycle_guard
@@ -182,8 +186,8 @@ def _do_sweep(run_id: str) -> None:
         params.append(policy["dataset_id"])
 
     with get_cursor() as cur:
-        # `table` and the guard fragment come from the closed _SWEEPABLE allowlist above —
-        # never from input. DELETE + audit record: one transaction, atomic.
+        # `table`, the guard fragment and the age column come from the closed _SWEEPABLE
+        # allowlist above — never from input. DELETE + audit record: one transaction, atomic.
         cur.execute(f'DELETE FROM "{table}" WHERE {where}', params)
         purged = cur.rowcount
         cur.execute(
