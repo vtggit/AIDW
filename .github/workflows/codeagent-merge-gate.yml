@@ -149,13 +149,21 @@ jobs:
             echo "::error::static server never became ready at http://127.0.0.1:8080 — infrastructure failure, no spec ran"
             cat /tmp/static.log; exit 1; }
           cd app/tests
-          npm i @playwright/test@1.57.0 --no-save --no-audit --no-fund
-          npx playwright install --with-deps chromium
           # rc is CAPTURED, not swallowed: the contract gate is the arbiter of the PROOF
           # nodeids in the junit, so unrelated live-stack specs (they assume a real
           # backend and fail 501 against a static server) may be red here without
           # failing the job — but the infra classes below fail it LOUDLY, named.
-          BASE_URL=http://127.0.0.1:8080 npx playwright test && rc=0 || rc=$?
+          # The suite runs in the official Playwright image, which carries the browsers
+          # and their system libraries, as the engine's build gate and AISCP's gate do:
+          # `playwright install --with-deps` on the runner itself fails on ubuntu-26.04.
+          # Host networking reaches the static server; the container runs as the
+          # runner's uid, so the next checkout can clean what it writes. The whole app/
+          # dir is mounted, so a spec that reads ../js/<screen>.js finds it.
+          docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e BASE_URL=http://127.0.0.1:8080 -v "$(dirname "$PWD")":/app -w /app/tests \
+            mcr.microsoft.com/playwright:v1.57.0-noble bash -c \
+            'npm i --prefix "$PWD" @playwright/test@1.57.0 --no-save --no-audit --no-fund --silent && npx playwright test' \
+            && rc=0 || rc=$?
           [ -f report.xml ] || {
             echo "::error::playwright produced no junit (rc=$rc) — an npx/container failure, not a spec verdict"; exit 1; }
           if grep -E 'net::ERR_CONNECTION_|net::ERR_EMPTY_RESPONSE|ECONNREFUSED' report.xml | grep -q '127.0.0.1:8080'; then
