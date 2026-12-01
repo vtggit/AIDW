@@ -52,7 +52,7 @@ def test_issue418_freeform():
     # --- Call-time read: set after a failure resolves on the next call ----
     # (No DB/app fixtures needed; the contract is purely the egress seam.)
     # Use a fresh variable name to avoid coupling to other tests.
-    var = "EGRESS_FREEFORM_SECRET"
+    var = "SOURCE_SECRET_EGRESS_FREEFORM_SECRET"
     import os
 
     # Ensure it starts unset so the missing path is deterministic.

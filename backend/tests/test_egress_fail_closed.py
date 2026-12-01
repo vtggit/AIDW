@@ -29,7 +29,7 @@ from app.egress.policy import EgressDestinationDenied
 # A sentinel secret value that must never appear in any exception message.
 _SENTINEL_SECRET = "SENTINEL-SECRET-VALUE-DO-NOT-LEAK-505"
 # The environment variable name the credential's secret_ref points at.
-_SECRET_REF = "AIDW_TEST_EGRESS_SECRET"
+_SECRET_REF = "SOURCE_SECRET_AIDW_TEST_EGRESS_SECRET"
 
 
 class _RequestRecorder:

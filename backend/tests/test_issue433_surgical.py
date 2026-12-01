@@ -13,7 +13,7 @@ from app.series.dashboard_item_series import _fetch_rows
 def auth_double(monkeypatch):
     principal = "svc-user"
     secret = "s3cr3t"
-    secret_ref = "AIDW_TEST_SECRET"
+    secret_ref = "SOURCE_SECRET_AIDW_TEST_SECRET"
     monkeypatch.setenv(secret_ref, secret)
 
     expected_auth = (

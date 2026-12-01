@@ -47,9 +47,18 @@ def test_issue426_surgical(clean_database, monkeypatch):
                 "INSERT INTO source_credentials (id,name,source_id,auth_scheme,"
                 "principal,secret_ref,created_at,updated_at) "
                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
-                (str(uuid4()), "k", sid, "basic", "svc", "T426", now, now),
+                (
+                    str(uuid4()),
+                    "k",
+                    sid,
+                    "basic",
+                    "svc",
+                    "SOURCE_SECRET_T426",
+                    now,
+                    now,
+                ),
             )
-        monkeypatch.setenv("T426", secret)
+        monkeypatch.setenv("SOURCE_SECRET_T426", secret)
         assert _fetch_page(base + "/odata/Products") == H.body
         did, pid, fid = str(uuid4()), str(uuid4()), str(uuid4())
         with get_cursor() as c:

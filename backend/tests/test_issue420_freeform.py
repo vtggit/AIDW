@@ -18,7 +18,7 @@ from app.egress.http import EgressAuthError, fetch_bytes
 
 EXPECTED_BODY = b"issue420-egress-ok"
 SECRET_VALUE = "s3cr3t-egress-value"
-SECRET_ENV_VAR = "AIDW_ISSUE420_SECRET"
+SECRET_ENV_VAR = "SOURCE_SECRET_AIDW_ISSUE420_SECRET"
 PRINCIPAL = "egress-principal"
 
 

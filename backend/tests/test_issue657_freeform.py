@@ -45,7 +45,7 @@ _TRANSPORT_URL = "http://127.0.0.1:9/metadata"
 
 # Sentinel secret value that must never appear in any exposed error message.
 _SENTINEL_SECRET = "SENTINEL-SECRET-657-DO-NOT-LEAK"
-_SECRET_REF = "ISSUE657_SECRET"
+_SECRET_REF = "SOURCE_SECRET_ISSUE657_SECRET"
 # Raw exception text that must never be copied into a typed error message.
 _RAW_TEXT = "raw-exception-text-must-not-leak"
 

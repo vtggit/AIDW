@@ -34,7 +34,7 @@ class _AuthDouble(BaseHTTPRequestHandler):
 def test_issue430_surgical(clean_database, monkeypatch):
     principal = "chart-reader"
     secret = "s3cret-value"
-    secret_env = "AIDW_TEST_CHART_SECRET"
+    secret_env = "SOURCE_SECRET_AIDW_TEST_CHART_SECRET"
     monkeypatch.setenv(secret_env, secret)
 
     rows_body = json.dumps({"value": [{"id": 1, "qty": 5}]}).encode("utf-8")
