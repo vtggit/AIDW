@@ -6,9 +6,8 @@ from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.models import AuthUser
 from app.governance.lifecycle import WrongState, reject_request, verify_request
 from app.models.deletion_requests import (
-    DeletionRequestCreate,
+    DeletionRequestIntake,
     DeletionRequestResponse,
-    DeletionRequestUpdate,
 )
 from app.repositories.deletion_requests_postgres_repository import (
     DeletionRequestPostgresRepository,
@@ -39,10 +38,12 @@ def list_deletion_requests(
     "", response_model=DeletionRequestResponse, status_code=status.HTTP_201_CREATED
 )
 def create_deletion_request(
-    payload: DeletionRequestCreate,
+    payload: DeletionRequestIntake,
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DeletionRequestService = Depends(get_service),
 ):
+    """Intake only: the request is stored with status "received" and every
+    workflow field empty — the body cannot state anything else."""
     return service.create_deletion_request(payload)
 
 
@@ -59,35 +60,6 @@ def get_deletion_request(
             detail=f"DeletionRequest '{entity_id}' not found.",
         )
     return entity
-
-
-@router.put("/{entity_id}", response_model=DeletionRequestResponse)
-def update_deletion_request(
-    entity_id: str,
-    payload: DeletionRequestUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
-    service: DeletionRequestService = Depends(get_service),
-):
-    entity = service.update_deletion_request(entity_id, payload)
-    if entity is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"DeletionRequest '{entity_id}' not found.",
-        )
-    return entity
-
-
-@router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_deletion_request(
-    entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
-    service: DeletionRequestService = Depends(get_service),
-):
-    if not service.delete_deletion_request(entity_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"DeletionRequest '{entity_id}' not found.",
-        )
 
 
 @router.post("/{entity_id}/verify", response_model=DeletionRequestResponse)
