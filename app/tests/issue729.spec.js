@@ -251,7 +251,7 @@ test('issue729 freeform', async ({ page }) => {
   expect(await form.locator('[data-testid="retention-form-name"]').getAttribute('required')).not.toBeNull();
   // ... table class, action and scope are fixed selects ...
   expect(await form.locator('[data-testid="retention-form-table-class"] option').allTextContents()).toEqual(
-    ['connection_tests', 'runs', 'discovery_runs', 'ingested_records', 'field_profiles']
+    ['connection_tests', 'runs', 'discovery_runs', 'ingested_records', 'ingested_payloads', 'field_profiles']
   );
   expect(await form.locator('[data-testid="retention-form-action"] option').allTextContents()).toEqual([
     'purge',

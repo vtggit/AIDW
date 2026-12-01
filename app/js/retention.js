@@ -210,6 +210,7 @@ const Retention = {
         'runs',
         'discovery_runs',
         'ingested_records',
+        'ingested_payloads',
         'field_profiles',
     ],
     _ACTIONS: ['purge', 'anonymize'],
