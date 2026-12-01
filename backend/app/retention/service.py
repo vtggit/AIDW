@@ -21,14 +21,19 @@ any value in them. The full exception stays in the server log either way.
 from __future__ import annotations
 
 import logging
+import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app.db.connection import get_cursor
 from app.governance.safe_error import safe_error_detail
 from app.retention.planner import plan_sweep
 
 logger = logging.getLogger(__name__)
+
+# The scheduled pass's due window in hours: a policy is swept when no run of its — manual or
+# scheduled — was created within it. Read at import, like the worker's cutoffs.
+SWEEP_INTERVAL_HOURS = int(os.getenv("RETENTION_SWEEP_INTERVAL_HOURS", "24"))
 
 # The ONLY sweepable tables: table_class -> (has dataset_id, extra WHERE fragment, age column).
 # The age column is what the sweep compares against the cutoff; like the table name it comes
@@ -116,6 +121,37 @@ def execute_sweep(run_id: str) -> dict | None:
         return {"id": run_id}
 
 
+def sweep_due_policies(interval_hours: int | None = None) -> list[dict]:
+    """One scheduled pass: every enabled policy with no run created within the interval —
+    manual or scheduled — gets one sweep, oldest policy first (created_at, then id); a
+    policy deleted between the query and the enqueue is skipped. Returns the finished run
+    bodies from execute_sweep. ``interval_hours=None`` means SWEEP_INTERVAL_HOURS."""
+    interval = SWEEP_INTERVAL_HOURS if interval_hours is None else interval_hours
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=interval)
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT p.id FROM retention_policies p "
+            "WHERE p.is_enabled "
+            "AND NOT EXISTS ("
+            "  SELECT 1 FROM retention_runs r "
+            "  WHERE r.policy_id = p.id AND r.created_at >= %s"
+            ") "
+            "ORDER BY p.created_at, p.id",
+            (cutoff,),
+        )
+        policy_ids = [row["id"] for row in cur.fetchall()]
+    finished: list[dict] = []
+    for policy_id in policy_ids:
+        try:
+            pending = create_pending_sweep(policy_id, trigger="scheduled")
+        except SweepError:
+            continue  # deleted after the due query: skip it, keep sweeping the rest
+        done = execute_sweep(pending["id"])
+        if done is not None:
+            finished.append(done)
+    return finished
+
+
 def _do_sweep(run_id: str) -> None:
     """The sweep body: load the run's policy, compute the cutoff, DELETE below it — and commit
     the DELETE together with the run's succeeded/counters update in ONE transaction, so a crash
@@ -195,6 +231,9 @@ def _do_sweep(run_id: str) -> None:
             "records_anonymized = 0, updated_at = %s WHERE id = %s AND status = 'running'",
             (purged, datetime.now(timezone.utc), run_id),
         )
+        if cur.rowcount == 0:
+            # reaped while the DELETE ran: the reaper's failed row wins, so roll the DELETE back with it
+            raise SweepError("sweep run was reaped while the sweep was executing")
 
 
 def _fail_precondition(run_id: str, detail: str) -> None:

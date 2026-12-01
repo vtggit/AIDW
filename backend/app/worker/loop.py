@@ -25,6 +25,8 @@ from datetime import datetime, timedelta, timezone
 from app.db.connection import get_cursor
 from app.governance.executor import execute_deletion
 from app.ingest.service import execute_run
+from app.retention.reaper import reap_stale_sweeps
+from app.retention.service import sweep_due_policies
 from app.worker.scheduled_execution import execute_scheduled_run_once
 from app.worker.scheduling import fire_due_sequences_once
 
@@ -36,6 +38,9 @@ DELETION_MAX_ATTEMPTS = 5  # beyond this the request sits for operator triage (#
 STRANDED_SCHEDULED_SECONDS = int(os.getenv("WORKER_STRANDED_SCHEDULED_SECONDS", "1800"))
 STALE_SEQUENCE_RUN_SECONDS = int(os.getenv("WORKER_STALE_SEQUENCE_RUN_SECONDS", "7200"))
 STALE_SEQUENCE_RUN_BATCH = 50  # bounded pass: at most this many runs per reaper call
+STALE_SWEEP_SECONDS = int(
+    os.getenv("WORKER_STALE_SWEEP_SECONDS", "900")
+)  # the sweep reaper's own default
 
 
 def claim_next() -> str | None:
@@ -243,6 +248,14 @@ def main_loop(
                     reap_stale_sequence_runs()
                 except Exception:
                     logger.exception("reap_stale_sequence_runs failed")
+                try:
+                    reap_stale_sweeps(STALE_SWEEP_SECONDS)
+                except Exception:
+                    logger.exception("reap_stale_sweeps failed")
+                try:
+                    sweep_due_policies()
+                except Exception:
+                    logger.exception("sweep_due_policies failed")
                 try:
                     fire_due_sequences_once()
                 except Exception:
