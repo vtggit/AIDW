@@ -233,6 +233,7 @@ test('issue821 freeform', async ({ page }) => {
     'Principal',
     'Key',
     'Status',
+    'PII values',
     'Created',
     'Last used',
     'Actions',
