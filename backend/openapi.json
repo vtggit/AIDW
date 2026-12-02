@@ -3605,7 +3605,7 @@
           "dashboard-items"
         ],
         "summary": "Get Dashboard Item Data",
-        "description": "Sampled, suppression-filtered chart series for one item (interim in-API egress).\n\nGated by ENABLE_INAPI_EGRESS like discovery/profiling; the endpoint fetched is the\nadmin-configured source connection, never caller input.",
+        "description": "Suppression-filtered chart series for one item.\n\nLanded rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live\negress path, whose endpoint is the admin-configured source connection, never caller\ninput.",
         "operationId": "get_dashboard_item_data_api_dashboard_items__entity_id__data_get",
         "parameters": [
           {

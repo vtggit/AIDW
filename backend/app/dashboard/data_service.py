@@ -44,6 +44,11 @@ class ChartDataError(Exception):
     """A chart-data precondition failed (unchartable item, withheld field, fetch failure)."""
 
 
+class LiveFetchDisabled(Exception):
+    """The live egress path is refused: the caller disallows live fetching, and the
+    item's dataset has no landed rows to answer from."""
+
+
 def _fetch_rows(url: str) -> bytes:
     """Fetch a raw data page. Factored out so tests can substitute a fixture without the network."""
     return fetch_bytes(url, timeout=30)
@@ -111,11 +116,12 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
     return pairs[:_MAX_BUCKETS], len(pairs)
 
 
-def item_data(item_id: str) -> dict:
+def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
     """Aggregate a sampled data page into the item's chart series.
 
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
+    LiveFetchDisabled when the live fetch is disallowed and no landed rows answer,
     and RuntimeError — fail closed — when suppression entries exist but the pepper is missing.
     """
     with get_cursor() as cur:
@@ -232,6 +238,12 @@ def item_data(item_id: str) -> dict:
                     "grid_col_span": item.get("grid_col_span"),
                     "grid_row_span": item.get("grid_row_span"),
                 }
+
+    if not allow_live_fetch:
+        raise LiveFetchDisabled(
+            "live chart data is disabled (set ENABLE_INAPI_EGRESS=true to enable the "
+            "interim in-API egress path)"
+        )
 
     if conn is None or not (conn.get("endpoint") or "").strip():
         raise ChartDataError("source has no source_connections endpoint to fetch from")

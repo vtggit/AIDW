@@ -6,7 +6,7 @@ from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
 from app.config import ENABLE_INAPI_EGRESS
-from app.dashboard.data_service import ChartDataError, item_data
+from app.dashboard.data_service import ChartDataError, LiveFetchDisabled, item_data
 from app.models.dashboard_items import (
     DashboardItemCreate,
     DashboardItemResponse,
@@ -66,23 +66,24 @@ def get_dashboard_item_data(
     entity_id: str,
     _user: AuthUser = Depends(require_authenticated_user),
 ):
-    """Sampled, suppression-filtered chart series for one item (interim in-API egress).
+    """Suppression-filtered chart series for one item.
 
-    Gated by ENABLE_INAPI_EGRESS like discovery/profiling; the endpoint fetched is the
-    admin-configured source connection, never caller input.
+    Landed rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live
+    egress path, whose endpoint is the admin-configured source connection, never caller
+    input.
     """
-    if not ENABLE_INAPI_EGRESS:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "live chart data is disabled (set ENABLE_INAPI_EGRESS=true to enable the "
-            "interim in-API egress path)",
-        )
     try:
-        return item_data(entity_id)
+        return item_data(entity_id, allow_live_fetch=ENABLE_INAPI_EGRESS)
     except LookupError:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             f"DashboardItem '{entity_id}' not found.",
+        )
+    except LiveFetchDisabled:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "live chart data is disabled (set ENABLE_INAPI_EGRESS=true to enable the "
+            "interim in-API egress path)",
         )
     except ChartDataError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
