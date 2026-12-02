@@ -4,6 +4,9 @@ The routes are read-only: POST, PUT and DELETE no longer exist, so they
 answer 405 for anyone, admin included.
 """
 
+import psycopg2
+import pytest
+
 from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 
@@ -73,13 +76,26 @@ def test_audit_log_crud(client, admin_headers, user_headers):
     assert any(x["id"] == entity_id for x in listing.json())
 
 
-def test_audit_log_out_of_enum_action_rejected(client, admin_headers):
+def test_audit_log_out_of_enum_action_rejected():
     """action is CHECK-constrained — an out-of-enum value must not persist."""
-    r = client.post(
-        "/api/audit-logs",
-        json={"name": "bad-enum", "action": "invalid-value"},
-        headers=admin_headers,
-    )
-    assert r.status_code >= 400
-    listing = client.get("/api/audit-logs", headers=admin_headers)
-    assert all(x.get("action") != "invalid-value" for x in listing.json())
+    with pytest.raises(psycopg2.errors.CheckViolation), get_cursor() as cur:
+        cur.execute(
+            "INSERT INTO audit_logs (id, name, actor, entity_type, entity_id, "
+            "detail, action, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, now(), now())",
+            (
+                "bad-enum",
+                "bad-enum",
+                "issue861",
+                "widget",
+                "bad-enum",
+                "v1",
+                "invalid-value",
+            ),
+        )
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT count(*) AS n FROM audit_logs WHERE action = %s",
+            ("invalid-value",),
+        )
+        assert cur.fetchone()["n"] == 0
