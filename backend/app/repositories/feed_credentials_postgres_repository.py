@@ -39,7 +39,7 @@ class FeedCredentialPostgresRepository:
         now = datetime.now(timezone.utc)
         with get_cursor() as cur:
             cur.execute(
-                "INSERT INTO feed_credentials (id, name, principal, key_hash, key_prefix, revoked, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                "INSERT INTO feed_credentials (id, name, principal, key_hash, key_prefix, revoked, pii_reader, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     new_id,
                     data.get("name"),
@@ -47,6 +47,7 @@ class FeedCredentialPostgresRepository:
                     data.get("key_hash"),
                     data.get("key_prefix"),
                     data.get("revoked"),
+                    bool(data.get("pii_reader", False)),
                     now,
                     now,
                 ),
@@ -60,6 +61,7 @@ class FeedCredentialPostgresRepository:
             "key_hash",
             "key_prefix",
             "revoked",
+            "pii_reader",
         )
         fields = [k for k in updatable if k in data]
         if not fields:

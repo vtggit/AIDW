@@ -1,6 +1,6 @@
 """FeedCredential data models."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class FeedCredentialCreate(BaseModel):
@@ -17,6 +17,7 @@ class FeedCredentialCreate(BaseModel):
     key_hash: str | None = Field(default=None)
     key_prefix: str | None = Field(default=None)
     revoked: bool | None = Field(default=None)
+    pii_reader: bool = Field(default=False)
 
 
 class FeedCredentialUpdate(BaseModel):
@@ -24,6 +25,8 @@ class FeedCredentialUpdate(BaseModel):
 
     Unknown fields are rejected: ``last_used_at`` is written exclusively by
     the authentication path and cannot be set through the update route.
+    Omitting ``pii_reader`` changes nothing; sending it explicitly as null
+    is refused.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -33,6 +36,14 @@ class FeedCredentialUpdate(BaseModel):
     key_hash: str | None = Field(default=None)
     key_prefix: str | None = Field(default=None)
     revoked: bool | None = Field(default=None)
+    pii_reader: bool | None = Field(default=None)
+
+    @field_validator("pii_reader")
+    @classmethod
+    def _pii_reader_must_be_bool(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("pii_reader must be true or false")
+        return value
 
 
 class FeedCredentialResponse(BaseModel):
@@ -47,6 +58,7 @@ class FeedCredentialResponse(BaseModel):
     principal: str | None = None
     key_prefix: str | None = None
     revoked: bool | None = None
+    pii_reader: bool = False
     created_at: str
     updated_at: str
     last_used_at: str | None = None
