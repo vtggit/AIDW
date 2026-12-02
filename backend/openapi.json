@@ -741,6 +741,7 @@
           "datasets"
         ],
         "summary": "Delete Dataset",
+        "description": "Delete a dataset.\n\nA dataset that holds erasure records cannot be deleted: an erasure's\nkey_hash folds in the dataset's id, so removing the dataset would let\nthe erased subjects be ingested again.",
         "operationId": "delete_dataset_api_datasets__entity_id__delete",
         "parameters": [
           {
@@ -772,6 +773,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Dataset holds erasure records."
           },
           "422": {
             "description": "Validation Error",

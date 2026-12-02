@@ -1,5 +1,6 @@
 """Dataset API routes."""
 
+import psycopg2.errors
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.auth.authorization import ROLE_ADMIN, require_role
@@ -13,6 +14,9 @@ router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
 _repository = DatasetPostgresRepository()
 _service = DatasetService(repository=_repository)
+
+# FK whose violation means the dataset still holds erasure records.
+_ERASURE_FK = "suppression_entries_dataset_id_fkey"
 
 
 def get_service() -> DatasetService:
@@ -67,13 +71,35 @@ def update_dataset(
     return entity
 
 
-@router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{entity_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "Dataset holds erasure records."}},
+)
 def delete_dataset(
     entity_id: str,
     user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DatasetService = Depends(get_service),
 ):
-    if not service.delete_dataset(entity_id, actor=user.username or user.sub):
+    """Delete a dataset.
+
+    A dataset that holds erasure records cannot be deleted: an erasure's
+    key_hash folds in the dataset's id, so removing the dataset would let
+    the erased subjects be ingested again.
+    """
+    try:
+        deleted = service.delete_dataset(entity_id, actor=user.username or user.sub)
+    except psycopg2.errors.ForeignKeyViolation as error:
+        if error.diag.constraint_name != _ERASURE_FK:
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Dataset '{entity_id}' holds erasure records; deleting it "
+                "would let the erased subjects be ingested again."
+            ),
+        ) from None
+    if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Dataset '{entity_id}' not found.",
