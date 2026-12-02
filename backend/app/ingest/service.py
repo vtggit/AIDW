@@ -456,6 +456,12 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     now=now,
                     page_full=page_full,
                 )
+                # heartbeat: touch the run row in the page's own transaction, so a
+                # multi-page run cannot age past the stale-run reaper's cutoff mid-flight
+                cur.execute(
+                    "UPDATE runs SET updated_at = %s WHERE id = %s AND status = 'running'",
+                    (datetime.now(timezone.utc), run_id),
+                )
             rows_read += result["rows_read"]
             rows_written += result["rows_written"]
             skipped_no_key += result["skipped_no_key"]
