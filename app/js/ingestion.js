@@ -84,6 +84,28 @@ const Ingestion = {
         return prefix + ': ' + String(value);
     },
 
+    /** Completeness notes for a run row: a "Stopped at the row cap:
+     *  more rows to read" span when capped is exactly true, then a
+     *  "Skipped (no key): N" span when rows_skipped_no_key is a whole
+     *  number above 0; '' when neither applies. Never throws. */
+    _completenessSpans(run) {
+        let html = '';
+        if (run !== null && typeof run === 'object') {
+            if (run.capped === true) {
+                html += '<span data-testid="ingestion-run-capped">'
+                    + this._esc('Stopped at the row cap: more rows to read')
+                    + '</span>';
+            }
+            const skipped = run.rows_skipped_no_key;
+            if (typeof skipped === 'number' && Number.isInteger(skipped) && skipped > 0) {
+                html += '<span data-testid="ingestion-run-skipped">'
+                    + this._esc('Skipped (no key): ' + skipped)
+                    + '</span>';
+            }
+        }
+        return html;
+    },
+
     /** Enabled/Disabled label for a truthy/falsy, boolean-ish is_enabled:
      *  true/1/"true"/"yes"/"1"/"enabled" -> Enabled; everything else
      *  (false, 0, null, missing, "false", ...) -> Disabled. Never throws. */
@@ -354,6 +376,7 @@ const Ingestion = {
                 + '<span data-testid="ingestion-run-read">' + this._esc(this._countLabel('Read', run.rows_read)) + '</span>'
                 + '<span data-testid="ingestion-run-written">' + this._esc(this._countLabel('Written', run.rows_written)) + '</span>'
                 + '<span data-testid="ingestion-run-suppressed">' + this._esc(this._countLabel('Suppressed', run.rows_suppressed)) + '</span>'
+                + this._completenessSpans(run)
                 + '</div>';
             if (detail !== '') {
                 html += '<div class="wh-ingestion-run-error" data-testid="ingestion-run-error">'
