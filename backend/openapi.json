@@ -12940,6 +12940,11 @@
               }
             ],
             "title": "Revoked"
+          },
+          "pii_reader": {
+            "type": "boolean",
+            "title": "Pii Reader",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -12992,6 +12997,11 @@
               }
             ],
             "title": "Revoked"
+          },
+          "pii_reader": {
+            "type": "boolean",
+            "title": "Pii Reader",
+            "default": false
           },
           "created_at": {
             "type": "string",
@@ -13079,12 +13089,23 @@
               }
             ],
             "title": "Revoked"
+          },
+          "pii_reader": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pii Reader"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "FeedCredentialUpdate",
-        "description": "Request model for updating a feed_credential (all fields optional).\n\nUnknown fields are rejected: ``last_used_at`` is written exclusively by\nthe authentication path and cannot be set through the update route."
+        "description": "Request model for updating a feed_credential (all fields optional).\n\nUnknown fields are rejected: ``last_used_at`` is written exclusively by\nthe authentication path and cannot be set through the update route.\nOmitting ``pii_reader`` changes nothing; sending it explicitly as null\nis refused."
       },
       "FieldProfileCreate": {
         "properties": {
