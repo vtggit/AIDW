@@ -107,10 +107,13 @@ def _load_fields(dataset_id: str) -> list[dict]:
 
     Ordered by ``field_position`` (NULLs last) then ``name`` — the canonical
     order the feed advertises and disambiguates field identifiers in.
+    The rows carry ``id`` and ``is_key`` for the PII masking of the
+    entity-set read: ``id`` selects which fields are masked and ``is_key``
+    decides whether a masked key field pseudonymizes the business key.
     """
     with get_cursor() as cur:
         cur.execute(
-            "SELECT name, data_type FROM discovered_fields "
+            "SELECT id, name, data_type, is_key FROM discovered_fields "
             "WHERE dataset_id = %s "
             "ORDER BY field_position NULLS LAST, name",
             (dataset_id,),
@@ -119,14 +122,42 @@ def _load_fields(dataset_id: str) -> list[dict]:
     return [dict(row) for row in rows]
 
 
-def _load_payloads(dataset_id: str) -> list[dict]:
-    """Return the ingested payloads for a dataset, ordered by business_key."""
+def _pii_flagged_field_ids(dataset_id: str) -> set[str]:
+    """Return the field ids of a dataset carrying an active PII flag.
+
+    A flag is active when its status is ``flagged`` or ``confirmed`` — the
+    same rule the dashboard series data and the profiler withhold on.
+    """
     with get_cursor() as cur:
         cur.execute(
-            "SELECT business_key, payload FROM ingested_payloads "
-            "WHERE dataset_id = %s ORDER BY business_key",
+            "SELECT DISTINCT discovered_field_id FROM pii_flags "
+            "WHERE dataset_id = %s AND status IN ('flagged', 'confirmed') "
+            "AND discovered_field_id IS NOT NULL",
             (dataset_id,),
         )
+        rows = cur.fetchall()
+    return {row["discovered_field_id"] for row in rows}
+
+
+def _load_payloads(dataset_id: str, pseudonymize_key: bool = False) -> list[dict]:
+    """Return the ingested payloads for a dataset, ordered by business_key.
+
+    With ``pseudonymize_key`` the rows are ordered by their id instead and
+    the id is selected so the render can stand in for the business key.
+    """
+    with get_cursor() as cur:
+        if pseudonymize_key:
+            cur.execute(
+                "SELECT id, business_key, payload FROM ingested_payloads "
+                "WHERE dataset_id = %s ORDER BY id",
+                (dataset_id,),
+            )
+        else:
+            cur.execute(
+                "SELECT business_key, payload FROM ingested_payloads "
+                "WHERE dataset_id = %s ORDER BY business_key",
+                (dataset_id,),
+            )
         rows = cur.fetchall()
     return [dict(row) for row in rows]
 
@@ -395,7 +426,11 @@ _INT8_MAX = 2**63 - 1
 
 
 def _load_payload_page(
-    dataset_id: str, skip: int, top: int | None, page_size: int
+    dataset_id: str,
+    skip: int,
+    top: int | None,
+    page_size: int,
+    pseudonymize_key: bool = False,
 ) -> tuple[list[dict], bool] | None:
     """Fetch one page of a dataset's payloads with a single LIMIT/OFFSET query.
 
@@ -404,7 +439,10 @@ def _load_payload_page(
     $top)`` when ``$top`` is given — rows starting at ``$skip`` in
     ``business_key`` order, and the query asks for one extra (probe) row
     beyond the capacity. The probe row decides the returned ``more_rows``
-    flag and is never returned itself.
+    flag and is never returned itself. With ``pseudonymize_key`` the page is
+    the id-ordered twin of the business-key statement (id selected,
+    ``ORDER BY id``) with the same limit and offset parameters, so the key
+    property can be pseudonymized to the payload row id.
 
     A ``$skip`` beyond the largest SQL ``OFFSET`` is served as an empty page
     (``([], False)``) without any query: no table can hold that many rows, so
@@ -422,12 +460,20 @@ def _load_payload_page(
     if capacity + 1 > _INT8_MAX:
         return None
     with get_cursor() as cur:
-        cur.execute(
-            "SELECT business_key, payload FROM ingested_payloads "
-            "WHERE dataset_id = %s ORDER BY business_key "
-            "LIMIT %s OFFSET %s",
-            (dataset_id, capacity + 1, skip),
-        )
+        if pseudonymize_key:
+            cur.execute(
+                "SELECT id, business_key, payload FROM ingested_payloads "
+                "WHERE dataset_id = %s ORDER BY id "
+                "LIMIT %s OFFSET %s",
+                (dataset_id, capacity + 1, skip),
+            )
+        else:
+            cur.execute(
+                "SELECT business_key, payload FROM ingested_payloads "
+                "WHERE dataset_id = %s ORDER BY business_key "
+                "LIMIT %s OFFSET %s",
+                (dataset_id, capacity + 1, skip),
+            )
         rows = [dict(row) for row in cur.fetchall()]
     more_rows = len(rows) > capacity
     return rows[:capacity], more_rows
@@ -445,20 +491,33 @@ def _count_dataset_payloads(dataset_id: str) -> int:
 
 
 def _render_entities(
-    rows: list[dict], fields: list[dict], identifiers: list[str]
+    rows: list[dict],
+    fields: list[dict],
+    identifiers: list[str],
+    masked_field_ids: frozenset[str] = frozenset(),
+    pseudonymize_key: bool = False,
 ) -> list[dict]:
     """Render payload rows to their full entity dicts.
 
     Each row becomes ``business_key`` plus one key per declared field, named
     by its disambiguated OData identifier and valued by the original field
-    name in the payload.
+    name in the payload. A field whose ``id`` is in ``masked_field_ids``
+    renders as null, and with ``pseudonymize_key`` the ``business_key``
+    property is the payload row's id instead of the business key.
     """
     entities: list[dict] = []
     for row in rows:
         payload = row.get("payload") or {}
-        entity: dict = {"business_key": row.get("business_key")}
+        entity: dict = {
+            "business_key": (
+                row.get("id") if pseudonymize_key else row.get("business_key")
+            )
+        }
         for field, identifier in zip(fields, identifiers):
-            entity[identifier] = payload.get(field["name"])
+            if field.get("id") in masked_field_ids:
+                entity[identifier] = None
+            else:
+                entity[identifier] = payload.get(field["name"])
         entities.append(entity)
     return entities
 
@@ -649,6 +708,12 @@ def read_entity_set(
     ``$select`` projection; ``$select`` projects to the named properties in
     order; ``$orderby`` sorts the filtered set before paging.
 
+    A credential without ``pii_reader`` receives a masked read: every field
+    carrying an active PII flag (status ``flagged`` or ``confirmed``)
+    renders as null, and when such a field is a key field the
+    ``business_key`` property is the payload row's id — rows then order by
+    id — so a filter or a sort on a masked property only ever sees nulls.
+
     ``$top`` is a cap on the TOTAL rows a client receives across all pages,
     not a per-page size. The nextLink mechanism encodes the remaining budget
     in the ``$top`` it carries, so the ``$top`` in a request is the budget for
@@ -712,6 +777,18 @@ def read_entity_set(
 
     fields = _load_fields(dataset_id)
 
+    # A credential without pii_reader must not receive PII-flagged values
+    # or the raw business keys: flagged fields render null, and when a key
+    # field is flagged the key property is pseudonymized to the payload
+    # row id. A missing pii_reader (or a flag-lookup failure) fails closed.
+    if _credential.get("pii_reader") is not True:
+        masked_field_ids = _pii_flagged_field_ids(dataset_id)
+    else:
+        masked_field_ids = set()
+    pseudonymize_key = any(
+        field.get("is_key") and field.get("id") in masked_field_ids for field in fields
+    )
+
     identifiers = _field_identifiers(fields)
     properties = _advertised_properties(fields, identifiers)
 
@@ -762,7 +839,7 @@ def read_entity_set(
     filter_raw = request.query_params.get("$filter")
 
     if filter_raw is None and orderby_raw is None:
-        page = _load_payload_page(dataset_id, skip, top, page_size)
+        page = _load_payload_page(dataset_id, skip, top, page_size, pseudonymize_key)
         if page is not None:
             page_rows, more_rows = page
             # The synthetic total (offset, page rows, probe row) reproduces
@@ -772,7 +849,9 @@ def read_entity_set(
             if count:
                 total = _count_dataset_payloads(dataset_id)
             return _render_page_response(
-                _render_entities(page_rows, fields, identifiers),
+                _render_entities(
+                    page_rows, fields, identifiers, masked_field_ids, pseudonymize_key
+                ),
                 selected,
                 skip,
                 top,
@@ -790,12 +869,14 @@ def read_entity_set(
         # instead of erroring. A hostile $skip never reaches this —
         # _load_payload_page serves it as an empty page.
 
-    payloads = _load_payloads(dataset_id)
+    payloads = _load_payloads(dataset_id, pseudonymize_key)
 
     # Render every landed payload to its full entity dict (business_key plus
     # one key per declared field, named by its disambiguated OData identifier
     # and valued by the original field name in the payload).
-    entities = _render_entities(payloads, fields, identifiers)
+    entities = _render_entities(
+        payloads, fields, identifiers, masked_field_ids, pseudonymize_key
+    )
 
     # Apply $filter (if any) to each rendered entity BEFORE $orderby, $skip,
     # $top and any $select projection.
