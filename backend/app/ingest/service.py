@@ -1,7 +1,9 @@
 """Cursor-ingest orchestration, split enqueue ⊥ execute (doc §1 API⊥worker).
 
-``create_pending_run`` validates and enqueues (a ``pending`` runs row, no egress — safe for the
-API in worker mode); ``execute_run`` atomically claims (pending→running) and executes: bootstrap
+``create_pending_run`` validates and enqueues — by default a ``pending`` runs row (no egress —
+safe for the API in worker mode), or with ``claimed=True`` a ``running`` row with ``started_at``
+equal to ``created_at`` (the in-API executor claims its own row at insert); ``execute_run``
+atomically claims (pending→running) and executes: bootstrap
 a delta_cursor on first run (the first non-key temporal field whose name contains, case-
 insensitively, ``lastmodified`` then ``modified`` then ``updated`` then ``changed``, failing
 those the first containing ``created``, failing those the first temporal field; kind
@@ -301,12 +303,17 @@ def _bootstrap_cursor(cur, pipeline: dict, fields: list[dict], now) -> dict | No
     return row
 
 
-def create_pending_run(pipeline_id: str, trigger: str = "manual") -> dict:
-    """Validate the pipeline's preconditions and enqueue ONE pending run (no egress happens
-    here — the API can call this in worker mode). Raises LookupError (unknown pipeline) /
-    IngestError (bad preconditions) BEFORE any run row exists. Edge: if the inline caller dies
-    between this commit and its claim, the row stays visible as ``pending`` residue — it is NOT
-    auto-reaped (a down worker's backlog must survive a restart); an admin can delete it.
+def create_pending_run(
+    pipeline_id: str, trigger: str = "manual", claimed: bool = False
+) -> dict:
+    """Validate the pipeline's preconditions and enqueue ONE run (no egress happens here — the
+    API can call this in worker mode). Raises LookupError (unknown pipeline) / IngestError
+    (bad preconditions) BEFORE any run row exists. By default the row is ``pending`` with no
+    ``started_at``; if the caller dies before claiming, it stays visible as ``pending`` residue
+    — it is NOT auto-reaped (a down worker's backlog must survive a restart); an admin can
+    delete it. With ``claimed=True`` the row is inserted ``running`` with ``started_at`` equal
+    to ``created_at`` (the caller owns execution); a crash leaving such a row behind is failed
+    by the stale-run reaper, like any running row.
     """
     ctx = _load_context(pipeline_id)
     now = datetime.now(timezone.utc)
@@ -314,15 +321,16 @@ def create_pending_run(pipeline_id: str, trigger: str = "manual") -> dict:
     with get_cursor() as cur:
         cur.execute(
             "INSERT INTO runs (id, name, pipeline_id, status, trigger, "
-            "created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "created_at, updated_at, started_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 run_id,
                 f"ingest:{ctx['pipeline']['name']}"[:255],
                 pipeline_id,
-                "pending",
+                "running" if claimed else "pending",
                 trigger,
                 now,
                 now,
+                now if claimed else None,
             ),
         )
     return RunPostgresRepository().get_by_id(run_id)
@@ -657,11 +665,14 @@ def _finalize_failed(repo, run_id: str, exc: Exception) -> dict:
 def start_run(pipeline_id: str, trigger: str = "manual") -> dict:
     """Enqueue + execute synchronously — the interim in-API executor path, contract unchanged:
     LookupError/IngestError raise BEFORE any run row exists; every later failure lands ON the
-    run. The worker path calls the same execute_run against rows it claimed itself."""
-    pending = create_pending_run(pipeline_id, trigger)
-    body = execute_run(pending["id"])
+    run. The row is created already ``running`` (``create_pending_run(..., claimed=True)``) and
+    executed with ``execute_run(run_id, claimed=True)`` — the executor claims its own row at
+    insert, so a worker never finds this path's row pending. The worker path calls the same
+    execute_run against rows it claimed itself."""
+    pending = create_pending_run(pipeline_id, trigger, claimed=True)
+    body = execute_run(pending["id"], claimed=True)
     if (
         body is None
-    ):  # another executor raced us to the claim — report the row as it stands
+    ):  # the row stopped being running between insert and execute — report it as it stands
         return _run_body(RunPostgresRepository(), pending["id"])
     return body
