@@ -103,7 +103,7 @@ def _load_non_revoked_rows(principal: str | None) -> list[dict]:
         if principal is not None:
             cur.execute(
                 "SELECT id, name, principal, key_hash, key_prefix, revoked, "
-                "created_at, updated_at, last_used_at "
+                "pii_reader, created_at, updated_at, last_used_at "
                 "FROM feed_credentials "
                 "WHERE revoked IS NOT TRUE AND principal = %s",
                 (principal,),
@@ -111,7 +111,7 @@ def _load_non_revoked_rows(principal: str | None) -> list[dict]:
         else:
             cur.execute(
                 "SELECT id, name, principal, key_hash, key_prefix, revoked, "
-                "created_at, updated_at, last_used_at "
+                "pii_reader, created_at, updated_at, last_used_at "
                 "FROM feed_credentials "
                 "WHERE revoked IS NOT TRUE",
             )
