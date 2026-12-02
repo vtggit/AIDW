@@ -543,12 +543,15 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             cur.execute(
                 "UPDATE runs SET status = %s, rows_read = %s, rows_written = %s, "
                 "rows_suppressed = %s, "
+                "capped = %s, rows_skipped_no_key = %s, "
                 "finished_at = %s, updated_at = %s WHERE id = %s AND status = 'running'",
                 (
                     "succeeded",
                     rows_read,
                     rows_written,
                     rows_suppressed,
+                    capped,
+                    skipped_no_key,
                     finished,
                     finished,
                     run_id,

@@ -15969,6 +15969,22 @@
             ],
             "title": "Rows Suppressed"
           },
+          "capped": {
+            "type": "boolean",
+            "title": "Capped",
+            "default": false
+          },
+          "rows_skipped_no_key": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows Skipped No Key"
+          },
           "pipeline_id": {
             "anyOf": [
               {
@@ -16082,7 +16098,7 @@
           "updated_at"
         ],
         "title": "RunResponse",
-        "description": "Response model for a run record."
+        "description": "Response model for a run record; ``capped`` and ``rows_skipped_no_key``\nare written only by the ingest executor."
       },
       "RunUpdate": {
         "properties": {
