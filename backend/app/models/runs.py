@@ -38,9 +38,12 @@ class RunUpdate(BaseModel):
 
 
 class RunResponse(BaseModel):
-    """Response model for a run record."""
+    """Response model for a run record; ``capped`` and ``rows_skipped_no_key``
+    are written only by the ingest executor."""
 
     rows_suppressed: int | None = None
+    capped: bool = False
+    rows_skipped_no_key: int | None = None
 
     pipeline_id: str | None = None
     status: str | None = None
