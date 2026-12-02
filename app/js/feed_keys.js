@@ -8,17 +8,22 @@
  *   • the note "Excel and BI tools read the feed with a key sent as the
  *     X-Api-Key header."
  *   • a "New feed key" button (data-requires-role="admin") that opens a
- *     form with a required "Name" and an optional "Principal" text input.
+ *     form with a required "Name", an optional "Principal" text input
+ *     and a "May read PII values" checkbox (unticked by default).
  *     Saving sends POST /api/feed-credentials with name and principal
- *     (null when empty), then POST /api/feed-credentials/<new id>/rotate
- *     for the id the create returned.  A failed create or rotate shows the
- *     response's detail, or "Could not create the feed key." when there is
- *     none; an empty name shows "Name is required." and sends nothing.
+ *     (null when empty) — plus pii_reader: true only when the box is
+ *     ticked — then POST /api/feed-credentials/<new id>/rotate for the
+ *     id the create returned.  A failed create or rotate shows the
+ *     response's detail, or "Could not create the feed key." when there
+ *     is none; an empty name shows "Name is required." and sends
+ *     nothing.
  * and one table row per credential with name, principal, key prefix
  * (rendered as "<prefix>…" — or "no key issued" when the row has no
- * prefix), status ("Revoked" or "Active"), the created time and the
- * last-used time as readable UTC stamps (or "Never" when the key was
- * never used) and an action cell.  Each time cell carries the server's
+ * prefix), status ("Revoked" or "Active"), the PII values ("Readable"
+ * when the record's pii_reader is exactly true, "Withheld" otherwise —
+ * a missing field included), the created time and the last-used time
+ * as readable UTC stamps (or "Never" when the key was never used) and
+ * an action cell.  Each time cell carries the server's
  * original value in its title attribute.  A non-revoked key that was
  * last used more than 90 days ago — or never used, and created more than
  * 90 days ago — carries data-stale="true" on its row and the label
@@ -39,6 +44,17 @@
  * PUT /feed-credentials/<id> with only {"revoked": true} and reloads the
  * table; a failure shows "Could not revoke the key." in the row;
  * "Cancel" sends nothing.
+ * Every credential that is not revoked additionally carries a PII
+ * access button (data-requires-role="admin") right after the "Revoke"
+ * button: "Withhold PII values" when the record's pii_reader is
+ * exactly true, whose click sends PUT /feed-credentials/<id> with only
+ * {"pii_reader": false} at once; otherwise "Allow PII values", whose
+ * click shows "Allow <name> to read PII values? Tools using this key
+ * will receive the values of PII-flagged fields." with "Confirm allow"
+ * and "Cancel".  "Confirm allow" sends PUT /feed-credentials/<id> with
+ * only {"pii_reader": true}; either PUT reloads the table on success
+ * and, on failure, shows "Could not change PII access." in the row and
+ * restores the row's buttons; "Cancel" sends nothing.
  *
  * The one-time key: the rotate response's `key` is shown exactly once, in
  * a reveal box (data-testid="feedkey-reveal") with the text "Copy this key
@@ -46,10 +62,10 @@
  * the box and the key from the page, then the table reloads.
  *
  * Security contract:
- *   • Only id, name, principal, key_prefix, revoked, created_at and
- *     last_used_at are read from each row; no other field of the response
- *     (key_hash included) is ever rendered, stored or otherwise reaches
- *     the page.
+ *   • Only id, name, principal, key_prefix, revoked, pii_reader,
+ *     created_at and last_used_at are read from each row; no other
+ *     field of the response (key_hash included) is ever rendered,
+ *     stored or otherwise reaches the page.
  *   • The one-time plaintext key from a rotate is written once, as text
  *     (textContent) into the reveal box, and only there.  It is never
  *     written to localStorage, sessionStorage, a cookie, the URL or the
@@ -208,6 +224,19 @@ const FeedKeys = {
         return row.revoked === true ? 'Revoked' : 'Active';
     },
 
+    /** PII cell text: exactly "Readable" when the record's pii_reader
+     *  is exactly true, "Withheld" otherwise (false, null, missing or
+     *  odd values). */
+    _piiLabel(record) {
+        return record.pii_reader === true ? 'Readable' : 'Withheld';
+    },
+
+    /** PII button label: "Withhold PII values" when the record's
+     *  pii_reader is exactly true, "Allow PII values" otherwise. */
+    _piiButtonLabel(record) {
+        return record.pii_reader === true ? 'Withhold PII values' : 'Allow PII values';
+    },
+
     /** The `detail` carried by an ApiClient failure result, as a string:
      *  a string is kept as-is, a 422 array of { msg } entries is joined,
      *  a number or boolean is stringified, and a plain object is shown as
@@ -348,7 +377,8 @@ const FeedKeys = {
 
     /**
      * The create form: a required "Name" and an optional "Principal"
-     * text input plus "Save"/"Cancel".  A real <form> with <input>s —
+     * text input, a "May read PII values" checkbox (unticked by
+     * default) plus "Save"/"Cancel".  A real <form> with <input>s —
      * built once, lazily, by _openForm(), so it is absent from the
      * boot-time DOM (issue #740's read-only contract).  noValidate is
      * set so the empty-name case is reported by our own "Name is
@@ -376,6 +406,14 @@ const FeedKeys = {
         principalInput.id = 'feedkeys-principal-input';
         principalInput.setAttribute('data-testid', 'feedkeys-principal-input');
 
+        const piiLabel = document.createElement('label');
+        piiLabel.htmlFor = 'feedkeys-pii-input';
+        piiLabel.textContent = 'May read PII values';
+        const piiInput = document.createElement('input');
+        piiInput.type = 'checkbox';
+        piiInput.id = 'feedkeys-pii-input';
+        piiInput.setAttribute('data-testid', 'feedkeys-pii-input');
+
         const save = document.createElement('button');
         save.type = 'submit';
         save.className = 'btn btn-primary btn-sm';
@@ -392,11 +430,13 @@ const FeedKeys = {
         form.appendChild(nameInput);
         form.appendChild(principalLabel);
         form.appendChild(principalInput);
+        form.appendChild(piiLabel);
+        form.appendChild(piiInput);
         form.appendChild(save);
         form.appendChild(cancel);
         form.addEventListener('submit', (event) => {
             event.preventDefault();
-            this._saveNewKey(nameInput, principalInput);
+            this._saveNewKey(nameInput, principalInput, piiInput);
         });
         cancel.addEventListener('click', () => {
             this._closeForm();
@@ -443,13 +483,15 @@ const FeedKeys = {
     },
 
     /**
-     * Save the create form: validate, then POST /feed-credentials and,
-     * for the id the create returned, POST /feed-credentials/<id>/rotate.
-     * On success the form closes and the one-time key is revealed; on
-     * failure the response's detail (or the fallback) is shown and no
-     * key is revealed.
+     * Save the create form: validate, then POST /feed-credentials —
+     * the body gains pii_reader: true only when the checkbox is
+     * ticked, so an unticked save sends exactly {name, principal} —
+     * and, for the id the create returned,
+     * POST /feed-credentials/<id>/rotate.  On success the form closes
+     * and the one-time key is revealed; on failure the response's
+     * detail (or the fallback) is shown and no key is revealed.
      */
-    async _saveNewKey(nameInput, principalInput) {
+    async _saveNewKey(nameInput, principalInput, piiInput) {
         const name = this._text(nameInput && nameInput.value).trim();
         const principal = this._text(principalInput && principalInput.value).trim();
         if (name === '') {
@@ -458,12 +500,17 @@ const FeedKeys = {
         }
         this._setError('');
 
+        const body = {
+            name,
+            principal: principal === '' ? null : principal,
+        };
+        if (piiInput && piiInput.checked === true) {
+            body.pii_reader = true;
+        }
+
         let created;
         try {
-            created = await ApiClient.post('/feed-credentials', {
-                name,
-                principal: principal === '' ? null : principal,
-            });
+            created = await ApiClient.post('/feed-credentials', body);
         } catch (e) {
             created = null;
         }
@@ -531,7 +578,8 @@ const FeedKeys = {
     /** One row's action cell: for every credential that carries a
      *  usable id, a "Delete" button (with data-requires-role="admin");
      *  for every credential that is additionally not revoked, an
-     *  "Issue new key" button and a "Revoke" button (both with
+     *  "Issue new key" button, a "Revoke" button and a PII access
+     *  button ("Withhold PII values" or "Allow PII values" — all with
      *  data-requires-role="admin"); an empty cell for a row without a
      *  usable id. */
     _renderActionsCell(record) {
@@ -547,6 +595,9 @@ const FeedKeys = {
             }, true));
             td.appendChild(this._roleButton('feedkeys-revoke-btn', 'Revoke', 'btn btn-secondary btn-sm', () => {
                 this._startRevoke(td, record);
+            }, true));
+            td.appendChild(this._roleButton('feedkeys-pii-btn', this._piiButtonLabel(record), 'btn btn-secondary btn-sm', () => {
+                this._startPii(td, record);
             }, true));
         }
         td.appendChild(this._roleButton('feedkeys-delete-btn', 'Delete', 'btn btn-danger btn-sm', () => {
@@ -694,6 +745,75 @@ const FeedKeys = {
         this._rowActionError(td, 'feedkeys-revoke-error', 'Could not revoke the key.');
     },
 
+    /** Begin the PII access change for a row: when the record's
+     *  pii_reader is exactly true the button reads "Withhold PII
+     *  values" and the PUT goes out at once with only
+     *  {"pii_reader": false}; otherwise it reads "Allow PII values"
+     *  and the confirmation is shown first. */
+    _startPii(cell, record) {
+        if (record.pii_reader === true) {
+            this._confirmPii(cell, record, false);
+            return;
+        }
+        this._startPiiAllow(cell, record);
+    },
+
+    /** Replace the row's action cell with the allow confirmation:
+     *  "Allow <name> to read PII values? Tools using this key will
+     *  receive the values of PII-flagged fields." plus "Confirm allow"
+     *  and "Cancel" buttons.  "Cancel" restores the row's buttons and
+     *  sends nothing; "Confirm allow" sends PUT /feed-credentials/<id>
+     *  with only {"pii_reader": true}. */
+    _startPiiAllow(cell, record) {
+        cell.textContent = '';
+        const wrap = document.createElement('span');
+        wrap.setAttribute('data-testid', 'feedkeys-pii-confirm');
+        const note = document.createElement('span');
+        note.setAttribute('data-testid', 'feedkeys-pii-note');
+        note.textContent =
+            'Allow ' + this._text(record.name) +
+            ' to read PII values? Tools using this key will receive the values of PII-flagged fields.';
+
+        const ok = this._roleButton('feedkeys-pii-confirm-ok', 'Confirm allow', 'btn btn-primary btn-sm', () => {
+            this._confirmPii(cell, record, true);
+        });
+
+        const cancel = this._roleButton('feedkeys-pii-confirm-cancel', 'Cancel', 'btn btn-secondary btn-sm', () => {
+            this._restoreActions(cell, record);
+        });
+
+        wrap.appendChild(note);
+        wrap.appendChild(ok);
+        wrap.appendChild(cancel);
+        cell.appendChild(wrap);
+    },
+
+    /** Send the PII access PUT: PUT /feed-credentials/<id> with only
+     *  {"pii_reader": allow}, then reload the table; on failure show
+     *  "Could not change PII access." in the row and restore the
+     *  buttons. */
+    async _confirmPii(cell, record, allow) {
+        const id = this._text(record.id).trim();
+        if (id === '') {
+            this._restoreActions(cell, record);
+            return;
+        }
+        let res;
+        try {
+            res = await ApiClient.put('/feed-credentials/' + encodeURIComponent(id), {
+                pii_reader: allow,
+            });
+        } catch (e) {
+            res = null;
+        }
+        if (res && res.ok) {
+            this._loadTable();
+            return;
+        }
+        const td = this._restoreActions(cell, record);
+        this._rowActionError(td, 'feedkeys-pii-error', 'Could not change PII access.');
+    },
+
     /** Replace the row's action cell with the delete confirmation:
      *  "Delete <name>?" plus "Confirm delete" and "Cancel" buttons.
      *  "Cancel" restores the row's buttons and sends nothing;
@@ -744,8 +864,9 @@ const FeedKeys = {
     },
 
     /** One <tr> per credential.  Reads only id, name, principal,
-     *  key_prefix, revoked, created_at and last_used_at and writes every
-     *  value with textContent — nothing else from the row is touched. */
+     *  key_prefix, revoked, pii_reader, created_at and last_used_at and
+     *  writes every value with textContent — nothing else from the row
+     *  is touched. */
     _renderRow(row) {
         const record = row && typeof row === 'object' ? row : {};
         const cells = [
@@ -753,6 +874,7 @@ const FeedKeys = {
             ['feedkeys-principal', this._text(record.principal)],
             ['feedkeys-key', this._keyLabel(record)],
             ['feedkeys-status', this._statusLabel(record)],
+            ['feedkeys-pii', this._piiLabel(record)],
         ];
         const tr = document.createElement('tr');
         tr.setAttribute('data-testid', 'feedkeys-row');
@@ -781,7 +903,7 @@ const FeedKeys = {
         return tr;
     },
 
-    /** The credentials table: a seven-column header plus one row per
+    /** The credentials table: an eight-column header plus one row per
      *  credential.  Built entirely with createElement/textContent. */
     _renderTable(rows) {
         const table = document.createElement('table');
@@ -790,7 +912,7 @@ const FeedKeys = {
 
         const thead = document.createElement('thead');
         const headRow = document.createElement('tr');
-        const headers = ['Name', 'Principal', 'Key', 'Status', 'Created', 'Last used', 'Actions'];
+        const headers = ['Name', 'Principal', 'Key', 'Status', 'PII values', 'Created', 'Last used', 'Actions'];
         for (let i = 0; i < headers.length; i++) {
             const th = document.createElement('th');
             th.textContent = headers[i];
