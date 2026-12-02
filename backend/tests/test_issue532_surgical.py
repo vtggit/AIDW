@@ -41,6 +41,7 @@ def _call_run(exc):
     with (
         patch("app.api.connection_tests.get_cursor") as mock_gc,
         patch("app.api.connection_tests.egress_http") as mock_egress,
+        patch("app.api.connection_tests.ENABLE_INAPI_EGRESS", True),
     ):
         mock_gc.return_value = cm
         mock_egress.fetch_bytes.side_effect = exc
@@ -114,6 +115,7 @@ def test_issue532_surgical():
     with (
         patch("app.api.connection_tests.get_cursor") as mock_gc,
         patch("app.api.connection_tests.egress_http") as mock_egress,
+        patch("app.api.connection_tests.ENABLE_INAPI_EGRESS", True),
     ):
         mock_gc.return_value = cm
         mock_egress.fetch_bytes.side_effect = RuntimeError("boom")

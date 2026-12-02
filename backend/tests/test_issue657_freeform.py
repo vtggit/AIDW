@@ -80,6 +80,7 @@ class _FakeOpener:
 
 
 def test_issue657_freeform(client, admin_headers, monkeypatch):
+    monkeypatch.setattr("app.api.connection_tests.ENABLE_INAPI_EGRESS", True)
     # ------------------------------------------------------------------
     # AC-4: the transport error is a subclass of the canonical EgressError
     # exported from app.egress (and of the HTTP-layer EgressError).

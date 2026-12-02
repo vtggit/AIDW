@@ -12,6 +12,7 @@ import app.egress.http as egress_http
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
+from app.config import ENABLE_INAPI_EGRESS
 from app.db.connection import get_cursor
 from app.egress.http import EgressAuthError, EgressTransportError, resolve_fetch_timeout
 from app.egress.policy import EgressDestinationDenied
@@ -67,6 +68,14 @@ def run_connection_test(
     which resolves the applicable stored credential and applies its authorization.
     This module performs no credential handling of its own.
     """
+    # Gated by ENABLE_INAPI_EGRESS like discovery and profiling: the live
+    # in-API egress path is interim and off by default.
+    if not ENABLE_INAPI_EGRESS:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "in-API connection tests are disabled (set ENABLE_INAPI_EGRESS=true to "
+            "enable the interim in-API egress path)",
+        )
     entity = service.get_connection_test(entity_id)
     if entity is None:
         raise HTTPException(
