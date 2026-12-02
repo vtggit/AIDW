@@ -7,8 +7,8 @@ doc, proven live by the two-connection test). Execution is ``app.ingest.service.
 with ``claimed=True`` — the run row is already ``running``. The reaper enforces the run-spine
 invariant fleet-wide: a ``running`` row whose executor died (crash, OOM, kill -9) is finalized
 ``failed`` instead of sitting corrupt forever; ``updated_at`` is the liveness signal (the claim
-touches it, and one run is a single bounded fetch + apply, so a generous cutoff cannot reap a
-live run).
+touches it, and so does every page an executor applies, so the cutoff bounds the time between
+two pages, not the length of a run).
 The same invariant holds for the sequence spine: ``reap_stale_sequence_runs`` finalises a
 ``running`` ``sequence_runs`` row (and its steps that are still ``running`` or ``pending``)
 in one transaction when its executor died, in bounded passes, so a sequence blocked on a
