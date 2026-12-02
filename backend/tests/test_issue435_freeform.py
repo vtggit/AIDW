@@ -110,6 +110,7 @@ def _create_test(client, admin_headers, source_id):
 
 
 def test_issue435_freeform(client, admin_headers, user_headers, monkeypatch):
+    monkeypatch.setattr("app.api.connection_tests.ENABLE_INAPI_EGRESS", True)
     endpoint = _start_auth_server(monkeypatch)
     source_id = _create_source(client, admin_headers)
     _create_connection(client, admin_headers, source_id, endpoint)
