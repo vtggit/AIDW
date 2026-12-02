@@ -190,8 +190,12 @@ def test_series_avg_by_dimension():
 
 
 def test_data_disabled_returns_503(client, admin_headers, monkeypatch):
+    """A real item with no landed rows still answers 503 with the flag off — the live
+    fetch is the guarded step, so the lookup/withhold checks run before the refusal."""
+    sid = _discover(client, admin_headers, monkeypatch)
+    item = _accept(client, admin_headers, sid, "Orders by ShipCountry")
     monkeypatch.setattr("app.api.dashboard_items.ENABLE_INAPI_EGRESS", False)
-    assert _data(client, admin_headers, "whatever").status_code == 503
+    assert _data(client, admin_headers, item["id"]).status_code == 503
 
 
 def test_data_missing_item_returns_404(client, admin_headers, monkeypatch):
