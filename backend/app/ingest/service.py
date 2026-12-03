@@ -27,8 +27,11 @@ started from) instead keeps reading whole pages past the cap — when the cap cu
 resuming at the first row it did not read (the run's first page URL with ``$skip`` at the
 entries served before that row, a pending nextLink not followed then, it would skip the rest
 of the page) — and stops once the watermark can advance or the set ends, so ``rows_read``
-counts every row read and may exceed the cap; a full page with no dict row fails the run
-rather than spin. The watermark advances only once, after every page
+counts every row read and may exceed the cap; a page the server repeats — its entries, as
+served and before any cap truncation, equal to those of the previous page — fails the run
+before that page is stored (it does not honour ``$skip``, or its ``@odata.nextLink``
+repeats), and a full page with no dict row fails it rather than spin. The watermark
+advances only once, after every page
 of the run has been stored — to the last fully exhausted cursor value, never to or past a tie
 group cut by the row cap or by a full final page (a run that stops at the cap with a full last
 page, as served, is a cut, exactly as when a nextLink remains); a run that fails part-way
@@ -432,6 +435,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         skip_offset = 0
         warned_unstable_order = False
         past_cap = False
+        prev_entries: list | None = None
 
         def _skip_url(skip: int) -> str:
             # the run's first page URL continued with $skip = the entries the server has
@@ -456,6 +460,15 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     else _fetch_page(url, timeout=ctx["fetch_timeout"])
                 )
             entries = extract_entries(raw)
+            # a non-empty page identical to the one served on the previous request means
+            # the source advances neither on $skip nor on its nextLink — applying it would
+            # duplicate rows and paging would loop forever, so fail before it is stored
+            if prev_entries is not None and entries and entries == prev_entries:
+                raise IngestError(
+                    "the source served the same page again — it does not honour $skip "
+                    "or its @odata.nextLink repeats"
+                )
+            prev_entries = entries
             # the cap bounds rows READ: entries beyond the remaining budget are never read, so
             # they count for nothing; the served count, the page-full test, the no-dict-row
             # guard and the $skip offset below all count the entries the server SERVED (before
