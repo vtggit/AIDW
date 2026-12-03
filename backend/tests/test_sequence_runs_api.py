@@ -42,11 +42,14 @@ def test_sequence_runs_write_routes_answer_405(client, admin_headers, user_heade
 def test_sequence_runs_read(client, admin_headers, user_headers):
     """A run created through POST reads back via get and list; PUT and DELETE on it answer
     405."""
+    seq = client.post("/api/load-sequences", json={"name": "v1"}, headers=admin_headers)
+    assert seq.status_code == 201
+    sequence_id = seq.json()["id"]
     r = client.post(
         "/api/sequence-runs",
         json={
             "name": "v1",
-            "sequence_id": "v1",
+            "sequence_id": sequence_id,
             "status": "v1",
             "started_at": "v1",
             "finished_at": "v1",
@@ -58,7 +61,7 @@ def test_sequence_runs_read(client, admin_headers, user_headers):
     entity_id = created["id"]
     try:
         assert created["name"] == "v1"
-        assert created["sequence_id"] == "v1"
+        assert created["sequence_id"] == sequence_id
         assert created["status"] == "v1"
         assert created["started_at"] == "v1"
         assert created["finished_at"] == "v1"

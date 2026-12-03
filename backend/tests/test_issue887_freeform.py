@@ -162,8 +162,9 @@ def test_issue887_freeform(client, admin_headers, user_headers, monkeypatch):
         == 405
     )
     step_repo = SequenceRunStepPostgresRepository()
+    parent_run = SequenceRunPostgresRepository().create({"name": "read-only-parent"})
     step_id = step_repo.create(
-        {"name": "read-only-step", "run_id": "r1", "step_id": "s1"}
+        {"name": "read-only-step", "run_id": parent_run["id"], "step_id": None}
     )["id"]
     try:
         assert (
@@ -185,6 +186,7 @@ def test_issue887_freeform(client, admin_headers, user_headers, monkeypatch):
         assert got.json()["name"] == "read-only-step"
     finally:
         step_repo.delete(step_id)
+        SequenceRunPostgresRepository().delete(parent_run["id"])
 
     # ------------------------------------------------------------------
     # AC-1/AC-4: sequence runs — create stays, update/delete answer 405.
