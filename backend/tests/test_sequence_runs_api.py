@@ -1,4 +1,10 @@
-"""SequenceRun API CRUD tests (real Postgres)."""
+"""SequenceRun API tests (real Postgres). Sequence runs are created here and their execution
+state is written by the sequence execution service, so the router keeps the list, create, get
+and execute routes; update and delete answer 405."""
+
+from app.repositories.sequence_runs_postgres_repository import (
+    SequenceRunPostgresRepository,
+)
 
 
 def test_sequence_run_list_unauthenticated_returns_401(client):
@@ -19,24 +25,23 @@ def test_sequence_run_create_non_admin_returns_403(client, user_headers):
     )
 
 
-def test_sequence_run_update_non_admin_returns_403(client, user_headers):
-    assert (
-        client.put(
-            "/api/sequence-runs/nope", json={"name": "x"}, headers=user_headers
-        ).status_code
-        == 403
-    )
+def test_sequence_runs_write_routes_answer_405(client, admin_headers, user_headers):
+    """PUT and DELETE to <list>/nope answer 405 for an admin and a non-admin alike."""
+    for headers in (admin_headers, user_headers):
+        assert (
+            client.put(
+                "/api/sequence-runs/nope", json={"name": "x"}, headers=headers
+            ).status_code
+            == 405
+        )
+        assert (
+            client.delete("/api/sequence-runs/nope", headers=headers).status_code == 405
+        )
 
 
-def test_sequence_run_delete_non_admin_returns_403(client, user_headers):
-    assert (
-        client.delete("/api/sequence-runs/nope", headers=user_headers).status_code
-        == 403
-    )
-
-
-def test_sequence_runs_crud(client, admin_headers, user_headers):
-    """Full create -> read -> update(PUT) -> list -> delete round-trip; every field persists."""
+def test_sequence_runs_read(client, admin_headers, user_headers):
+    """A run created through POST reads back via get and list; PUT and DELETE on it answer
+    405."""
     r = client.post(
         "/api/sequence-runs",
         json={
@@ -51,26 +56,29 @@ def test_sequence_runs_crud(client, admin_headers, user_headers):
     assert r.status_code == 201
     created = r.json()
     entity_id = created["id"]
-    assert created["name"] == "v1"
-    assert created["sequence_id"] == "v1"
-    assert created["status"] == "v1"
-    assert created["started_at"] == "v1"
-    assert created["finished_at"] == "v1"
-    got = client.get(f"/api/sequence-runs/{entity_id}", headers=user_headers)
-    assert got.status_code == 200 and got.json()["id"] == entity_id
-    upd = client.put(
-        f"/api/sequence-runs/{entity_id}",
-        json={"name": "n2", "sequence_id": "v2"},
-        headers=admin_headers,
-    )
-    assert upd.status_code == 200
-    updated = upd.json()
-    assert updated["name"] == "n2" and updated["sequence_id"] == "v2"
-    listing = client.get("/api/sequence-runs", headers=user_headers)
-    assert any(x["id"] == entity_id for x in listing.json())
-    dele = client.delete(f"/api/sequence-runs/{entity_id}", headers=admin_headers)
-    assert dele.status_code == 204
-    assert (
-        client.get(f"/api/sequence-runs/{entity_id}", headers=admin_headers).status_code
-        == 404
-    )
+    try:
+        assert created["name"] == "v1"
+        assert created["sequence_id"] == "v1"
+        assert created["status"] == "v1"
+        assert created["started_at"] == "v1"
+        assert created["finished_at"] == "v1"
+        got = client.get(f"/api/sequence-runs/{entity_id}", headers=user_headers)
+        assert got.status_code == 200 and got.json()["id"] == entity_id
+        listing = client.get("/api/sequence-runs", headers=user_headers)
+        assert any(x["id"] == entity_id for x in listing.json())
+        assert (
+            client.put(
+                f"/api/sequence-runs/{entity_id}",
+                json={"name": "n2"},
+                headers=admin_headers,
+            ).status_code
+            == 405
+        )
+        assert (
+            client.delete(
+                f"/api/sequence-runs/{entity_id}", headers=admin_headers
+            ).status_code
+            == 405
+        )
+    finally:
+        SequenceRunPostgresRepository().delete(entity_id)
