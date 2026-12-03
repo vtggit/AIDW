@@ -1,4 +1,5 @@
-"""SequenceRun API routes."""
+"""SequenceRun API routes. Sequence runs are created by this router and their
+execution state is written by the sequence execution service."""
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -8,7 +9,6 @@ from app.auth.models import AuthUser
 from app.models.sequence_runs import (
     SequenceRunCreate,
     SequenceRunResponse,
-    SequenceRunUpdate,
 )
 from app.repositories.sequence_runs_postgres_repository import (
     SequenceRunPostgresRepository,
@@ -83,35 +83,6 @@ def get_sequence_run(
             detail=f"SequenceRun '{entity_id}' not found.",
         )
     return entity
-
-
-@router.put("/{entity_id}", response_model=SequenceRunResponse)
-def update_sequence_run(
-    entity_id: str,
-    payload: SequenceRunUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
-    service: SequenceRunService = Depends(get_service),
-):
-    entity = service.update_sequence_run(entity_id, payload)
-    if entity is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"SequenceRun '{entity_id}' not found.",
-        )
-    return entity
-
-
-@router.delete("/{entity_id}", status_code=204)
-def delete_sequence_run(
-    entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
-    service: SequenceRunService = Depends(get_service),
-):
-    if not service.delete_sequence_run(entity_id):
-        raise HTTPException(
-            status_code=404,
-            detail=f"SequenceRun '{entity_id}' not found.",
-        )
 
 
 @router.post("/{run_id}/execute")

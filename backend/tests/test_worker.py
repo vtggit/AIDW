@@ -14,6 +14,7 @@ from uuid import uuid4
 import psycopg2
 
 from app.db.connection import get_connection_params, get_cursor
+from app.repositories.runs_postgres_repository import RunPostgresRepository
 from app.worker.loop import claim_next, main_loop, reap_stale_running, run_once
 
 _RICH_EDMX = b"""<?xml version="1.0" encoding="utf-8"?>
@@ -109,11 +110,9 @@ def test_skip_locked_claim_skips_locked_rows(client, admin_headers):
     must skip it (SKIP LOCKED) and return None; after release it claims that exact row.
     """
     _drain_queue()
-    rid = client.post(
-        "/api/runs",
-        json={"name": "claim-me", "status": "pending"},
-        headers=admin_headers,
-    ).json()["id"]
+    rid = RunPostgresRepository().create({"name": "claim-me", "status": "pending"})[
+        "id"
+    ]
 
     blocker = psycopg2.connect(**get_connection_params())
     try:
@@ -135,12 +134,10 @@ def test_skip_locked_claim_skips_locked_rows(client, admin_headers):
 
 def test_claim_order_is_oldest_first(client, admin_headers):
     _drain_queue()
-    first = client.post(
-        "/api/runs", json={"name": "older", "status": "pending"}, headers=admin_headers
-    ).json()["id"]
-    second = client.post(
-        "/api/runs", json={"name": "newer", "status": "pending"}, headers=admin_headers
-    ).json()["id"]
+    first = RunPostgresRepository().create({"name": "older", "status": "pending"})["id"]
+    second = RunPostgresRepository().create({"name": "newer", "status": "pending"})[
+        "id"
+    ]
     assert claim_next() == first
     assert claim_next() == second
 
@@ -312,7 +309,7 @@ def test_reaper_finalizes_stale_running_only(client, admin_headers):
     assert live_row["status"] == "running"  # a live executor's run is untouched
 
     # cleanup so later claim/drain assertions in this module stay deterministic
-    client.delete(f"/api/runs/{live}", headers=admin_headers)
+    RunPostgresRepository().delete(live)
 
 
 # --------------------------------------------------------------------------- endpoint modes
