@@ -100,6 +100,20 @@ services:
       FLOWABLE_REST_USER: ${FLOWABLE_REST_USER:-}
       FLOWABLE_REST_PASSWORD: ${FLOWABLE_REST_PASSWORD:-}
 
+      # Egress guardrails — "strict" also refuses loopback targets; allowed hosts are always exempt
+      EGRESS_POLICY: ${EGRESS_POLICY:-}
+      EGRESS_ALLOWED_HOSTS: ${EGRESS_ALLOWED_HOSTS:-}
+
+      # Row cap a single ingest run may read
+      INGEST_MAX_ROWS_PER_RUN: ${INGEST_MAX_ROWS_PER_RUN:-50000}
+
+      # OData feed — external base URL, forwarded-header trust, and page/top/metadata bounds
+      FEED_EXTERNAL_BASE_URL: ${FEED_EXTERNAL_BASE_URL:-}
+      FEED_TRUST_FORWARDED_HEADERS: ${FEED_TRUST_FORWARDED_HEADERS:-false}
+      FEED_PAGE_SIZE: ${FEED_PAGE_SIZE:-1000}
+      FEED_TOP_MAX: ${FEED_TOP_MAX:-5000}
+      FEED_METADATA_MAX_AGE: ${FEED_METADATA_MAX_AGE:-300}
+
       # Right-to-be-forgotten suppression pepper (governance #76). The HMAC key that makes
       # erased-subject hashes non-attributable. Leave UNSET for deployments that never execute
       # deletion requests — plain ingest skips hashing when a dataset has no suppression entries,
@@ -155,6 +169,20 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
       WORKER_STALE_RUNNING_SECONDS: ${WORKER_STALE_RUNNING_SECONDS:-1800}
+
+      # Reaper cutoffs (stale sequence runs, the sweep reaper's own pass, stranded scheduled runs)
+      WORKER_STALE_SEQUENCE_RUN_SECONDS: ${WORKER_STALE_SEQUENCE_RUN_SECONDS:-7200}
+      WORKER_STALE_SWEEP_SECONDS: ${WORKER_STALE_SWEEP_SECONDS:-900}
+      WORKER_STRANDED_SCHEDULED_SECONDS: ${WORKER_STRANDED_SCHEDULED_SECONDS:-1800}
+      # Hours between scheduled retention sweeps (a policy is due when no run was created within)
+      RETENTION_SWEEP_INTERVAL_HOURS: ${RETENTION_SWEEP_INTERVAL_HOURS:-24}
+
+      # Egress guardrails — must match the backend; "strict" also refuses loopback targets
+      EGRESS_POLICY: ${EGRESS_POLICY:-}
+      EGRESS_ALLOWED_HOSTS: ${EGRESS_ALLOWED_HOSTS:-}
+
+      # Row cap a single ingest run may read
+      INGEST_MAX_ROWS_PER_RUN: ${INGEST_MAX_ROWS_PER_RUN:-50000}
 
       # Right-to-be-forgotten suppression pepper (governance #76). Must be the SAME value the
       # backend sees — the worker executes erasures and filters ingests, both of which recompute
