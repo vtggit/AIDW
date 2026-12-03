@@ -13,7 +13,7 @@ import logging
 import urllib.parse
 
 from app.db.connection import get_cursor
-from app.egress.http import fetch_bytes
+from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
 from app.ingest.mapper import business_key, parse_rows
 
@@ -169,7 +169,8 @@ def series_data(item_id: str) -> dict:
     base = conn["endpoint"].rstrip("/")
     url = f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
     try:
-        rows = parse_rows(_fetch_rows(url))
+        with for_source(ds["source_id"]):
+            rows = parse_rows(_fetch_rows(url))
     except Exception:
         # detail stays server-side — no upstream error text to callers
         logger.exception("series fetch failed for dataset %s", ds["name"])

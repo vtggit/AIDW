@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.request
 
 from app.db.connection import get_cursor
-from app.egress.http import fetch_bytes
+from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
 from app.ingest.landing import aggregate_series
 from app.ingest.mapper import business_key, parse_rows
@@ -250,7 +250,8 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
     base = conn["endpoint"].rstrip("/")
     url = f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
     try:
-        rows = parse_rows(_fetch_rows(url))
+        with for_source(ds["source_id"]):
+            rows = parse_rows(_fetch_rows(url))
     except Exception:
         # detail stays server-side (mirrors profiling) — no upstream error text to callers
         logger.exception("chart-data fetch failed for dataset %s", ds["name"])

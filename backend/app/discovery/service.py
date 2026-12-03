@@ -21,6 +21,7 @@ from app.egress.http import (
     SecretRefInvalidAuthError,
     SecretUnavailableAuthError,
     fetch_bytes,
+    for_source,
     resolve_fetch_timeout,
 )
 from app.egress.policy import EgressDestinationDenied
@@ -150,10 +151,11 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
 
     created_ds = created_f = updated_f = 0
     try:
-        if fetch_timeout is None:
-            datasets = reader.read(_fetch_metadata(url))
-        else:
-            datasets = reader.read(_fetch_metadata(url, timeout=fetch_timeout))
+        with for_source(source_id):
+            if fetch_timeout is None:
+                datasets = reader.read(_fetch_metadata(url))
+            else:
+                datasets = reader.read(_fetch_metadata(url, timeout=fetch_timeout))
         if entity_sets is not None:
             datasets = _select_entity_sets(datasets, entity_sets)
 

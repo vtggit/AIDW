@@ -19,6 +19,13 @@ Security notes:
       ``source_connections`` and ``source_credentials`` is
       ``source_id`` — the connection's own ``id`` column is never used
       to look up a credential.
+    * A caller that knows which source a fetch works for binds it with
+      :func:`for_source`: while bound, only that source's connections can
+      resolve a credential, so one endpoint can never hand out another
+      source's credential.  Unbound, a longest match shared by connections
+      of more than one source resolves to no credential and logs a warning
+      naming only the number of sources that share the endpoint — never
+      the URL or a credential.
     * When a source has multiple ``source_credentials`` rows, the
       intended **active** credential is selected deterministically (the
       most recently created row, ties broken by id) rather than the
@@ -50,10 +57,13 @@ Security notes:
 from __future__ import annotations
 
 import base64
+import contextvars
+import logging
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 
 from app.db.connection import get_cursor
 from app.egress import (
@@ -65,6 +75,29 @@ from app.egress import (
 )
 from app.egress.policy import validate_destination
 from app.egress.secrets import resolve_secret
+
+logger = logging.getLogger(__name__)
+
+# The source the enclosing fetches work for, when a caller bound one via
+# :func:`for_source`.  ``None`` means no source is bound.
+_BOUND_SOURCE: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "egress_bound_source", default=None
+)
+
+
+@contextmanager
+def for_source(source_id: str):
+    """Bind the source that the enclosed fetches work for.
+
+    While the binding is active, :func:`credential_for_url` resolves
+    credentials only from this source's connections.  The previous binding,
+    if any, is restored on exit.
+    """
+    token = _BOUND_SOURCE.set(source_id)
+    try:
+        yield source_id
+    finally:
+        _BOUND_SOURCE.reset(token)
 
 
 class EgressError(EgressBaseError):
@@ -254,30 +287,45 @@ def credential_for_url(url: str) -> dict | None:
     """Return the active credential row for the connection matching *url*.
 
     Selection logic:
-        1. Find the ``source_connections`` row whose ``endpoint`` matches
+        1. Find the ``source_connections`` rows whose ``endpoint`` matches
            *url* on an origin and path boundary (exact scheme, host, and
            effective port, plus a path prefix ending on a segment
-           boundary), preferring the longest matching endpoint.
-        2. Read that row's ``source_id`` column.
+           boundary), preferring the longest matching endpoint.  When a
+           source is bound via :func:`for_source`, only that source's
+           connections are considered; unbound, every connection is.
+        2. Read the matched rows' ``source_id`` column(s).  Unbound, a
+           longest match shared by connections of more than one source is
+           ambiguous and resolves to no credential (a warning is logged
+           naming the number of sources, never the URL or a credential).
         3. Return the intended **active** ``source_credentials`` row for
            that ``source_id`` — the most recently created row, ties
            broken by id — so a rotated credential takes effect.
 
     Returns ``None`` when no connection endpoint matches *url*, when the
-    matched connection has a null ``source_id``, or when that source has
-    no credential row.
+    bound source's connections do not match, when the matched connection
+    has a null ``source_id``, when an unbound match is ambiguous across
+    sources, or when the source has no credential row.
     """
     target = _strip_trailing_slashes(url)
+    bound = _BOUND_SOURCE.get()
 
     with get_cursor() as cur:
-        cur.execute(
-            "SELECT id, endpoint, source_id FROM source_connections WHERE endpoint IS NOT NULL"
-        )
+        if bound is not None:
+            cur.execute(
+                "SELECT id, endpoint, source_id FROM source_connections "
+                "WHERE endpoint IS NOT NULL AND source_id = %s",
+                (bound,),
+            )
+        else:
+            cur.execute(
+                "SELECT id, endpoint, source_id FROM source_connections WHERE endpoint IS NOT NULL"
+            )
         connections = cur.fetchall()
 
     # Find the connection whose endpoint matches the target on an origin and
-    # path boundary, preferring the longest matching endpoint.
-    best: dict | None = None
+    # path boundary, keeping every connection at the longest matching
+    # endpoint so an unbound match can be checked for source ambiguity.
+    matched: list[dict] = []
     best_len = -1
     for conn in connections:
         endpoint = _strip_trailing_slashes(conn["endpoint"])
@@ -285,13 +333,27 @@ def credential_for_url(url: str) -> dict | None:
             continue
         if _endpoint_matches_target(endpoint, target):
             if len(endpoint) > best_len:
-                best = conn
                 best_len = len(endpoint)
+                matched = [conn]
+            elif len(endpoint) == best_len:
+                matched.append(conn)
 
-    if best is None:
+    if not matched:
         return None
 
-    source_id = best["source_id"]
+    sources = {conn["source_id"] for conn in matched if conn["source_id"] is not None}
+    if bound is None and len(sources) > 1:
+        # The endpoint is shared by several sources and no caller bound one:
+        # send no credential rather than another source's.  The warning
+        # counts the sources; it never names the URL or a credential.
+        logger.warning(
+            "egress credential match is ambiguous: the endpoint is shared by "
+            "%d sources — no credential sent",
+            len(sources),
+        )
+        return None
+
+    source_id = next(iter(sources), None)
     if source_id is None:
         return None
 
