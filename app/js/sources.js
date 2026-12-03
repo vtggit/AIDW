@@ -9,9 +9,11 @@
  *     The form stays at the top of the tool; it is admin-only (data-requires-role)
  *     and leaves the DOM for a non-admin.
  *   • List — every registered source in ONE line: name, type badge, endpoint,
- *     dataset count, and — for an admin only — a Discover button at the row's
- *     right edge (idempotent server-side: reconcile, not duplicate).  Long names
- *     and endpoints cut with an ellipsis; the full text rides the element's title.
+ *     dataset count, the newest discovery run's stamp (muted, red when the
+ *     run failed; no cell when the source has no run), and — for an admin
+ *     only — a Discover button at the row's right edge (idempotent
+ *     server-side: reconcile, not duplicate).  Long names and endpoints cut
+ *     with an ellipsis; the full text rides the element's title.
  *     The discovery status line (#src-status-<id>) shows under its row while it
  *     has text.  At desktop width the list scrolls in its own region under the
  *     form (css/sources.css) — the document and the main region do not scroll.
@@ -43,10 +45,11 @@ const Sources = {
     async refresh() {
         const el = document.getElementById('sources');
         if (!el) return;
-        const [srcRes, connRes, dsRes] = await Promise.all([
+        const [srcRes, connRes, dsRes, runsRes] = await Promise.all([
             ApiClient.get('/sources'),
             ApiClient.get('/source-connections'),
             ApiClient.get('/datasets'),
+            ApiClient.get('/discovery-runs'),
         ]);
         if (!srcRes.ok) {
             el.innerHTML = this._notice('Could not load sources.', true);
@@ -55,17 +58,24 @@ const Sources = {
         const sources = srcRes.data || [];
         const conns = connRes.ok ? (connRes.data || []) : [];
         const datasets = dsRes.ok ? (dsRes.data || []) : [];
+        // A failed (or non-array) read degrades to "no runs": the list
+        // renders exactly as before, with no last-discovery cell.
+        const runs = runsRes.ok && Array.isArray(runsRes.data) ? runsRes.data : [];
         const count = document.getElementById('sources-count');
         if (count) count.textContent = String(sources.length);
         el.innerHTML = sources.length
-            ? sources.map((s) => this._sourceRow(s, conns, datasets)).join('')
+            ? sources.map((s) => this._sourceRow(s, conns, datasets, runs)).join('')
             : this._notice('No sources yet — register your first server above.');
     },
 
-    _sourceRow(s, conns, datasets) {
+    _sourceRow(s, conns, datasets, runs) {
         const esc = this._esc;
         const conn = conns.find((c) => c.source_id === s.id);
         const dsCount = datasets.filter((d) => d.source_id === s.id).length;
+        const latestRun = this._latestRun(s.id, runs);
+        const lastDiscovery = latestRun === null
+            ? ''
+            : this._lastDiscoveryCell(latestRun);
         const name = s.name || '(unnamed)';
         const endpoint = (conn && conn.endpoint) || 'no connection';
         // Admin-only control: for a non-admin the button is not rendered at
@@ -90,11 +100,69 @@ const Sources = {
               <div class="src-l2">
                 <span class="src-endpoint" title="${esc(endpoint)}">${esc(endpoint)}</span>
                 <span class="src-ds-count">${dsCount} dataset${dsCount === 1 ? '' : 's'}</span>
+                ${lastDiscovery}
                 ${discoverBtn}
               </div>
             </div>
             <div class="src-status" id="src-status-${esc(s.id)}"></div>
           </div>`;
+    },
+
+    /** The source's newest run: the greatest created_at, ties broken by
+     *  the greatest id.  Non-object entries and other sources' runs are
+     *  skipped. */
+    _latestRun(sourceId, runs) {
+        let latest = null;
+        for (const run of runs) {
+            if (!run || typeof run !== 'object' || run.source_id !== sourceId) continue;
+            if (latest === null || this._runIsNewer(run, latest)) latest = run;
+        }
+        return latest;
+    },
+
+    _runIsNewer(a, b) {
+        const aCreated = a.created_at == null ? '' : String(a.created_at);
+        const bCreated = b.created_at == null ? '' : String(b.created_at);
+        if (aCreated !== bCreated) return aCreated > bCreated;
+        return this._idIsGreater(a.id, b.id);
+    },
+
+    /** Id tiebreak: ids ride the wire as strings (VARCHAR column), but
+     *  integer ids must compare by value — string order puts "9" after
+     *  "10".  BigInt keeps the order exact for any length of integer id;
+     *  non-integer ids keep plain string order. */
+    _idIsGreater(aId, bId) {
+        const a = aId == null ? '' : String(aId);
+        const b = bId == null ? '' : String(bId);
+        if (/^-?\d+$/.test(a) && /^-?\d+$/.test(b)) return BigInt(a) > BigInt(b);
+        return a > b;
+    },
+
+    /** The newest run's cell: after the dataset count, before the Discover
+     *  button.  One muted stamp (the danger colour when the run failed),
+     *  its full text in the title; all text and attributes escaped. */
+    _lastDiscoveryCell(run) {
+        const esc = this._esc;
+        const status = run.status == null ? '' : String(run.status);
+        const stamp = (typeof TimeFormat !== 'undefined' && TimeFormat !== null)
+            ? TimeFormat.stamp(run.created_at)
+            : (run.created_at == null ? '' : String(run.created_at));
+        let text;
+        let title;
+        if (status === 'succeeded') {
+            text = `discovered ${stamp}`;
+            title = `Last discovery: succeeded, ${stamp}`;
+        } else if (status === 'failed') {
+            text = `discovery failed ${stamp}`;
+            title = `Last discovery: failed, ${stamp}`;
+        } else if (status === 'running') {
+            text = `discovering since ${stamp}`;
+            title = `Last discovery: running, ${stamp}`;
+        } else {
+            text = status ? `discovery ${status} ${stamp}` : `discovery ${stamp}`;
+            title = status ? `Last discovery: ${status}, ${stamp}` : `Last discovery: ${stamp}`;
+        }
+        return `<span class="src-last-discovery" data-status="${esc(status)}" title="${esc(title)}">${esc(text)}</span>`;
     },
 
     async _onSubmit(e) {
