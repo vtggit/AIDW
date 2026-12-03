@@ -219,7 +219,7 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
         monkeypatch,
         [
             _page(
-                [_row(1, t1), _row(2, t1), _row(3, t2)], ENDPOINT + "/Orders?$page=2"
+                [_row(1, t1), _row(2, t2), _row(3, t2)], ENDPOINT + "/Orders?$page=2"
             ),
             _page([_row(4, t3)]),
         ],
@@ -230,8 +230,8 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
     # the cap stopped the run before the nextLink was even requested
     assert len(calls) == 1
     assert len(_oplog(client, admin_headers, did)) == 2
-    # both consumed rows share t1, the cut value — nothing fully exhausted, watermark stays
-    assert _cursor_value(client, admin_headers, pid) is None
+    # row 2 sits in the cut's tie group (t2); t1 is fully read, so the watermark reaches it
+    assert _cursor_value(client, admin_headers, pid) == t1
     monkeypatch.delenv("INGEST_MAX_ROWS_PER_RUN")
 
     # --- 3. a cross-host nextLink fails the run before that host is requested -

@@ -20,8 +20,15 @@ the next page itself: the run's first page URL with ``$skip`` = the entries the 
 SERVED so far in this run (same ``$filter``, ``$orderby`` and ``$top``), counting the served
 entries before any run-cap truncation so a capped page never shifts the offset or reads as not
 full, and continues until the run has read ``INGEST_MAX_ROWS_PER_RUN`` rows (read from the
-environment at call time) or a page holds fewer than ``_PAGE_SIZE`` entries; a full page with
-no dict row fails the run rather than spin. The watermark advances only once, after every page
+environment at call time) or a page holds fewer than ``_PAGE_SIZE`` entries; a run that hits
+the cap where stopping would not advance the watermark (it has read admissible cursor values,
+the cut page holds one, and the watermark it would record is not later than the one it
+started from) instead keeps reading whole pages past the cap — when the cap cut its page,
+resuming at the first row it did not read (the run's first page URL with ``$skip`` at the
+entries served before that row, a pending nextLink not followed then, it would skip the rest
+of the page) — and stops once the watermark can advance or the set ends, so ``rows_read``
+counts every row read and may exceed the cap; a full page with no dict row fails the run
+rather than spin. The watermark advances only once, after every page
 of the run has been stored — to the last fully exhausted cursor value, never to or past a tie
 group cut by the row cap or by a full final page (a run that stops at the cap with a full last
 page, as served, is a cut, exactly as when a nextLink remains); a run that fails part-way
@@ -419,6 +426,23 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         last_page_full = False
         skip_offset = 0
         warned_unstable_order = False
+        past_cap = False
+
+        def _skip_url(skip: int) -> str:
+            # the run's first page URL continued with $skip = the entries the server has
+            # served so far in this run (same $filter, $orderby, $top)
+            return build_page_url(
+                ctx["connection"]["endpoint"],
+                dataset["name"],
+                _PAGE_SIZE,
+                ctx["connection"].get("protocol_version"),
+                cursor_field_name,
+                watermark,
+                cursor_kind,
+                key_names,
+                skip=skip,
+            )
+
         while True:
             raw = (
                 _fetch_page(url)
@@ -438,8 +462,10 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             served_rows = [r for r in entries if isinstance(r, dict)]
             skip_offset += served
             remaining = max_rows - rows_read
-            if remaining < served:
+            cut_short = False
+            if not past_cap and remaining < served:
                 entries = entries[:remaining]
+                cut_short = True
             rows = [r for r in entries if isinstance(r, dict)]
             page_full = served >= _PAGE_SIZE
             last_page_full = page_full
@@ -481,11 +507,59 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 page_values.append(values)
             next_link = _page_next_link(raw)
             if rows_read >= max_rows:
-                # the cap cut the run: a FULL final page (as served) may have cut its max
-                # value's tie group at the $top boundary, and a pending nextLink always means
-                # more rows to come — both read as a cut (the watermark stays below it)
+                # the cap was reached: rows may remain when a FULL final page (as served)
+                # may have cut its max value's tie group at the $top boundary, a pending
+                # nextLink always means more rows to come, or the cap cut this page short —
+                # all three read as a cut (the watermark stays below it)
                 capped = page_full or next_link is not None
-                break
+                if not (capped or cut_short):
+                    # the cap landed exactly where the set ends — a not-full page with no
+                    # nextLink that the cap did not cut: nothing remains, stop as before
+                    break
+                # the watermark the run would record stopping on this cut, under today's
+                # rule
+                stop_watermark = _run_watermark(
+                    page_values, watermark, cursor_kind, capped, page_full
+                )
+                # the run stalls when stopping records no watermark advance: it has read at
+                # least one admissible cursor value, the cut page holds one (so the cut
+                # value is known), and that watermark is not later than the one the run
+                # started from (no watermark counts as earlier than any value)
+                stalls = (
+                    any(v for page in page_values for v in page)
+                    and bool(page_values[-1])
+                    and (
+                        stop_watermark is None
+                        or not _later(stop_watermark, watermark, cursor_kind)
+                    )
+                )
+                if not stalls:
+                    break
+                if not past_cap:
+                    past_cap = True
+                    logger.warning(
+                        "run %s hit its row cap where stopping would not advance the "
+                        "watermark (the cut page's tie group continues past the cut) — "
+                        "keeping whole pages past the cap until the watermark can "
+                        "advance or the set ends",
+                        run_id,
+                    )
+                if cut_short:
+                    # the cap cut this page: the next request starts at the first row the
+                    # run did not read — the run's first page URL with $skip = the entries
+                    # the server served before that row (a pending nextLink is not followed
+                    # then, it would skip the rest of this page)
+                    resume_skip = skip_offset - served + remaining
+                    skip_offset = resume_skip
+                    url = _skip_url(resume_skip)
+                elif next_link is not None:
+                    # a server @odata.nextLink takes precedence over our own $skip
+                    # continuation
+                    _check_next_link(ctx["connection"]["endpoint"], next_link)
+                    url = next_link
+                else:
+                    url = _skip_url(skip_offset)
+                continue
             if next_link is None and not page_full:
                 # a not-full page with no nextLink ends the set
                 break
@@ -521,17 +595,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                         "pages",
                         run_id,
                     )
-                url = build_page_url(
-                    ctx["connection"]["endpoint"],
-                    dataset["name"],
-                    _PAGE_SIZE,
-                    ctx["connection"].get("protocol_version"),
-                    cursor_field_name,
-                    watermark,
-                    cursor_kind,
-                    key_names,
-                    skip=skip_offset,
-                )
+                url = _skip_url(skip_offset)
         # the watermark advance lands ONCE, after every page of the run has been stored — a
         # run that failed part-way (caught below) never reaches this point, so its watermark
         # is left unchanged

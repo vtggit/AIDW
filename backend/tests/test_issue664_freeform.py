@@ -59,6 +59,7 @@ _RICH_EDMX = b"""<?xml version="1.0" encoding="utf-8"?>
 </edmx:Edmx>"""
 
 _T = "1998-05-01T00:00:00Z"
+_T_LATER = "1998-05-02T00:00:00Z"
 _EMPTY_PAGE = json.dumps({"value": []}).encode()
 
 
@@ -230,12 +231,14 @@ def test_issue664_freeform(client, admin_headers, monkeypatch):
     # ------------------------------------------------------------------
     monkeypatch.setenv("INGEST_MAX_ROWS_PER_RUN", "600")
     pid600 = _make_pipeline(client, admin_headers, did, "iss664-pipe-cap600")
-    calls = _arm(client, admin_headers, monkeypatch, [page1, page2])
+    page2_later = _page_at(range(501, 1001), _T_LATER)
+    calls = _arm(client, admin_headers, monkeypatch, [page1, page2_later])
     b = client.post(f"/api/pipelines/{pid600}/runs", headers=admin_headers).json()
     assert b["status"] == "succeeded", b
     assert b["rows_read"] == 600
     assert len(calls) == 2  # page 3 is never requested
-    assert _cursor_for_pipeline(client, admin_headers, pid600)["cursor_value"] is None
+    # the cap still stops the run; the watermark reaches page 1's timestamp
+    assert _cursor_for_pipeline(client, admin_headers, pid600)["cursor_value"] == _T
 
     # ------------------------------------------------------------------
     # AC-4: cap 700 — page 2 is $skip=500 (the SERVED count), stops after
@@ -243,12 +246,13 @@ def test_issue664_freeform(client, admin_headers, monkeypatch):
     # ------------------------------------------------------------------
     monkeypatch.setenv("INGEST_MAX_ROWS_PER_RUN", "700")
     pid700 = _make_pipeline(client, admin_headers, did, "iss664-pipe-cap700")
-    calls = _arm(client, admin_headers, monkeypatch, [page1, page2])
+    calls = _arm(client, admin_headers, monkeypatch, [page1, page2_later])
     b = client.post(f"/api/pipelines/{pid700}/runs", headers=admin_headers).json()
     assert b["status"] == "succeeded", b
     assert b["rows_read"] == 700
     assert "$skip=500" in urllib.parse.unquote(calls[1])
-    assert _cursor_for_pipeline(client, admin_headers, pid700)["cursor_value"] is None
+    # the cap still stops the run; the watermark reaches page 1's timestamp
+    assert _cursor_for_pipeline(client, admin_headers, pid700)["cursor_value"] == _T
     monkeypatch.delenv("INGEST_MAX_ROWS_PER_RUN", raising=False)
 
     # ------------------------------------------------------------------
