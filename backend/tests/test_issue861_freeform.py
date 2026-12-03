@@ -16,9 +16,9 @@ Identity (per task): the criteria concern roles, so the proof also runs
 as a non-admin (role 'user') — the backend equivalent of booting the
 audit-logs page the production way for that identity (the token in the
 URL hash, /api/auth/config and /api/auth/me resolved to that user): the
-identity resolves, the page still renders (the reads answer 200), and
-the admin-only controls are absent — the write methods no longer exist
-at all.
+identity resolves, the admin-only reads answer 403 for it, and the
+admin-only controls are absent — the write methods no longer exist at
+all.
 """
 
 import psycopg2
@@ -31,7 +31,7 @@ from app.repositories.audit_logs_postgres_repository import AuditLogPostgresRepo
 from app.services.audit_logs_service import AuditLogService
 
 
-def test_issue861_freeform(client, user_headers):
+def test_issue861_freeform(client, admin_headers, user_headers):
     # ------------------------------------------------------------------
     # The write surface is gone from the Python layers.
     # ------------------------------------------------------------------
@@ -71,9 +71,8 @@ def test_issue861_freeform(client, user_headers):
         assert cur.fetchone()["n"] == 0
 
     # ------------------------------------------------------------------
-    # Viewer pass (role 'user') — the page still renders for the
-    # non-admin: the identity resolves, and the row reads by id and in
-    # the listing.
+    # The row reads by id and in the listing for an admin; the viewer
+    # (role 'user') resolves, and gets 403 for the row and the listing.
     # ------------------------------------------------------------------
     config = client.get("/api/auth/config", headers=user_headers)
     assert config.status_code == 200, config.text
@@ -86,7 +85,7 @@ def test_issue861_freeform(client, user_headers):
             cur, "issue861", "create", "widget", "issue861-entity", detail="d"
         )
 
-    got = client.get(f"/api/audit-logs/{entity_id}", headers=user_headers)
+    got = client.get(f"/api/audit-logs/{entity_id}", headers=admin_headers)
     assert got.status_code == 200, got.text
     row = got.json()
     assert row["id"] == entity_id
@@ -96,6 +95,13 @@ def test_issue861_freeform(client, user_headers):
     assert row["entity_id"] == "issue861-entity"
     assert row["detail"] == "d"
 
-    listing = client.get("/api/audit-logs", headers=user_headers)
+    # reading the audit trail takes the admin role
+    assert client.get("/api/audit-logs", headers=user_headers).status_code == 403
+    assert (
+        client.get(f"/api/audit-logs/{entity_id}", headers=user_headers).status_code
+        == 403
+    )
+
+    listing = client.get("/api/audit-logs", headers=admin_headers)
     assert listing.status_code == 200, listing.text
     assert any(x["id"] == entity_id for x in listing.json())

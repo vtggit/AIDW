@@ -45,12 +45,12 @@ def test_audit_log_delete_non_admin_returns_405(client, user_headers):
 
 
 def test_audit_log_crud(client, admin_headers, user_headers):
-    """A row seeded in the database: a non-admin reads it by id and in the
-    listing; PUT and DELETE answer 405 for an admin and the row reads the
-    same afterwards."""
+    """A row seeded in the database: an admin reads it by id and in the
+    listing, and a non-admin gets 403 for both; PUT and DELETE answer 405
+    for an admin and the row reads the same afterwards."""
     with get_cursor() as cur:
         entity_id = record_audit(cur, "v1", "create", "widget", "v1", detail="v1")
-    got = client.get(f"/api/audit-logs/{entity_id}", headers=user_headers)
+    got = client.get(f"/api/audit-logs/{entity_id}", headers=admin_headers)
     assert got.status_code == 200 and got.json()["id"] == entity_id
     row = got.json()
     assert row["name"] == "create widget"
@@ -59,7 +59,13 @@ def test_audit_log_crud(client, admin_headers, user_headers):
     assert row["entity_id"] == "v1"
     assert row["detail"] == "v1"
     assert row["action"] == "create"
-    listing = client.get("/api/audit-logs", headers=user_headers)
+    # reading the audit trail takes the admin role
+    assert client.get("/api/audit-logs", headers=user_headers).status_code == 403
+    assert (
+        client.get(f"/api/audit-logs/{entity_id}", headers=user_headers).status_code
+        == 403
+    )
+    listing = client.get("/api/audit-logs", headers=admin_headers)
     assert listing.status_code == 200
     assert any(x["id"] == entity_id for x in listing.json())
     upd = client.put(
@@ -70,9 +76,9 @@ def test_audit_log_crud(client, admin_headers, user_headers):
     assert upd.status_code == 405
     dele = client.delete(f"/api/audit-logs/{entity_id}", headers=admin_headers)
     assert dele.status_code == 405
-    after = client.get(f"/api/audit-logs/{entity_id}", headers=user_headers)
+    after = client.get(f"/api/audit-logs/{entity_id}", headers=admin_headers)
     assert after.status_code == 200 and after.json() == row
-    listing = client.get("/api/audit-logs", headers=user_headers)
+    listing = client.get("/api/audit-logs", headers=admin_headers)
     assert any(x["id"] == entity_id for x in listing.json())
 
 
