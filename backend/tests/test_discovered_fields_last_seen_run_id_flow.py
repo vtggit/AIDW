@@ -1,12 +1,12 @@
 """Field-flow test — last_seen_run_id (FK -> discovery_runs) round-trips through the discovered_fields API."""
 
+from app.repositories.discovery_runs_postgres_repository import (
+    DiscoveryRunPostgresRepository,
+)
+
 
 def test_discovered_fields_last_seen_run_id_round_trips(client, admin_headers):
-    parent = client.post(
-        "/api/discovery-runs", json={"name": "FK Parent"}, headers=admin_headers
-    )
-    assert parent.status_code == 201, parent.text
-    parent_id = parent.json()["id"]
+    parent_id = DiscoveryRunPostgresRepository().create({"name": "FK Parent"})["id"]
     body = {"name": "test"}
     body["last_seen_run_id"] = parent_id
     created = client.post("/api/discovered-fields", json=body, headers=admin_headers)
