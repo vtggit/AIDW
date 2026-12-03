@@ -125,7 +125,8 @@ def run_connection_test(
 
     started = time.monotonic()
     try:
-        egress_http.fetch_bytes(metadata_url, timeout=fetch_timeout)
+        with egress_http.for_source(source_id):
+            egress_http.fetch_bytes(metadata_url, timeout=fetch_timeout)
         result_status = "ok"
         message = "Connection test succeeded."
     except EgressAuthError:

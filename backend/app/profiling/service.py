@@ -197,7 +197,8 @@ def profile_source(source_id: str, dataset_ids: list[str] | None = None) -> dict
             f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
         )
         try:
-            rows = _parse_rows(_fetch_rows(url))
+            with app.egress.http.for_source(source_id):
+                rows = _parse_rows(_fetch_rows(url))
         except Exception:
             logger.exception("profiling fetch failed for dataset %s", ds["name"])
             continue

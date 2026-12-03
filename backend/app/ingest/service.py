@@ -48,7 +48,12 @@ from uuid import uuid4
 
 from app.db.connection import get_cursor
 from app.egress import EgressError
-from app.egress.http import _effective_origin, fetch_bytes, resolve_fetch_timeout
+from app.egress.http import (
+    _effective_origin,
+    fetch_bytes,
+    for_source,
+    resolve_fetch_timeout,
+)
 from app.governance.safe_error import safe_error_detail
 from app.ingest.cursor import _acceptable, _later, apply_rows
 from app.ingest.filters import build_page_url
@@ -444,11 +449,12 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             )
 
         while True:
-            raw = (
-                _fetch_page(url)
-                if ctx["fetch_timeout"] is None
-                else _fetch_page(url, timeout=ctx["fetch_timeout"])
-            )
+            with for_source(dataset["source_id"]):
+                raw = (
+                    _fetch_page(url)
+                    if ctx["fetch_timeout"] is None
+                    else _fetch_page(url, timeout=ctx["fetch_timeout"])
+                )
             entries = extract_entries(raw)
             # the cap bounds rows READ: entries beyond the remaining budget are never read, so
             # they count for nothing; the served count, the page-full test, the no-dict-row
