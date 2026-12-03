@@ -5,7 +5,9 @@
  *     at the top of the tool; the source list (#sources) is the ONE region
  *     that scrolls, under it
  *   • one line per source: name, type badge, endpoint, dataset count, and —
- *     for an admin only — the Discover button at the row's right edge; a long
+ *     the newest discovery run's stamp (muted, danger colour when failed,
+ *     none when the source has no run), and — for an admin only — the
+ *     Discover button at the row's right edge; a long
  *     name or endpoint cuts with an ellipsis and its title carries the full
  *     text; the discovery status line (#src-status-<id>) sits under its row
  *     while it has text
@@ -92,10 +94,11 @@
 /* --- Source list: one line per source -----------------------------------
  *
  * A row is a single flex line plus a status line under it.  The line holds
- * the row's two groups, .src-l1 (name + type badge) and .src-l2 (endpoint
- * + dataset count + Discover).  Desktop: l1 shrink-wraps at the row's
- * start edge and l2 takes the rest — its endpoint cell stretches, pinning
- * the count and the Discover button at the row's right edge — so all five
+ * the row's two groups, .src-l1 (name + type badge) and .src-l2 (endpoint +
+ * dataset count + last-discovery stamp + Discover).  Desktop: l1
+ * shrink-wraps at the row's start edge and l2 takes the rest — its endpoint
+ * cell stretches, pinning the count, the stamp and the Discover button at
+ * the row's right edge — so all six
  * cells share ONE line.  Every group and long cell carries min-width: 0,
  * so a long name or endpoint ellipsises (overflow hidden + text-overflow)
  * instead of pushing the line past the row.  Narrow (900 px and below):
@@ -212,6 +215,25 @@
     font-size: 0.8125rem;
     color: var(--color-ink-secondary);
     font-feature-settings: var(--font-feature-tabular);
+}
+
+/* The newest discovery run's stamp, between the dataset count and the
+ * Discover button (js/sources.js): the count's muted tabular text, but
+ * shrinkable — a long status ellipsises instead of pushing the line past
+ * the row.  A failed run takes the danger colour. */
+.src-last-discovery {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
+    font-feature-settings: var(--font-feature-tabular);
+}
+
+.src-last-discovery[data-status="failed"] {
+    color: var(--color-danger, #b42318);
 }
 
 /* The admin-only Discover button at the row's right edge (for a
