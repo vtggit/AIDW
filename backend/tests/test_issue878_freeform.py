@@ -47,6 +47,7 @@ _RICH_EDMX = b"""<?xml version="1.0" encoding="utf-8"?>
 </edmx:Edmx>"""
 
 _T = "1998-05-01T00:00:00Z"
+_T_LATER = "1998-05-02T00:00:00Z"
 _EMPTY_PAGE = json.dumps({"value": []}).encode()
 
 
@@ -172,7 +173,7 @@ def test_issue878_freeform(client, admin_headers, monkeypatch):
     did = _dataset_for_source(client, admin_headers, sid)
 
     page1 = _page([{"OrderID": i, "OrderDate": _T} for i in range(1, 501)])
-    page2 = _page([{"OrderID": i, "OrderDate": _T} for i in range(501, 1001)])
+    page2 = _page([{"OrderID": i, "OrderDate": _T_LATER} for i in range(501, 1001)])
 
     # ------------------------------------------------------------------
     # Capped: cap 600, two full pages of 500 — the run stops at 600 with
