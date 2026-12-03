@@ -39,25 +39,25 @@ def test_connection_tests_crud(client, admin_headers, user_headers):
     """Full create -> read -> update(PUT) -> list -> delete round-trip; every field persists."""
     r = client.post(
         "/api/connection-tests",
-        json={"name": "v1", "status": "v1", "message": "v1"},
+        json={"name": "v1", "status": "ok", "message": "v1"},
         headers=admin_headers,
     )
     assert r.status_code == 201
     created = r.json()
     entity_id = created["id"]
     assert created["name"] == "v1"
-    assert created["status"] == "v1"
+    assert created["status"] == "ok"
     assert created["message"] == "v1"
     got = client.get(f"/api/connection-tests/{entity_id}", headers=user_headers)
     assert got.status_code == 200 and got.json()["id"] == entity_id
     upd = client.put(
         f"/api/connection-tests/{entity_id}",
-        json={"name": "n2", "status": "v2"},
+        json={"name": "n2", "status": "unreachable"},
         headers=admin_headers,
     )
     assert upd.status_code == 200
     updated = upd.json()
-    assert updated["name"] == "n2" and updated["status"] == "v2"
+    assert updated["name"] == "n2" and updated["status"] == "unreachable"
     listing = client.get("/api/connection-tests", headers=user_headers)
     assert any(x["id"] == entity_id for x in listing.json())
     dele = client.delete(f"/api/connection-tests/{entity_id}", headers=admin_headers)
