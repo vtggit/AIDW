@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.models.timestamps import AwareTimestamp
+
 
 class SequenceRunCreate(BaseModel):
     """Request model for creating a sequence_run."""
@@ -11,8 +13,8 @@ class SequenceRunCreate(BaseModel):
     name: str = Field(..., min_length=1)
     sequence_id: str | None = Field(default=None)
     status: str | None = Field(default=None)
-    started_at: str | None = Field(default=None)
-    finished_at: str | None = Field(default=None)
+    started_at: AwareTimestamp = Field(default=None)
+    finished_at: AwareTimestamp = Field(default=None)
 
 
 class SequenceRunUpdate(BaseModel):
@@ -23,8 +25,8 @@ class SequenceRunUpdate(BaseModel):
     name: str | None = Field(default=None)
     sequence_id: str | None = Field(default=None)
     status: str | None = Field(default=None)
-    started_at: str | None = Field(default=None)
-    finished_at: str | None = Field(default=None)
+    started_at: AwareTimestamp = Field(default=None)
+    finished_at: AwareTimestamp = Field(default=None)
 
 
 class SequenceRunResponse(BaseModel):

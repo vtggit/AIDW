@@ -4,18 +4,11 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.db.connection import get_cursor
+from app.repositories.runs_postgres_repository import _row_to_dict
 
 
 def _generate_id() -> str:
     return str(uuid4())
-
-
-def _row_to_dict(row) -> dict:
-    d = dict(row)
-    for key in ("created_at", "updated_at"):
-        if d.get(key) and isinstance(d[key], datetime):
-            d[key] = d[key].isoformat()
-    return d
 
 
 class SequenceRunStepPostgresRepository:

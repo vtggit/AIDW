@@ -16,6 +16,7 @@ Proves, end to end:
 import ast
 import pathlib
 import re
+from datetime import datetime, timezone
 
 import psycopg2
 import pytest
@@ -166,8 +167,8 @@ def test_issue648_freeform():
     # NULL-status run and the failed run were left alone.
     assert stranded_started is None
     assert stranded_status is None
-    assert recent_started == "2000-01-01T00:00:00+00:00"
-    assert failed_started == "2000-01-01T00:00:00+00:00"
+    assert recent_started == datetime(2000, 1, 1, tzinfo=timezone.utc)
+    assert failed_started == datetime(2000, 1, 1, tzinfo=timezone.utc)
 
     # ------------------------------------------------------------------
     # AC-2 predicate + AC-4 normalization: the stored predicate compares as

@@ -55,13 +55,13 @@ def test_issue565_surgical(client, admin_headers):
     with get_cursor() as cur:
         cur.execute(
             "UPDATE sequence_runs SET status = 'running', "
-            "started_at = now()::text WHERE id = %s",
+            "started_at = now() WHERE id = %s",
             (run_id,),
         )
         cur.execute(
             "INSERT INTO sequence_run_steps "
             "(id, name, run_id, step_id, status, started_at, finished_at) "
-            "VALUES (%s, 's1', %s, %s, 'running', now()::text, NULL)",
+            "VALUES (%s, 's1', %s, %s, 'running', now(), NULL)",
             (str(uuid.uuid4()), run_id, step_id),
         )
 
