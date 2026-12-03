@@ -15,9 +15,10 @@ Proves every acceptance criterion against the test database:
   EDMX with one ``Orders`` set, discovering the second source twice
   answers 200 both times and leaves exactly one ``Orders`` dataset for
   that source;
-* the migration: downgrading to the parent revision drops the index, a
-  duplicate insert is then accepted and deleted again by this test, and
-  upgrading back to head restores the index.
+* the migration: downgrading to the parent revision drops the index and
+  a duplicate insert is then accepted; upgrading stops with an error
+  naming the duplicate group and deletes nothing; once this test deletes
+  the duplicate, upgrading back to head restores the index.
 """
 
 import os
@@ -145,17 +146,25 @@ def test_issue885_freeform(client, admin_headers, monkeypatch):
         assert cur.fetchone()["n"] == 1
 
     # The migration: the parent revision has no index, so the duplicate
-    # insert is accepted there; the test deletes it before the index
-    # returns.
+    # insert is accepted there. Upgrading then stops, naming the group and
+    # deleting nothing; once the test deletes the duplicate the index returns.
     _alembic("downgrade", _PARENT_REVISION)
     try:
         assert _index_defs() == []
         _insert_dataset(_DS_FIRST_DUP, sid_one)
         assert _count_rows(sid_one, _NAME) == 2
+        with pytest.raises(subprocess.CalledProcessError) as refused_upgrade:
+            _alembic("upgrade", "head")
+        assert "duplicate (source_id, name)" in refused_upgrade.value.stderr
+        assert _NAME in refused_upgrade.value.stderr
+        assert _count_rows(sid_one, _NAME) == 2
+        assert _index_defs() == []
         with get_cursor() as cur:
             cur.execute("DELETE FROM datasets WHERE id = %s", (_DS_FIRST_DUP,))
         assert _count_rows(sid_one, _NAME) == 1
     finally:
+        with get_cursor() as cur:  # idempotent: the upgrade needs no duplicate left
+            cur.execute("DELETE FROM datasets WHERE id = %s", (_DS_FIRST_DUP,))
         _alembic("upgrade", "head")
     _assert_index_present()
 
