@@ -146,9 +146,13 @@ def _upsert_profile(cur, discovered_field_id: str, st: dict, now) -> None:
         )
 
 
-def profile_source(source_id: str) -> dict:
-    """Profile every dataset of a source into field_profiles, then re-score its suggestions. Raises
-    LookupError if the source is missing, ProfilingError if it isn't profilable."""
+def profile_source(source_id: str, dataset_ids: list[str] | None = None) -> dict:
+    """Profile a source's datasets into field_profiles (only the ones named by ``dataset_ids``
+    when given), in name order then id, then re-score its suggestions. Each dataset reads its
+    fields in a short transaction of its own, fetches its sample with no transaction open, and
+    writes its reconciliation and profiles in a transaction of its own, so a failure rolls back
+    that dataset only. Raises LookupError if the source is missing, ProfilingError if it isn't
+    profilable."""
     with get_cursor() as cur:
         cur.execute("SELECT * FROM sources WHERE id = %s", (source_id,))
         if cur.fetchone() is None:
@@ -158,7 +162,17 @@ def profile_source(source_id: str) -> dict:
             (source_id,),
         )
         conn = cur.fetchone()
-        cur.execute("SELECT id, name FROM datasets WHERE source_id = %s", (source_id,))
+        if dataset_ids is None:
+            cur.execute(
+                "SELECT id, name FROM datasets WHERE source_id = %s ORDER BY name, id",
+                (source_id,),
+            )
+        else:
+            cur.execute(
+                "SELECT id, name FROM datasets WHERE source_id = %s AND id = ANY(%s) "
+                "ORDER BY name, id",
+                (source_id, list(dataset_ids)),
+            )
         datasets = [dict(r) for r in cur.fetchall()]
 
     if conn is None or not (conn.get("endpoint") or "").strip():
@@ -169,30 +183,35 @@ def profile_source(source_id: str) -> dict:
     profiled_fields = 0
     profiled_datasets = 0
     pii_flagged = 0
-    with get_cursor() as cur:
-        for ds in datasets:
+    for ds in datasets:
+        with get_cursor() as cur:
             cur.execute(
                 "SELECT id, name, is_key FROM discovered_fields WHERE dataset_id = %s "
                 "ORDER BY field_position NULLS LAST, name",
                 (ds["id"],),
             )
             fields = [dict(r) for r in cur.fetchall()]
-            if not fields:
-                continue
-            url = f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
-            try:
-                rows = _parse_rows(_fetch_rows(url))
-            except Exception:
-                logger.exception("profiling fetch failed for dataset %s", ds["name"])
-                continue
-            profiled_datasets += 1
+        if not fields:
+            continue
+        url = (
+            f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
+        )
+        try:
+            rows = _parse_rows(_fetch_rows(url))
+        except Exception:
+            logger.exception("profiling fetch failed for dataset %s", ds["name"])
+            continue
+        profiled_datasets += 1
 
-            # profile-tier PII detection over the sample, reconciled into pii_flags in this same
-            # transaction (a column that IS emails flags regardless of its name). Deliberately runs
-            # over the FULL rows (pre-RTBF-suppression): a field's PII status is a column property
-            # and must not depend on one subject's erasure; it stores only category/ratio/field-name,
-            # never a raw value, so an erased subject cannot leak through here.
-            candidates = _pii_candidates_from_sample(fields, rows)
+        # profile-tier PII detection over the sample, reconciled into pii_flags in the dataset's
+        # write transaction (a column that IS emails flags regardless of its name). Deliberately
+        # runs over the FULL rows (pre-RTBF-suppression): a field's PII status is a column
+        # property and must not depend on one subject's erasure; it stores only
+        # category/ratio/field-name, never a raw value, so an erased subject cannot leak
+        # through here.
+        candidates = _pii_candidates_from_sample(fields, rows)
+
+        with get_cursor() as cur:
             counts = reconcile_flags_for_dataset(
                 cur, ds["id"], fields, candidates, _PROFILE_TIER, now
             )
@@ -212,7 +231,8 @@ def profile_source(source_id: str) -> dict:
             # resurrects an erased subject's min/max/most_common from the live source (which may
             # still hold them). Mirrors the ingest filter (cursor.apply_rows): hash ONLY when the
             # dataset actually has suppression entries (no pepper needed otherwise); a missing
-            # pepper then raises and rolls back this whole transaction rather than resurrecting.
+            # pepper then raises and rolls back this dataset's transaction rather than
+            # resurrecting.
             # Key derivation (is_key fields in field_position order) matches ingest exactly, so the
             # hashes line up with what the erasure recorded.
             cur.execute(

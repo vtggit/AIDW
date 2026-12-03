@@ -656,7 +656,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
     profile = None
     profile_error = None
     try:
-        profile = profile_source(dataset["source_id"])
+        profile = profile_source(dataset["source_id"], dataset_ids=[dataset["id"]])
     except Exception as exc:
         logger.exception(
             "post-ingest profiling failed for source %s", dataset["source_id"]

@@ -227,7 +227,7 @@ def test_issue828_freeform(client, admin_headers, user_headers, monkeypatch, cap
         "app.ingest.service._fetch_page", lambda url, timeout=None: _PAGE_1
     )
 
-    def _profile_boom(source_id):
+    def _profile_boom(source_id, dataset_ids=None):
         raise ValueError(PII_VALUE)
 
     monkeypatch.setattr("app.ingest.service.profile_source", _profile_boom)
