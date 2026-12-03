@@ -2,9 +2,11 @@
 
 Loads a source's connection config, fetches its OData ``$metadata`` (anonymous/basic sources only
 for now — the connector worker takes egress over later), reads it with the deterministic reader,
-and UPSERTS datasets + discovered_fields with lineage. Idempotent: a re-run matches existing rows
-by natural key (source_id+name for datasets, dataset_id+name for fields), so discovery can run
-repeatedly without duplicating.
+and UPSERTS datasets + discovered_fields with lineage. Every attempt is recorded in
+discovery_runs (running, then succeeded or failed), and the datasets/fields it creates or
+re-sees are stamped with the run's id. Idempotent: a re-run matches existing rows by natural
+key (source_id+name for datasets, dataset_id+name for fields), so discovery can run repeatedly
+without duplicating.
 """
 
 import logging
@@ -30,6 +32,24 @@ logger = logging.getLogger(__name__)
 
 class DiscoveryError(Exception):
     """A discovery precondition failed (e.g. the source has no connection endpoint)."""
+
+
+def _set_run_status(run_id: str, status: str) -> None:
+    """Set a discovery run's status in its own transaction."""
+    with get_cursor() as cur:
+        cur.execute(
+            "UPDATE discovery_runs SET status = %s, updated_at = %s WHERE id = %s",
+            (status, datetime.now(timezone.utc), run_id),
+        )
+
+
+def _mark_run_failed(run_id: str) -> None:
+    """Mark the run failed; a failure to mark is logged and never hides the error it
+    follows."""
+    try:
+        _set_run_status(run_id, "failed")
+    except Exception:
+        logger.exception("could not mark discovery run %s as failed", run_id)
 
 
 def _fetch_timeout_for(conn: dict) -> int | None:
@@ -83,6 +103,11 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
     naming every missing name, before anything is written. Omitted, behaviour is unchanged
     (every set of the source).
 
+    The run is recorded in discovery_runs (running -> succeeded once the rows commit, failed
+    when the fetch, entity-set selection or writes raise), datasets/fields it creates or
+    re-sees carry its id in first/last_seen_run_id, and the response reports it as
+    ``discovery_run_id``.
+
     Raises LookupError if the source doesn't exist, DiscoveryError if it isn't discoverable.
     """
     with get_cursor() as cur:
@@ -112,71 +137,108 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
     url = conn["endpoint"].rstrip("/") + "/" + metadata_path
 
     reader = get_reader(source.get("type") or "odata")
-    if fetch_timeout is None:
-        datasets = reader.read(_fetch_metadata(url))
-    else:
-        datasets = reader.read(_fetch_metadata(url, timeout=fetch_timeout))
-    if entity_sets is not None:
-        datasets = _select_entity_sets(datasets, entity_sets)
-
     now = datetime.now(timezone.utc)
-    created_ds = created_f = updated_f = 0
+    run_id = str(uuid4())
+    # discovery_runs.name is VARCHAR(255) and sources.name may already fill it.
+    run_name = f"discovery of {source['name']}" if source.get("name") else source_id
     with get_cursor() as cur:
-        for d in datasets:
-            cur.execute(
-                "SELECT id FROM datasets WHERE source_id = %s AND name = %s",
-                (source_id, d.name),
-            )
-            row = cur.fetchone()
-            if row:
-                ds_id = row["id"]
-            else:
-                ds_id = str(uuid4())
+        cur.execute(
+            "INSERT INTO discovery_runs (id, name, status, trigger, source_id, "
+            "created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (run_id, run_name[:255], "running", "manual", source_id, now, now),
+        )
+
+    created_ds = created_f = updated_f = 0
+    try:
+        if fetch_timeout is None:
+            datasets = reader.read(_fetch_metadata(url))
+        else:
+            datasets = reader.read(_fetch_metadata(url, timeout=fetch_timeout))
+        if entity_sets is not None:
+            datasets = _select_entity_sets(datasets, entity_sets)
+
+        with get_cursor() as cur:
+            for d in datasets:
                 cur.execute(
-                    "INSERT INTO datasets (id, name, object_type, source_id, "
-                    "created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                    (ds_id, d.name, d.object_type, source_id, now, now),
+                    "SELECT id FROM datasets WHERE source_id = %s AND name = %s",
+                    (source_id, d.name),
                 )
-                created_ds += 1
-            for f in d.fields:
-                cur.execute(
-                    "SELECT id FROM discovered_fields WHERE dataset_id = %s AND name = %s",
-                    (ds_id, f.name),
-                )
-                if cur.fetchone():
+                row = cur.fetchone()
+                if row:
+                    ds_id = row["id"]
+                    # Re-seen dataset: stamp last_seen only; every other column,
+                    # updated_at included, stays untouched.
                     cur.execute(
-                        "UPDATE discovered_fields SET data_type = %s, is_nullable = %s, "
-                        "is_key = %s, field_position = %s, updated_at = %s "
-                        "WHERE dataset_id = %s AND name = %s",
-                        (
-                            f.data_type,
-                            f.nullable,
-                            f.is_key,
-                            f.field_position,
-                            now,
-                            ds_id,
-                            f.name,
-                        ),
+                        "UPDATE datasets SET last_seen_run_id = %s WHERE id = %s",
+                        (run_id, ds_id),
                     )
-                    updated_f += 1
                 else:
+                    ds_id = str(uuid4())
                     cur.execute(
-                        "INSERT INTO discovered_fields (id, name, data_type, is_nullable, "
-                        "is_key, field_position, dataset_id, created_at, updated_at) "
-                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                        "INSERT INTO datasets (id, name, object_type, source_id, "
+                        "first_seen_run_id, last_seen_run_id, created_at, updated_at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                         (
-                            str(uuid4()),
-                            f.name,
-                            f.data_type,
-                            f.nullable,
-                            f.is_key,
-                            f.field_position,
                             ds_id,
+                            d.name,
+                            d.object_type,
+                            source_id,
+                            run_id,
+                            run_id,
                             now,
                             now,
                         ),
                     )
-                    created_f += 1
+                    created_ds += 1
+                for f in d.fields:
+                    cur.execute(
+                        "SELECT id FROM discovered_fields WHERE dataset_id = %s AND name = %s",
+                        (ds_id, f.name),
+                    )
+                    if cur.fetchone():
+                        cur.execute(
+                            "UPDATE discovered_fields SET data_type = %s, is_nullable = %s, "
+                            "is_key = %s, field_position = %s, last_seen_run_id = %s, "
+                            "updated_at = %s WHERE dataset_id = %s AND name = %s",
+                            (
+                                f.data_type,
+                                f.nullable,
+                                f.is_key,
+                                f.field_position,
+                                run_id,
+                                now,
+                                ds_id,
+                                f.name,
+                            ),
+                        )
+                        updated_f += 1
+                    else:
+                        cur.execute(
+                            "INSERT INTO discovered_fields (id, name, data_type, is_nullable, "
+                            "is_key, field_position, dataset_id, first_seen_run_id, "
+                            "last_seen_run_id, created_at, updated_at) "
+                            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                            (
+                                str(uuid4()),
+                                f.name,
+                                f.data_type,
+                                f.nullable,
+                                f.is_key,
+                                f.field_position,
+                                ds_id,
+                                run_id,
+                                run_id,
+                                now,
+                                now,
+                            ),
+                        )
+                        created_f += 1
+    except Exception:
+        _mark_run_failed(run_id)
+        raise
+
+    # The rows are committed: close the run before the best-effort follow-ups run.
+    _set_run_status(run_id, "succeeded")
 
     # Automatic trigger: regenerate schema-tier suggestions now that the schema is persisted.
     # Best-effort — a suggestion failure must never fail the discovery that already committed.
@@ -212,6 +274,7 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
 
     return {
         "source_id": source_id,
+        "discovery_run_id": run_id,
         "datasets_discovered": len(datasets),
         "fields_discovered": sum(len(d.fields) for d in datasets),
         "datasets_created": created_ds,
