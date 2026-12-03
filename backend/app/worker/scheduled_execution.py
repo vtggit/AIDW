@@ -1,6 +1,7 @@
 """Scheduled sequence-run claim/execute.
 
-Claims the oldest pending sequence run that was triggered by the scheduler and hands it to
+Claims the oldest pending sequence run that was triggered by the scheduler or requested
+from the API (``execute_requested_at`` set) and hands it to
 ``app.services.sequence_execution_service.execute_sequence_run`` — the single owner of the
 pending→running transition and step execution. The claim marker is ``started_at`` (not
 ``status``) because ``execute_sequence_run`` requires the run to still be ``pending`` and
@@ -25,7 +26,8 @@ def execute_scheduled_run_once() -> str | None:
 
     Claims the OLDEST ``sequence_runs`` row with
     ``COALESCE(status, 'pending') = 'pending'`` AND
-    ``triggered_by='schedule'`` AND ``started_at IS NULL`` via one atomic
+    ``(triggered_by='schedule' OR execute_requested_at IS NOT NULL)`` AND
+    ``started_at IS NULL`` via one atomic
     ``UPDATE ... WHERE id = (SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1)
     RETURNING id``. The claim sets ``started_at`` (the claim marker) but leaves
     ``status`` as ``pending`` so ``execute_sequence_run`` can perform its own
@@ -46,7 +48,8 @@ def execute_scheduled_run_once() -> str | None:
             "WHERE id = ("
             "  SELECT id FROM sequence_runs "
             "  WHERE COALESCE(status, 'pending') = 'pending' "
-            "  AND triggered_by = 'schedule' AND started_at IS NULL "
+            "  AND (triggered_by = 'schedule' OR execute_requested_at IS NOT NULL) "
+            "  AND started_at IS NULL "
             "  ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1"
             ") RETURNING id",
             (now, now),

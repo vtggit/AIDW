@@ -145,9 +145,9 @@ def reap_stale_executing(max_age_seconds: int | None = None) -> int:
 
 
 def reap_stranded_scheduled(max_age_seconds: int | None = None) -> int:
-    """Reset stranded scheduled sequence runs: ``pending`` rows carrying the
-    ``started_at`` claim marker whose ``updated_at`` is older than the cutoff get
-    ``started_at`` cleared so the scheduled claim path can re-select them.
+    """Reset stranded scheduled or execute-requested sequence runs: ``pending`` rows
+    carrying the ``started_at`` claim marker whose ``updated_at`` is older than the
+    cutoff get ``started_at`` cleared so the claim path can re-select them.
     Returns the number reaped."""
     cutoff_age = (
         STRANDED_SCHEDULED_SECONDS if max_age_seconds is None else max_age_seconds
@@ -156,7 +156,8 @@ def reap_stranded_scheduled(max_age_seconds: int | None = None) -> int:
     with get_cursor() as cur:
         cur.execute(
             "UPDATE sequence_runs SET started_at = NULL, updated_at = NOW() "
-            "WHERE triggered_by = 'schedule' AND COALESCE(status, 'pending') = 'pending' "
+            "WHERE (triggered_by = 'schedule' OR execute_requested_at IS NOT NULL) "
+            "AND COALESCE(status, 'pending') = 'pending' "
             "AND started_at IS NOT NULL AND updated_at < %s",
             (cutoff,),
         )

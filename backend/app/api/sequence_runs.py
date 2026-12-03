@@ -1,11 +1,15 @@
 """SequenceRun API routes. Sequence runs are created by this router and their
 execution state is written by the sequence execution service."""
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
+from app.config import ENABLE_INAPI_EGRESS, INGEST_EXECUTOR
+from app.db.connection import get_cursor
 from app.models.sequence_runs import (
     SequenceRunCreate,
     SequenceRunResponse,
@@ -88,13 +92,103 @@ def get_sequence_run(
 @router.post("/{run_id}/execute")
 def execute_run(
     run_id: str,
+    response: Response,
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     """Execute a pending sequence run.
 
-    Processes steps in order, recording per-step state. Returns 200 with the
-    final run state even if steps failed. Returns 409 if the run is not pending.
+    INGEST_EXECUTOR=worker: nothing executes in the API — a pending,
+    unclaimed run gets execute_requested_at stamped (kept when already
+    set) and answers 202 with the run, as GET /api/sequence-runs/{id}
+    returns it; the connector worker claims and executes it.
+    INGEST_EXECUTOR=inline: the run executes in the API, but only with
+    ENABLE_INAPI_EGRESS true (503 naming both settings when off);
+    processes steps in order, recording per-step state, and returns 200
+    with the final run state even if steps failed.
+    Returns 409 for a run that is not pending or already claimed, 404 for
+    an unknown run.
     """
+    # Postgres text cannot store NUL, so a run id containing NUL bytes can
+    # never match a row — but psycopg2 refuses to quote such a parameter
+    # (ValueError, which would surface as a 500). Answer 404 like any other
+    # unknown id.
+    if "\x00" in run_id:
+        raise HTTPException(
+            status_code=404,
+            detail=f"SequenceRun '{run_id}' not found.",
+        )
+
+    if INGEST_EXECUTOR == "worker":
+        run = _repository.get_by_id(run_id)
+        if run is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"SequenceRun '{run_id}' not found.",
+            )
+        current_status = run.get("status") or "pending"
+        if current_status != "pending":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"SequenceRun '{run_id}' is not pending "
+                    f"(current status: {current_status})."
+                ),
+            )
+        if run.get("started_at") is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"SequenceRun '{run_id}' is already claimed.",
+            )
+        # One transaction: stamp the request (kept when already set) and
+        # refresh updated_at, fenced on the same pending/unclaimed
+        # predicates so a run claimed concurrently is reported, never
+        # double-requested.
+        now = datetime.now(timezone.utc)
+        with get_cursor() as cur:
+            cur.execute(
+                "UPDATE sequence_runs "
+                "SET execute_requested_at = COALESCE(execute_requested_at, %s), "
+                "updated_at = %s "
+                "WHERE id = %s "
+                "AND COALESCE(status, 'pending') = 'pending' "
+                "AND started_at IS NULL",
+                (now, now, run_id),
+            )
+            stamped = cur.rowcount > 0
+
+        if not stamped:
+            rechecked = _repository.get_by_id(run_id)
+            if rechecked is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"SequenceRun '{run_id}' not found.",
+                )
+            raise HTTPException(
+                status_code=409,
+                detail=f"SequenceRun '{run_id}' is already claimed.",
+            )
+
+        row = _repository.get_by_id(run_id)
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"SequenceRun '{run_id}' not found.",
+            )
+        response.status_code = 202
+        # The run body, serialized exactly as GET /api/sequence-runs/{id}
+        # returns it.
+        return SequenceRunResponse.model_validate(row)
+
+    if not ENABLE_INAPI_EGRESS:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "in-API sequence run execution is disabled (set "
+                "ENABLE_INAPI_EGRESS=true to enable the interim in-API egress "
+                "path, or INGEST_EXECUTOR=worker to enqueue for the worker)"
+            ),
+        )
+
     try:
         return execute_sequence_run(run_id)
     except HTTPException as exc:

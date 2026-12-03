@@ -1,13 +1,14 @@
 """Proving test for Issue #382 — sequence run execution."""
 
 
-def test_issue382_freeform(client, admin_headers):
+def test_issue382_freeform(client, admin_headers, monkeypatch):
     """Execute a pending sequence run processes steps in order and records per-step state.
 
     Deterministic gate-environment path: fixture pipelines have no ingestible source, so
     execute yields step 1 failure, later steps skipped, run failed, HTTP 200 — do NOT assert
     step success (unreachable in the gate); plus the 409 on re-execute.
     """
+    monkeypatch.setattr("app.api.sequence_runs.ENABLE_INAPI_EGRESS", True)
 
     # --- Fixture chain: create prerequisite entities ---
 

@@ -94,6 +94,8 @@ def _failure_shape(result: dict) -> dict:
 
 
 def test_issue644_freeform(client, admin_headers, monkeypatch):
+    monkeypatch.setattr("app.api.sequence_runs.ENABLE_INAPI_EGRESS", True)
+
     # --- Baseline: a step whose start_run raises — today's failure handling ---
     monkeypatch.setattr(
         ingest_service,
