@@ -41,11 +41,11 @@ def test_issue489_freeform(client, admin_headers):
     # Start from a clean slate so the seeded counts are exact.
     _clear_sequence_runs()
 
-    # Seed a known set of rows: 3 'pending', 2 'succeeded', 1 'failed'.
+    # Seed a known set of rows: 3 'pending', 2 'completed', 1 'failed'.
     for i in range(3):
         _create_sequence_run(f"pending-run-{i}", "pending")
     for i in range(2):
-        _create_sequence_run(f"succeeded-run-{i}", "succeeded")
+        _create_sequence_run(f"succeeded-run-{i}", "completed")
     _create_sequence_run("failed-run-0", "failed")
     total = 6
 
@@ -104,7 +104,7 @@ def test_issue489_freeform(client, admin_headers):
     # --- status-filtered + window still reports the filtered total --------
     resp = client.get(
         "/api/sequence-runs",
-        params={"status": "succeeded", "limit": 1, "offset": 0},
+        params={"status": "completed", "limit": 1, "offset": 0},
         headers=admin_headers,
     )
     assert resp.status_code == 200

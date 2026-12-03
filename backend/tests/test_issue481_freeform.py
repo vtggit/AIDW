@@ -20,20 +20,20 @@ def _create_run(client, admin_headers, name, status):
 
 def test_issue481_freeform(client, admin_headers):
     # Seed runs across two statuses.
-    _create_run(client, admin_headers, "run-a", "succeeded")
-    _create_run(client, admin_headers, "run-b", "succeeded")
+    _create_run(client, admin_headers, "run-a", "completed")
+    _create_run(client, admin_headers, "run-b", "completed")
     _create_run(client, admin_headers, "run-c", "failed")
 
     # Case 1: matched status returns only matching runs; X-Total-Count == matched count.
     resp = client.get(
         "/api/sequence-runs",
         headers=admin_headers,
-        params={"status": "succeeded"},
+        params={"status": "completed"},
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert len(body) == 2
-    assert all(r["status"] == "succeeded" for r in body)
+    assert all(r["status"] == "completed" for r in body)
     assert resp.headers["X-Total-Count"] == "2"
 
     # Case 2: unmatched status returns an empty list with X-Total-Count 0.
@@ -51,10 +51,10 @@ def test_issue481_freeform(client, admin_headers):
     resp = client.get(
         "/api/sequence-runs",
         headers=admin_headers,
-        params={"status": "succeeded", "limit": 1},
+        params={"status": "completed", "limit": 1},
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert len(body) == 1
-    assert body[0]["status"] == "succeeded"
+    assert body[0]["status"] == "completed"
     assert resp.headers["X-Total-Count"] == "2"

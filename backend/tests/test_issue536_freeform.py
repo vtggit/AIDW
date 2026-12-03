@@ -56,13 +56,13 @@ def test_issue536_freeform(client, admin_headers):
     #   physical: r3, r1, r5, r2, r4
     #   expected: r1, r2, r3, r4, r5
     _create_sequence_run(
-        client, admin_headers, "r3", "succeeded", base + timedelta(minutes=3)
+        client, admin_headers, "r3", "completed", base + timedelta(minutes=3)
     )
     _create_sequence_run(
-        client, admin_headers, "r1", "succeeded", base + timedelta(minutes=5)
+        client, admin_headers, "r1", "completed", base + timedelta(minutes=5)
     )
     _create_sequence_run(
-        client, admin_headers, "r5", "succeeded", base + timedelta(minutes=1)
+        client, admin_headers, "r5", "completed", base + timedelta(minutes=1)
     )
     _create_sequence_run(
         client, admin_headers, "r2", "failed", base + timedelta(minutes=4)
@@ -93,7 +93,7 @@ def test_issue536_freeform(client, admin_headers):
     resp = client.get(
         "/api/sequence-runs",
         headers=admin_headers,
-        params={"status": "succeeded"},
+        params={"status": "completed"},
     )
     assert resp.status_code == 200, resp.text
     assert resp.headers["X-Total-Count"] == "3"
