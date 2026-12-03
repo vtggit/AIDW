@@ -69,8 +69,8 @@ def test_sequence_run_steps_read(client, admin_headers, user_headers):
             "run_id": run_id,
             "step_id": step_id,
             "status": "v1",
-            "started_at": "v1",
-            "finished_at": "v1",
+            "started_at": "2026-01-02T03:04:05+00:00",
+            "finished_at": "2026-01-02T03:14:05+00:00",
         }
     )
     entity_id = created["id"]
@@ -79,8 +79,8 @@ def test_sequence_run_steps_read(client, admin_headers, user_headers):
         assert created["run_id"] == run_id
         assert created["step_id"] == step_id
         assert created["status"] == "v1"
-        assert created["started_at"] == "v1"
-        assert created["finished_at"] == "v1"
+        assert created["started_at"] == "2026-01-02T03:04:05+00:00"
+        assert created["finished_at"] == "2026-01-02T03:14:05+00:00"
         got = client.get(f"/api/sequence-run-steps/{entity_id}", headers=user_headers)
         assert got.status_code == 200 and got.json()["id"] == entity_id
         listing = client.get("/api/sequence-run-steps", headers=user_headers)
