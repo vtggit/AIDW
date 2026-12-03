@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.timestamps import AwareTimestamp
+
 
 class DeletionRequestIntake(BaseModel):
     """Intake payload for a new deletion request.
@@ -38,8 +40,8 @@ class DeletionRequestCreate(BaseModel):
     records_deleted: int | None = Field(default=None)
     profiles_cleared: int | None = Field(default=None)
     verified_by: str | None = Field(default=None)
-    verified_at: str | None = Field(default=None)
-    completed_at: str | None = Field(default=None)
+    verified_at: AwareTimestamp = Field(default=None)
+    completed_at: AwareTimestamp = Field(default=None)
 
 
 class DeletionRequestUpdate(BaseModel):
@@ -57,8 +59,8 @@ class DeletionRequestUpdate(BaseModel):
     records_deleted: int | None = Field(default=None)
     profiles_cleared: int | None = Field(default=None)
     verified_by: str | None = Field(default=None)
-    verified_at: str | None = Field(default=None)
-    completed_at: str | None = Field(default=None)
+    verified_at: AwareTimestamp = Field(default=None)
+    completed_at: AwareTimestamp = Field(default=None)
 
 
 class DeletionRequestResponse(BaseModel):

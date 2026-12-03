@@ -12,7 +12,7 @@ def _generate_id() -> str:
 
 def _row_to_dict(row) -> dict:
     d = dict(row)
-    for key in ("created_at", "updated_at"):
+    for key in ("created_at", "updated_at", "verified_at", "completed_at"):
         if d.get(key) and isinstance(d[key], datetime):
             d[key] = d[key].isoformat()
     return d

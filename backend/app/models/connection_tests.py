@@ -2,11 +2,13 @@
 
 from pydantic import BaseModel, Field
 
+from app.models.timestamps import AwareTimestamp
+
 
 class ConnectionTestCreate(BaseModel):
     """Request model for creating a connection_test."""
 
-    tested_at: str | None = Field(default=None)
+    tested_at: AwareTimestamp = Field(default=None)
 
     latency_ms: int | None = Field(default=None)
 
@@ -20,7 +22,7 @@ class ConnectionTestCreate(BaseModel):
 class ConnectionTestUpdate(BaseModel):
     """Request model for updating a connection_test (all fields optional)."""
 
-    tested_at: str | None = Field(default=None)
+    tested_at: AwareTimestamp = Field(default=None)
 
     latency_ms: int | None = Field(default=None)
 
