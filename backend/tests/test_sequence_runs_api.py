@@ -50,7 +50,7 @@ def test_sequence_runs_read(client, admin_headers, user_headers):
         json={
             "name": "v1",
             "sequence_id": sequence_id,
-            "status": "v1",
+            "status": "pending",
             "started_at": "2026-01-02T03:04:05+00:00",
             "finished_at": "2026-01-02T03:14:05+00:00",
         },
@@ -62,7 +62,7 @@ def test_sequence_runs_read(client, admin_headers, user_headers):
     try:
         assert created["name"] == "v1"
         assert created["sequence_id"] == sequence_id
-        assert created["status"] == "v1"
+        assert created["status"] == "pending"
         assert created["started_at"] == "2026-01-02T03:04:05+00:00"
         assert created["finished_at"] == "2026-01-02T03:14:05+00:00"
         got = client.get(f"/api/sequence-runs/{entity_id}", headers=user_headers)
