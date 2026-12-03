@@ -38,12 +38,36 @@ def test_sequence_run_steps_write_routes_answer_405(
 def test_sequence_run_steps_read(client, admin_headers, user_headers):
     """A row seeded through the repository reads back via get and list; an unknown id
     answers 404."""
+    seq = client.post("/api/load-sequences", json={"name": "v1"}, headers=admin_headers)
+    assert seq.status_code == 201
+    sequence_id = seq.json()["id"]
+    pipeline = client.post("/api/pipelines", json={"name": "v1"}, headers=admin_headers)
+    assert pipeline.status_code == 201
+    pipeline_id = pipeline.json()["id"]
+    step = client.post(
+        "/api/sequence-steps",
+        json={
+            "name": "v1",
+            "sequence_id": sequence_id,
+            "pipeline_id": pipeline_id,
+        },
+        headers=admin_headers,
+    )
+    assert step.status_code == 201
+    step_id = step.json()["id"]
+    run = client.post(
+        "/api/sequence-runs",
+        json={"name": "v1", "sequence_id": sequence_id},
+        headers=admin_headers,
+    )
+    assert run.status_code == 201
+    run_id = run.json()["id"]
     repo = SequenceRunStepPostgresRepository()
     created = repo.create(
         {
             "name": "v1",
-            "run_id": "v1",
-            "step_id": "v1",
+            "run_id": run_id,
+            "step_id": step_id,
             "status": "v1",
             "started_at": "v1",
             "finished_at": "v1",
@@ -52,8 +76,8 @@ def test_sequence_run_steps_read(client, admin_headers, user_headers):
     entity_id = created["id"]
     try:
         assert created["name"] == "v1"
-        assert created["run_id"] == "v1"
-        assert created["step_id"] == "v1"
+        assert created["run_id"] == run_id
+        assert created["step_id"] == step_id
         assert created["status"] == "v1"
         assert created["started_at"] == "v1"
         assert created["finished_at"] == "v1"

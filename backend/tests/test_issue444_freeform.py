@@ -102,7 +102,7 @@ def test_issue444_freeform(client, admin_headers):
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE TABLE sequence_runs, load_sequences RESTART IDENTITY;"
+                "TRUNCATE TABLE sequence_runs, load_sequences RESTART IDENTITY CASCADE;"
             )
         conn.commit()
     finally:

@@ -74,7 +74,7 @@ def _insert_step(run_id, status, updated_at, started_at=None, finished_at=None):
                 step_id,
                 f"step {step_id[:16]}",
                 run_id,
-                step_id,
+                None,
                 status,
                 started_at,
                 finished_at,
@@ -173,18 +173,18 @@ def test_issue804_freeform(client, admin_headers, monkeypatch, caplog):
 
     # Terminal / non-running runs of any age: completed, failed, pending.
     done_run = _insert_run(
-        _uid("seq"),
+        None,
         "completed",
         now - timedelta(days=7),
         started_at=_iso(now - timedelta(days=7)),
     )
     failed_run = _insert_run(
-        _uid("seq"),
+        None,
         "failed",
         now - timedelta(days=7),
         started_at=_iso(now - timedelta(days=7)),
     )
-    pending_run = _insert_run(_uid("seq"), "pending", now - timedelta(days=7))
+    pending_run = _insert_run(None, "pending", now - timedelta(days=7))
 
     before = {
         "ok_step": _step_row(ok_step),
@@ -275,7 +275,7 @@ def test_issue804_freeform(client, admin_headers, monkeypatch, caplog):
     monkeypatch.setattr(loop, "STALE_SEQUENCE_RUN_BATCH", 2)
     batch_runs = []
     for _ in range(3):
-        run_id = _insert_run(_uid("seq"), "running", _now() - timedelta(hours=5))
+        run_id = _insert_run(None, "running", _now() - timedelta(hours=5))
         _insert_step(
             run_id,
             "running",
