@@ -49,7 +49,7 @@ backend/
 │   ├── models/           # Pydantic request/response models
 │   ├── auth/             # authentication, role checks, public-route allowlist
 │   ├── audit/            # audit recorder
-│   ├── db/               # connection helper (schema.py is a deprecated reference)
+│   ├── db/               # connection helper
 │   ├── observability/    # structured logging, request-ID middleware
 │   ├── egress/           # outbound HTTP, destination policy, secret references
 │   ├── discovery/        # source schema readers
@@ -320,8 +320,6 @@ alembic upgrade head     # apply pending migrations
 alembic current          # show the applied revision
 alembic history          # show the migration chain
 ```
-
-`app/db/schema.py` is a deprecated reference and is not used for schema evolution.
 
 ## Worker
 
