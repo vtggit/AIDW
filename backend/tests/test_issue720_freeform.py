@@ -26,6 +26,10 @@ Coverage:
                 (no 422 short-circuit changing the admin GET status).
 """
 
+from app.repositories.retention_runs_postgres_repository import (
+    RetentionRunPostgresRepository,
+)
+
 POLICY_KEYS = {
     "id",
     "name",
@@ -72,20 +76,17 @@ def _seed(client, admin_headers):
     )
     assert policy.status_code == 201, policy.text
     policy_row = policy.json()
-    run = client.post(
-        "/api/retention-runs",
-        json={
+    run_row = RetentionRunPostgresRepository().create(
+        {
             "name": "issue720-run",
             "status": "succeeded",
             "trigger": "manual",
             "policy_id": policy_row["id"],
             "records_purged": 7,
             "records_anonymized": 3,
-        },
-        headers=admin_headers,
+        }
     )
-    assert run.status_code == 201, run.text
-    return policy_row, run.json()
+    return policy_row, run_row
 
 
 def _get(client, path, headers):
