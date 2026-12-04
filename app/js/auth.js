@@ -175,11 +175,21 @@ const Auth = {
 
     /**
      * If the URL contains an access_token in the hash fragment
-     * (common after an OIDC implicit-flow redirect), extract it and
-     * store it in sessionStorage.  Then clean the URL.
+     * (common after an OIDC implicit-flow redirect), decide whether this
+     * tab may adopt it.  The pending-login state set by login()
+     * (aicrm_oidc_state) is single-use and is consumed before anything
+     * else; if reading it throws, the token is not adopted.  The URL is
+     * cleaned whether or not the token is adopted.  A JWT — the only
+     * token kind production auth accepts — is stored only when the
+     * hash's state equals the consumed state, in every auth mode, so a
+     * stateless or foreign JWT is never stored whether or not the
+     * backend's auth mode can be learned.  Any other token (a
+     * development token) is stored as before, with the backend's
+     * /auth/me as the final gate, unless the auth mode is known to be
+     * production.
      *
      * Example hash:
-     *   #access_token=eyJ...&token_type=Bearer&expires_in=3600
+     *   #access_token=eyJ...&state=<state>&token_type=Bearer&expires_in=3600
      */
     _migrateTokenFromHash() {
         if (!window.location.hash) return;
@@ -189,12 +199,49 @@ const Auth = {
         const token = params.get('access_token');
 
         if (token) {
-            console.info('Migrating access_token from URL hash fragment.');
-            this._setToken(token);
+            // The pending-login state answers exactly one redirect, so it
+            // is consumed before the arriving token is judged.  If it
+            // cannot even be read, the callback cannot be validated: fail
+            // closed and adopt nothing.
+            let pendingState = null;
+            let stateReadable = true;
+            try {
+                pendingState = sessionStorage.getItem('aicrm_oidc_state');
+                if (pendingState !== null) {
+                    sessionStorage.removeItem('aicrm_oidc_state');
+                }
+            } catch {
+                stateReadable = false;
+            }
 
-            // Clean the URL so the token doesn't sit in the address bar
+            // Clean the URL so the token doesn't sit in the address bar,
+            // whether the token is stored or refused.
             const cleanUrl = window.location.pathname + window.location.search;
             window.history.replaceState({}, document.title, cleanUrl);
+
+            if (!stateReadable) {
+                console.warn('Could not read the pending login state from sessionStorage; the access_token in the URL was ignored.');
+                return;
+            }
+
+            // A JWT is the only token kind production auth accepts, and
+            // only the one answering this tab's own login (matching state)
+            // is stored — in every auth mode, so a config outage cannot
+            // silently disable the gate.  Any other token (a development
+            // token) is stored as before, with the backend's /auth/me as
+            // the final gate, unless the auth mode is known to be
+            // production.
+            const isJwt = token.split('.').length >= 3;
+            const answersOwnLogin = pendingState !== null
+                && params.get('state') === pendingState;
+            const adopt = isJwt ? answersOwnLogin : !this.isProductionAuth();
+            if (!adopt) {
+                console.warn('The access_token in the URL was ignored because it does not answer a login this tab started.');
+                return;
+            }
+
+            console.info('Migrating access_token from URL hash fragment.');
+            this._setToken(token);
         }
     },
 
@@ -207,8 +254,11 @@ const Auth = {
      */
     /**
      * Redirect the browser to the IdP's OIDC implicit-flow authorize endpoint.
-     * Comes back to this exact page with `#access_token=...`, which
-     * _migrateTokenFromHash() then adopts. Driven entirely by the backend's
+     * A single-use `state` (16 random bytes as 32 lowercase hex chars) is
+     * generated, stored as aicrm_oidc_state, and appended to the URL; the
+     * IdP echoes it back and _migrateTokenFromHash() must match it before
+     * adopting the arriving token. Comes back to this exact page with
+     * `#access_token=...&state=...`. Driven entirely by the backend's
      * public /auth/config (issuer + clientId), so no per-app IdP config.
      */
     async login() {
@@ -221,6 +271,18 @@ const Auth = {
             console.error('Cannot start login — /auth/config lacks issuer/clientId', cfg);
             return;
         }
+        // Single-use CSRF state: 16 random bytes as 32 lowercase hex chars.
+        // The IdP echoes it back in the redirect and _migrateTokenFromHash()
+        // compares it before adopting the arriving token.
+        const stateBytes = crypto.getRandomValues(new Uint8Array(16));
+        const state = Array.from(stateBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+        try {
+            sessionStorage.setItem('aicrm_oidc_state', state);
+        } catch {
+            // The login goes ahead without a stored state; the backend's
+            // /auth/me remains the final gate.
+            console.warn('Could not store the OIDC login state in sessionStorage; the redirect cannot be validated against it.');
+        }
         const redirect = window.location.origin + window.location.pathname;
         const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
         const url = cfg.issuer.replace(/\/+$/, '')
@@ -229,7 +291,8 @@ const Auth = {
             + '&client_id=' + encodeURIComponent(cfg.clientId)
             + '&redirect_uri=' + encodeURIComponent(redirect)
             + '&scope=' + encodeURIComponent('openid profile email')
-            + '&nonce=' + encodeURIComponent(nonce);
+            + '&nonce=' + encodeURIComponent(nonce)
+            + '&state=' + state;
         window.location.assign(url);
     },
 
