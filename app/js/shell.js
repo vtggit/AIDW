@@ -102,6 +102,10 @@
     _gatedRole: null,
     _gatedNext: null,
 
+    // The Studio tools — the same array as STUDIO_PANELS: the sidebar
+    // builds one link per entry, and other code can read the list.
+    tools: STUDIO_PANELS,
+
     /**
      * Render the shell around the page's existing content.  `page` is
      * "dashboards" (index.html) or "studio" (studio.html); when omitted
@@ -400,11 +404,36 @@
     },
 
     /**
+     * One nav link per entry of the tools list, in list order: the
+     * href, data-nav-panel and data-testid all carry the entry's name,
+     * data-requires-role follows data-testid when the entry is
+     * role-gated, and the label is the link text.  Name, role and
+     * label pass through the view's _esc, so a hostile entry renders
+     * as inert text and attributes.
+     */
+    _studioLinksHtml: function () {
+      var links = "";
+      for (var i = 0; i < this.tools.length; i++) {
+        var tool = this.tools[i];
+        links +=
+          '<a class="aidw-nav-item" href="studio.html?panel=' + this._esc(tool.name) +
+          '" data-nav-panel="' + this._esc(tool.name) +
+          '" data-testid="nav-' + this._esc(tool.name) + '"' +
+          (tool.requiresRole
+            ? ' data-requires-role="' + this._esc(tool.requiresRole) + '"'
+            : "") +
+          ">" + this._esc(tool.label) + "</a>";
+      }
+      return links;
+    },
+
+    /**
      * The sidebar's markup, defined ONCE for both pages: the brand
      * (mark + name), the primary navigation — "Dashboards" linking to
-     * index.html, then one item per Studio tool in sidebar order, the
-     * Feed keys item role-gated for admins — and the footer that
-     * receives the page's existing #auth-status element.
+     * index.html, then one item per Studio tool in sidebar order (the
+     * tools list, built by _studioLinksHtml), the Feed keys item
+     * role-gated for admins — and the footer that receives the page's
+     * existing #auth-status element.
      */
     _sidebarHtml: function () {
       return (
@@ -414,15 +443,7 @@
         "</div>" +
         '<nav class="aidw-nav" aria-label="Primary" data-testid="sidebar-nav">' +
         '<a class="aidw-nav-item" href="index.html" data-nav="dashboards" data-testid="nav-dashboards">Dashboards</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=sources" data-nav-panel="sources" data-testid="nav-sources">Data sources</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=suggestions" data-nav-panel="suggestions" data-testid="nav-suggestions">Suggestions</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=pii" data-nav-panel="pii" data-testid="nav-pii">PII flags</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=wizard" data-nav-panel="wizard" data-testid="nav-wizard">Process wizard</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=sequences" data-nav-panel="sequences" data-testid="nav-sequences">Load sequences</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=retention" data-nav-panel="retention" data-testid="nav-retention">Data retention</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=ingestion" data-nav-panel="ingestion" data-testid="nav-ingestion">Ingestion</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=feedkeys" data-nav-panel="feedkeys" data-testid="nav-feedkeys" data-requires-role="admin">Feed keys</a>' +
-        '<a class="aidw-nav-item" href="studio.html?panel=audit" data-nav-panel="audit" data-testid="nav-audit">Audit history</a>' +
+        this._studioLinksHtml() +
         "</nav>" +
         '<div class="aidw-sidebar-foot" data-testid="sidebar-foot"></div>'
       );
