@@ -12,39 +12,54 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from psycopg2.extras import Json
+from psycopg2.extras import Json, execute_values
+
+# The most rows one INSERT writes: ingest sends a page's op-log rows and their payloads
+# in batches of up to this many.
+BATCH_ROWS = 500
 
 
 def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) -> int:
     """Insert or update payloads for *dataset_id*.
 
     Each element of *rows* must carry ``business_key`` (str) and ``payload``
-    (dict).  On conflict on the UNIQUE(dataset_id, business_key) constraint
-    the row is updated in place — idempotent re-ingest never duplicates.
+    (dict).  The rows are written in order, batched by distinct business key:
+    one ``INSERT ... ON CONFLICT (dataset_id, business_key) DO UPDATE`` per
+    batch of at most ``BATCH_ROWS`` rows, flushed before a row whose key the
+    batch already holds and at the end — so a repeated key is written twice,
+    in order, and its name stays the first row's, because the conflict updates
+    only the payload and the times.  Idempotent re-ingest never duplicates.
 
     Returns the number of rows written.
     """
     if not rows:
         return 0
 
+    sql = (
+        "INSERT INTO ingested_payloads (id, name, dataset_id, business_key, payload, "
+        "ingested_at, created_at, updated_at) VALUES %s "
+        "ON CONFLICT (dataset_id, business_key) DO UPDATE SET "
+        "payload = EXCLUDED.payload, ingested_at = EXCLUDED.ingested_at, "
+        "updated_at = EXCLUDED.updated_at"
+    )
+    values: list[tuple[object, ...]] = []
+    row_template = "(%s, %s, %s, %s, %s, NOW(), NOW(), NOW())"
+    keys: set[str] = set()
     for row in rows:
         payload_dict = row["payload"]
         business_key = str(row["business_key"])
-        row_id = uuid.uuid4().hex
+        if len(values) == BATCH_ROWS or business_key in keys:
+            execute_values(
+                cur, sql, values, template=row_template, page_size=BATCH_ROWS
+            )
+            values = []
+            keys = set()
         name = payload_dict.get("name", "") if isinstance(payload_dict, dict) else ""
-        cur.execute(
-            """
-            INSERT INTO ingested_payloads (id, name, dataset_id, business_key, payload, ingested_at, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, NOW(), NOW(), NOW())
-            ON CONFLICT (dataset_id, business_key)
-            DO UPDATE SET
-                payload = EXCLUDED.payload,
-                ingested_at = EXCLUDED.ingested_at,
-                updated_at = EXCLUDED.updated_at
-            """,
-            (row_id, name, dataset_id, business_key, Json(payload_dict)),
+        values.append(
+            (uuid.uuid4().hex, name, dataset_id, business_key, Json(payload_dict))
         )
-
+        keys.add(business_key)
+    execute_values(cur, sql, values, template=row_template, page_size=BATCH_ROWS)
     return len(rows)
 
 
