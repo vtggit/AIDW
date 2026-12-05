@@ -373,14 +373,16 @@ test('issue754 freeform', async ({ page }) => {
   ).toEqual({ preceding: 0x02, following: 0x04 });
 
   // the select filters to one entity type ...
+  // Each choice asks the server, and 'dataset' leaves two rows as 'source' did, so the
+  // row count alone does not wait for its answer: the row texts are retrying checks.
   await select.selectOption('source');
   await expect(rows).toHaveCount(2);
-  expect(await rows.nth(0).locator('[data-testid="audit-entity-id"]').innerText()).toBe('src-orders');
-  expect(await rows.nth(1).locator('[data-testid="audit-entity-id"]').innerText()).toBe('src-legacy');
+  await expect(rows.nth(0).locator('[data-testid="audit-entity-id"]')).toHaveText('src-orders');
+  await expect(rows.nth(1).locator('[data-testid="audit-entity-id"]')).toHaveText('src-legacy');
   await select.selectOption('dataset');
   await expect(rows).toHaveCount(2);
-  expect(await rows.nth(0).locator('[data-testid="audit-entity-id"]').innerText()).toBe('ds-payments');
-  expect(await rows.nth(1).locator('[data-testid="audit-entity-id"]').innerText()).toBe('ds-orders');
+  await expect(rows.nth(0).locator('[data-testid="audit-entity-id"]')).toHaveText('ds-payments');
+  await expect(rows.nth(1).locator('[data-testid="audit-entity-id"]')).toHaveText('ds-orders');
   // ... and "All entity types" shows them all again, in the same order
   await select.selectOption('');
   await expect(rows).toHaveCount(4);
