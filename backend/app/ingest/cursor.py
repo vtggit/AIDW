@@ -18,8 +18,11 @@ import math
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from psycopg2.extensions import adapt
+from psycopg2.extras import execute_values
+
 from app.governance.hashing import subject_key_hash
-from app.ingest.landing import upsert_payloads
+from app.ingest.landing import BATCH_ROWS, upsert_payloads
 from app.ingest.mapper import business_key, normalize_cursor_value
 
 logger = logging.getLogger(__name__)
@@ -96,6 +99,12 @@ def _advance(
     return best if _later(best, current, cursor_kind) else current
 
 
+def _literal(value: object) -> str:
+    """Render *value* as a SQL literal — the batched op-log upsert cannot bind the
+    DO UPDATE SET values, because ``execute_values`` accepts only the VALUES list."""
+    return adapt(value).getquoted().decode("utf-8")
+
+
 def apply_rows(
     cur,
     run_id: str,
@@ -112,6 +121,12 @@ def apply_rows(
     rows_read/rows_written/inserts/updates/skipped_no_key/rows_suppressed and the new_watermark
     (unchanged if no row was safely later).
 
+    The rows that are stored are written in page order, batched by distinct business key
+    (at most ``BATCH_ROWS``, flushed before a row whose key the batch already holds and
+    after the page): one ``INSERT ... ON CONFLICT ... DO UPDATE`` per batch whose
+    ``RETURNING (xmax = 0)`` rows count the inserts while the batch's other rows count
+    as updates, then one ``upsert_payloads`` call with the batch's rows.
+
     Suppression (#76 RTBF): an erased subject's row is read but NEVER stored — no op-log
     upsert — while its cursor value still advances the watermark like any other row's
     (suppression is not a data error; a suppressed row at the page tail must not stall the
@@ -121,6 +136,56 @@ def apply_rows(
     inserts = updates = skipped = suppressed_count = 0
     suppressed_hashes = _load_suppressed_hashes(cur, dataset_id)
     values: list[str] = []
+    batch_rows: list[tuple[str, dict]] = []
+    batch_keys: set[str] = set()
+    insert_sql = (
+        "INSERT INTO ingested_records (id, name, run_id, dataset_id, business_key, "
+        "op, ingested_at, created_at, updated_at) VALUES %s "
+        "ON CONFLICT (dataset_id, business_key) DO UPDATE SET "
+        f"op = 'update', run_id = {_literal(run_id)}, "
+        f"ingested_at = {_literal(now)}, updated_at = {_literal(now)} "
+        "RETURNING (xmax = 0) AS inserted"
+    )
+
+    def write_batch() -> None:
+        """One batch: the op-log INSERT, then the batch's payloads in one upsert call."""
+        nonlocal batch_rows, batch_keys, inserts, updates
+        if not batch_rows:
+            return
+        args = [
+            (
+                str(uuid4()),
+                f"rec:{key}"[:255],
+                run_id,
+                dataset_id,
+                key,
+                "insert",
+                now,
+                now,
+                now,
+            )
+            for key, _row in batch_rows
+        ]
+        # xmax = 0 only on a freshly inserted row — the standard upsert
+        # insert-vs-update probe
+        for probe in execute_values(
+            cur, insert_sql, args, page_size=BATCH_ROWS, fetch=True
+        ):
+            if probe["inserted"]:
+                inserts += 1
+            else:
+                updates += 1
+        # Landing write-through (#258): the same guarded batch as the op-log, so a
+        # suppressed subject's PAYLOAD is never stored either. Charts aggregate this
+        # table in SQL (full data, no live sample).
+        upsert_payloads(
+            cur,
+            dataset_id,
+            [{"business_key": key, "payload": row} for key, row in batch_rows],
+        )
+        batch_rows = []
+        batch_keys = set()
+
     for row in rows:
         key = business_key(row, key_fields)
         if key is None:
@@ -129,43 +194,15 @@ def apply_rows(
         if suppressed_hashes and subject_key_hash(dataset_id, key) in suppressed_hashes:
             suppressed_count += 1  # erased subject: read, counted, never stored
         else:
-            # xmax = 0 only on a freshly inserted row — the standard upsert
-            # insert-vs-update probe
-            cur.execute(
-                "INSERT INTO ingested_records (id, name, run_id, dataset_id, "
-                "business_key, op, ingested_at, created_at, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (dataset_id, business_key) DO UPDATE SET "
-                "op = %s, run_id = %s, ingested_at = %s, updated_at = %s "
-                "RETURNING (xmax = 0) AS inserted",
-                (
-                    str(uuid4()),
-                    f"rec:{key}"[:255],
-                    run_id,
-                    dataset_id,
-                    key,
-                    "insert",
-                    now,
-                    now,
-                    now,
-                    "update",
-                    run_id,
-                    now,
-                    now,
-                ),
-            )
-            if cur.fetchone()["inserted"]:
-                inserts += 1
-            else:
-                updates += 1
-            # Landing write-through (#258): the same guarded branch as the op-log, so a
-            # suppressed subject's PAYLOAD is never stored either. Charts aggregate this
-            # table in SQL (full data, no live sample).
-            upsert_payloads(cur, dataset_id, [{"business_key": key, "payload": row}])
+            if len(batch_rows) == BATCH_ROWS or key in batch_keys:
+                write_batch()
+            batch_rows.append((key, row))
+            batch_keys.add(key)
         if cursor_field:
             value = normalize_cursor_value(row.get(cursor_field))
             if value is not None and _acceptable(value, cursor_kind):
                 values.append(value)
+    write_batch()
     return {
         "rows_read": len(rows),
         "rows_written": inserts + updates,
