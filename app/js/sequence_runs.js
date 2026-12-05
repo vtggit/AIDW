@@ -146,8 +146,11 @@ const SequenceRuns = {
       this._clearPolling();
       selectedSequenceId = id;
 
-      // Fetch all runs and client-filter by sequence_id
-      const res = await ApiClient.get('/sequence-runs');
+      // Ask the server for this sequence's runs (its sequence_id,
+      // URL-encoded); the client-side filter below stays as a guard.
+      const res = await ApiClient.get(
+        '/sequence-runs?sequence_id=' + encodeURIComponent(id)
+      );
       // A later row selection superseded this response: drop it.
       if (token !== selectionToken) return;
       if (!res.ok) {

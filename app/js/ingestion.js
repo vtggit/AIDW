@@ -5,8 +5,9 @@
  * dataset name (GET /api/datasets; the dataset id when no dataset matches),
  * its change-capture pattern, its schedule and its enabled state.  When a
  * pipeline row is selected, the panel shows that pipeline's runs
- * (GET /api/runs, filtered by pipeline_id, newest started_at first, runs
- * without a started_at last).
+ * (GET /api/runs?pipeline_id=<the selected id>, the id URL-encoded; the
+ * client-side pipeline_id filter stays as a guard, newest started_at
+ * first, runs without a started_at last).
  *
  * Admin-only controls (rendered only when Auth.isAdmin() is true):
  *   • "Run now" button per row (data-requires-role="admin").  Clicking it
@@ -426,7 +427,9 @@ const Ingestion = {
 
         const renderRuns = async (pipelineId) => {
             const seq = ++renderSeq;
-            const res = await ApiClient.get('/runs');
+            const res = await ApiClient.get(
+                '/runs?pipeline_id=' + encodeURIComponent(pipelineId)
+            );
             if (seq !== renderSeq) return; // a newer selection superseded this one
             if (!res.ok) {
                 runsHost.innerHTML = '<div data-testid="ingestion-runs-error">Could not load runs.</div>';
