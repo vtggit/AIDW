@@ -131,16 +131,20 @@ test('767_ac_3_data_source', async ({ page }) => {
     expect(studioRaw.split(marker).length - 1, 'studio.html duplicates the sidebar markup: ' + marker).toBe(0);
   }
 
-  // The definition itself: exactly one occurrence of the nav item markup
-  // in the shell module...
+  // The definition itself: the Dashboards item keeps its one occurrence
+  // of nav item markup in the shell module...
   expect(shellRaw.split('data-nav="dashboards"').length - 1).toBe(1);
+  // The shell builds the Studio links from its one list of Studio tools,
+  // so the Studio links no longer sit in the source as text: the same
+  // two checks run on the sidebar HTML the shell renders instead.
+  const sidebarHtml = await page.evaluate(() => Shell._sidebarHtml());
   for (const panel of [
     'sources', 'suggestions', 'pii', 'wizard', 'sequences', 'retention', 'ingestion', 'feedkeys', 'audit',
   ]) {
-    expect(shellRaw.split('data-nav-panel="' + panel + '"').length - 1, 'missing panel in the single definition: ' + panel).toBe(1);
+    expect(sidebarHtml.split('data-nav-panel="' + panel + '"').length - 1, 'missing panel in the single definition: ' + panel).toBe(1);
   }
   // ...with the Feed keys item role-gated for admins.
-  expect(/data-nav-panel="feedkeys"[^>]*data-requires-role="admin"/.test(shellRaw)).toBe(true);
+  expect(/data-nav-panel="feedkeys"[^>]*data-requires-role="admin"/.test(sidebarHtml)).toBe(true);
   // and it is rendered into both pages from that one definition.
   for (const pageHtml of [indexRaw, studioRaw]) {
     expect(pageHtml).toContain('js/shell.js');
