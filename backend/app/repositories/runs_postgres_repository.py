@@ -33,9 +33,15 @@ def _row_to_dict(row) -> dict:
 class RunPostgresRepository:
     """PostgreSQL repository for the runs table."""
 
-    def list_all(self) -> list[dict]:
+    def list_all(self, pipeline_id: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM runs"
+        params: list = []
+        if pipeline_id is not None:
+            sql += " WHERE pipeline_id = %s"
+            params.append(pipeline_id)
+        sql += " ORDER BY created_at DESC"
         with get_cursor() as cur:
-            cur.execute("SELECT * FROM runs ORDER BY created_at DESC")
+            cur.execute(sql, tuple(params))
             return [_row_to_dict(r) for r in cur.fetchall()]
 
     def get_by_id(self, entity_id: str) -> dict | None:

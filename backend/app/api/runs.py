@@ -21,10 +21,23 @@ def get_service() -> RunService:
 
 @router.get("", response_model=list[RunResponse])
 def list_runs(
+    pipeline_id: str | None = None,
     _user: AuthUser = Depends(require_authenticated_user),
     service: RunService = Depends(get_service),
 ):
-    return service.list_runs()
+    # Postgres text cannot store NUL, so a value containing NUL bytes can
+    # never match a row — but psycopg2 refuses to quote such a parameter
+    # (ValueError, which would surface as a 500). Answer 422 naming the
+    # parameter.
+    if pipeline_id is not None and "\x00" in pipeline_id:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Invalid value for parameter 'pipeline_id': "
+                "must not contain null bytes."
+            ),
+        )
+    return service.list_runs(pipeline_id=pipeline_id)
 
 
 @router.get("/{entity_id}", response_model=RunResponse)

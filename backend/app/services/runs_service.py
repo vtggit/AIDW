@@ -10,8 +10,8 @@ class RunService:
     def __init__(self, repository: RunPostgresRepository):
         self.repository = repository
 
-    def list_runs(self) -> list[dict]:
-        return self.repository.list_all()
+    def list_runs(self, pipeline_id: str | None = None) -> list[dict]:
+        return self.repository.list_all(pipeline_id=pipeline_id)
 
     def get_run(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)

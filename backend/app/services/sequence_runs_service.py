@@ -17,11 +17,16 @@ class SequenceRunService:
         limit: int | None = None,
         offset: int | None = None,
         status: str | None = None,
+        sequence_id: str | None = None,
     ) -> list[dict]:
-        return self.repository.list_all(limit=limit, offset=offset, status=status)
+        return self.repository.list_all(
+            limit=limit, offset=offset, status=status, sequence_id=sequence_id
+        )
 
-    def count_sequence_runs(self, status: str | None = None) -> int:
-        return self.repository.count(status=status)
+    def count_sequence_runs(
+        self, status: str | None = None, sequence_id: str | None = None
+    ) -> int:
+        return self.repository.count(status=status, sequence_id=sequence_id)
 
     def get_sequence_run(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)

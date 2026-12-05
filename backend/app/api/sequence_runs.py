@@ -35,6 +35,7 @@ def list_sequence_runs(
     limit: int | None = None,
     offset: int | None = None,
     status: str | None = None,
+    sequence_id: str | None = None,
     _user: AuthUser = Depends(require_authenticated_user),
     service: SequenceRunService = Depends(get_service),
     response: Response = None,
@@ -56,13 +57,27 @@ def list_sequence_runs(
             status_code=422,
             detail="Invalid value for parameter 'status': must not contain null bytes.",
         )
-    # X-Total-Count reflects the (optionally status-filtered) total, before the window.
+    # Postgres text cannot store NUL, so a value containing NUL bytes can
+    # never match a row — but psycopg2 refuses to quote such a parameter
+    # (ValueError, which would surface as a 500). Answer 422 naming the
+    # parameter.
+    if sequence_id is not None and "\x00" in sequence_id:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Invalid value for parameter 'sequence_id': "
+                "must not contain null bytes."
+            ),
+        )
+    # X-Total-Count reflects the (optionally filtered) total, before the window.
     if response is not None:
         response.headers["X-Total-Count"] = str(
-            service.count_sequence_runs(status=status)
+            service.count_sequence_runs(status=status, sequence_id=sequence_id)
         )
     # Fetch only the requested window through the service.
-    return service.list_sequence_runs(limit=limit, offset=offset, status=status)
+    return service.list_sequence_runs(
+        limit=limit, offset=offset, status=status, sequence_id=sequence_id
+    )
 
 
 @router.post("", response_model=SequenceRunResponse, status_code=201)
