@@ -19,12 +19,10 @@ class SequenceRunPostgresRepository:
         limit: int | None = None,
         offset: int | None = None,
         status: str | None = None,
+        sequence_id: str | None = None,
     ) -> list[dict]:
-        sql = "SELECT * FROM sequence_runs"
-        params: list = []
-        if status is not None:
-            sql += " WHERE status = %s"
-            params.append(status)
+        where, params = _filtered_where(status=status, sequence_id=sequence_id)
+        sql = f"SELECT * FROM sequence_runs{where}"
         # ORDER BY created_at DESC only — no id tiebreaker, so the windowed listing
         # preserves the existing endpoint ordering exactly.
         sql += " ORDER BY created_at DESC"
@@ -38,12 +36,9 @@ class SequenceRunPostgresRepository:
             cur.execute(sql, tuple(params))
             return [_row_to_dict(r) for r in cur.fetchall()]
 
-    def count(self, status: str | None = None) -> int:
-        sql = "SELECT COUNT(*) AS n FROM sequence_runs"
-        params: list = []
-        if status is not None:
-            sql += " WHERE status = %s"
-            params.append(status)
+    def count(self, status: str | None = None, sequence_id: str | None = None) -> int:
+        where, params = _filtered_where(status=status, sequence_id=sequence_id)
+        sql = f"SELECT COUNT(*) AS n FROM sequence_runs{where}"
         with get_cursor() as cur:
             cur.execute(sql, tuple(params))
             row = cur.fetchone()
@@ -102,3 +97,21 @@ class SequenceRunPostgresRepository:
         with get_cursor() as cur:
             cur.execute("DELETE FROM sequence_runs WHERE id = %s", (entity_id,))
             return cur.rowcount > 0
+
+
+def _filtered_where(
+    status: str | None = None, sequence_id: str | None = None
+) -> tuple[str, list]:
+    """The shared WHERE clause of the filtered listing and its count, so the
+    window and the header always agree on what is filtered."""
+    params: list = []
+    clauses: list[str] = []
+    if status is not None:
+        clauses.append("status = %s")
+        params.append(status)
+    if sequence_id is not None:
+        clauses.append("sequence_id = %s")
+        params.append(sequence_id)
+    if not clauses:
+        return "", params
+    return " WHERE " + " AND ".join(clauses), params
