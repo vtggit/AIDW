@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+global.HtmlEscape = require('../js/escape').HtmlEscape;
 const { Drilldown } = require('../js/drilldown');
 
 test('issue340 freeform', () => {

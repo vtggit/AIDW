@@ -5,13 +5,7 @@ const Wizard = {
   _processKey: null,
 
   _esc(str) {
-    if (str == null) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+    return str == null ? '' : HtmlEscape.text(str);
   },
 
   _notice(msg) {

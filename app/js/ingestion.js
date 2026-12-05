@@ -64,12 +64,7 @@ const Ingestion = {
 
     /** Escape a value for safe embedding in HTML (never inject raw strings). */
     _esc(value) {
-        return String(value)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+        return HtmlEscape.text(value);
     },
 
     /** null/undefined -> '' so missing fields render empty instead of throwing. */

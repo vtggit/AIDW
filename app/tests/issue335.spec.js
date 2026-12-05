@@ -1,6 +1,7 @@
 'use strict';
 
 const { test, expect } = require('@playwright/test');
+global.HtmlEscape = require('../js/escape').HtmlEscape;
 const { Charts } = require('../js/charts');
 
 test('issue335 freeform', () => {
