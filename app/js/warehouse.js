@@ -804,9 +804,7 @@ const Warehouse = {
 
     /** HTML-escape text for safe insertion into element content. */
     _esc(s) {
-        return String(s)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        return HtmlEscape.text(s);
     },
 
     /** Escape a value destined for a double-quoted HTML attribute. */

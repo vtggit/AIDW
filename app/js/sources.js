@@ -255,9 +255,7 @@ const Sources = {
     },
 
     _esc(s) {
-        return String(s)
-            .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-            .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+        return HtmlEscape.text(s);
     },
 
     _toast(msg, isError) {
