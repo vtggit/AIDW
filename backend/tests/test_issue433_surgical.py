@@ -5,8 +5,8 @@ import uuid
 
 import pytest
 
+from app.dashboard.data_service import _fetch_rows
 from app.db.connection import get_cursor
-from app.series.dashboard_item_series import _fetch_rows
 
 
 @pytest.fixture

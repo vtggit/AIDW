@@ -18,7 +18,7 @@ ingestion runs, scheduled load sequences and deletion requests outside the API p
 | Profiling and PII detection | `/api/sources/{id}/profile`, `/api/field-profiles`, `/api/sources/{id}/pii-scan`, `/api/pii-flags` | `app/profiling/`, `app/pii/` |
 | Retention | `/api/retention-policies`, `/api/retention-runs` | `app/retention/` |
 | Right-to-be-forgotten erasure | `/api/deletion-requests`, `/api/suppression-entries`, `/api/workflows` | `app/governance/`, `app/workflows/` |
-| Dashboards and suggestions | `/api/dashboards`, `/api/dashboard-items`, `/api/dashboard-item-fields`, `/api/dashboard-item-layouts`, `/api/suggestions`, `/api/suggestion-fields` | `app/dashboard/`, `app/suggestion/`, `app/series/` |
+| Dashboards and suggestions | `/api/dashboards`, `/api/dashboard-items`, `/api/dashboard-item-fields`, `/api/dashboard-item-layouts`, `/api/suggestions`, `/api/suggestion-fields` | `app/dashboard/`, `app/suggestion/` |
 | Process definitions and BPMN generation | `/api/process-definitions`, `/api/process-steps`, `/api/sequence-flows` | `app/bpmn/` |
 | Outbound OData v4 feed | `/api/feed/v4`, `/api/feed-credentials` | `app/feed/` |
 | Audit | `/api/audit`, `/api/audit-logs` | `app/audit/` |
@@ -62,7 +62,6 @@ backend/
 │   ├── governance/       # deletion-request lifecycle, erasure executor, suppression hashing
 │   ├── workflows/        # client for an optional Flowable sidecar
 │   ├── dashboard/        # dashboard item data service
-│   ├── series/           # dashboard item time series
 │   ├── suggestion/       # dashboard-item suggestion engine
 │   ├── bpmn/             # BPMN XML and SVG generation
 │   └── feed/             # OData v4 feed: credential auth, $filter parsing, naming
@@ -259,7 +258,7 @@ Routes beyond that pattern:
 | POST | `/api/workflows/rtbf/start` | Start an erasure workflow on the Flowable sidecar |
 | GET | `/api/workflows/instances/{instance_id}` | Workflow instance status |
 | POST | `/api/suggestions/{entity_id}/accept`, `/dismiss` | Decide a dashboard-item suggestion |
-| GET | `/api/dashboard-items/{entity_id}/data`, `/series` | Data and time series for a dashboard item |
+| GET | `/api/dashboard-items/{entity_id}/data` | Chart data for a dashboard item |
 | POST | `/api/process-definitions/{definition_id}/generate`, `/validate` | Generate or validate BPMN for a process definition |
 | POST | `/api/feed-credentials/{entity_id}/rotate` | Rotate a feed credential |
 | GET | `/api/feed/v4`, `/api/feed/v4/$metadata`, `/api/feed/v4/{entity_set}` | OData v4 service document, metadata, entity sets |

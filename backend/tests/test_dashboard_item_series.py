@@ -1,7 +1,7 @@
-"""Computed-series proving test for dashboard_items (engine-generated,
-computed-series lane): series math per enabled aggregation, the egress gate,
-404, the RTBF suppression drop (post-suppression sample_size — no erasure
-telegraph) and the fail-closed missing pepper."""
+"""Chart-data endpoint proving test for dashboard_items: series math per enabled
+aggregation, the egress gate, 404, the RTBF suppression drop (post-suppression
+sample_size — no erasure telegraph) and the fail-closed missing pepper, run
+against the chart data endpoint."""
 
 import json
 import uuid
@@ -22,13 +22,13 @@ def _rid():
 
 
 def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
+    from app.dashboard.data_service import item_data
     from app.db.connection import get_cursor
     from app.governance.hashing import subject_key_hash
-    from app.series.dashboard_item_series import series_data
 
-    monkeypatch.setattr("app.config.ENABLE_INAPI_EGRESS", True)
+    monkeypatch.setattr("app.api.dashboard_items.ENABLE_INAPI_EGRESS", True)
     monkeypatch.setattr(
-        "app.series.dashboard_item_series._fetch_rows",
+        "app.dashboard.data_service._fetch_rows",
         lambda url: _ROWS_JSON,
     )
     monkeypatch.setenv("AIDW_SUPPRESSION_PEPPER", _PEPPER)
@@ -81,7 +81,7 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
 
     _make_item(item_count := _rid(), "count")
     r = client.get(
-        f"/api/dashboard-items/{item_count}/series",
+        f"/api/dashboard-items/{item_count}/data",
         headers=admin_headers,
     )
     assert r.status_code == 200, r.text
@@ -91,7 +91,7 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
     ]
     _make_item(item_sum := _rid(), "sum")
     r = client.get(
-        f"/api/dashboard-items/{item_sum}/series",
+        f"/api/dashboard-items/{item_sum}/data",
         headers=admin_headers,
     )
     assert r.status_code == 200, r.text
@@ -101,7 +101,7 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
     ]
     _make_item(item_avg := _rid(), "avg")
     r = client.get(
-        f"/api/dashboard-items/{item_avg}/series",
+        f"/api/dashboard-items/{item_avg}/data",
         headers=admin_headers,
     )
     assert r.status_code == 200, r.text
@@ -121,7 +121,7 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
             (flag_id, "flag", ds_id, f_dim, "flagged"),
         )
     r = client.get(
-        f"/api/dashboard-items/{item_count}/series",
+        f"/api/dashboard-items/{item_count}/data",
         headers=admin_headers,
     )
     assert r.status_code == 422
@@ -131,14 +131,14 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
             ("dismissed", flag_id),
         )
     r = client.get(
-        f"/api/dashboard-items/{item_count}/series",
+        f"/api/dashboard-items/{item_count}/data",
         headers=admin_headers,
     )
     assert r.status_code == 200
 
     # 404: unknown item
     r = client.get(
-        "/api/dashboard-items/no-such-id/series",
+        "/api/dashboard-items/no-such-id/data",
         headers=admin_headers,
     )
     assert r.status_code == 404
@@ -152,7 +152,7 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
             (_rid(), "suppr", subject_key_hash(ds_id, "1"), ds_id),
         )
     r = client.get(
-        f"/api/dashboard-items/{item_count}/series",
+        f"/api/dashboard-items/{item_count}/data",
         headers=admin_headers,
     )
     assert r.json()["sample_size"] == 2
@@ -161,12 +161,12 @@ def test_dashboard_item_series_series(client, admin_headers, monkeypatch):
     # fail closed: entries exist but the pepper is missing
     monkeypatch.delenv("AIDW_SUPPRESSION_PEPPER")
     with pytest.raises(RuntimeError):
-        series_data(item_count)
+        item_data(item_count)
 
     # egress off: 503, no fetch
-    monkeypatch.setattr("app.config.ENABLE_INAPI_EGRESS", False)
+    monkeypatch.setattr("app.api.dashboard_items.ENABLE_INAPI_EGRESS", False)
     r = client.get(
-        f"/api/dashboard-items/{item_count}/series",
+        f"/api/dashboard-items/{item_count}/data",
         headers=admin_headers,
     )
     assert r.status_code == 503
