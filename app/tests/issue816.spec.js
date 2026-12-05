@@ -433,7 +433,12 @@ test('issue816 freeform', async ({ page }) => {
   // choosing "all" again requests without entity_type and shows them
   // all again, newest first (and leaves "all" selected, so Phase C's
   // next choice is a real change)
+  const requestsBeforeAll = auditRequests.length;
   await select.selectOption('');
+  // The "all" answer has as many rows and the same count line as the capped type's, so
+  // wait for its request, and for the newest event of all in the first row.
+  await expect.poll(() => auditRequests.length).toBe(requestsBeforeAll + 1);
+  await expect(rows.nth(0).locator('[data-testid="audit-entity-id"]')).toHaveText('ent-99');
   await expect(rows).toHaveCount(100);
   await expect(page.locator('[data-testid="audit-count"]')).toHaveText('Latest 100 events');
   const allRequest = auditRequests[auditRequests.length - 1];

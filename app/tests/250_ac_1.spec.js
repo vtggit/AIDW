@@ -204,6 +204,9 @@ test('250_ac_1_data_source', async ({ page }) => {
     await page.fill('#wizard-def-name', `Demo process ${MARK}`);
     await page.fill('#wizard-def-key', `${MARK}_proc`);
     await page.click('#wizard-create-def-btn');
+    // The card shows once the answer is drawn: the mock has logged the request by then.
+    const card = page.locator('#wizard-definitions .wizard-card', { hasText: MARK });
+    await expect(card).toBeVisible();
 
     // the create request: POST /api/process-definitions, the Bearer dev token, the form's JSON
     const defReq = mock.requests.find((r) => r.method === 'POST' && r.path === '/api/process-definitions');
@@ -217,8 +220,6 @@ test('250_ac_1_data_source', async ({ page }) => {
     expect(defResp.body.name).toBe(`Demo process ${MARK}`);
     expect(defResp.body.process_key).toBe(`${MARK}_proc`);
 
-    const card = page.locator('#wizard-definitions .wizard-card', { hasText: MARK });
-    await expect(card).toBeVisible();
     await card.click();
     const defId = mock.definitions[0].id;
 
@@ -285,6 +286,10 @@ test('250_ac_1_data_source', async ({ page }) => {
 
     // Generate: the server returns {process_key, bpmn_xml, svg}; the SVG lands inline.
     await page.click('[data-testid="wizard-generate"]');
+    // The diagram shows once the answer is drawn: the mock has logged the request and its
+    // answer by then.
+    const svg = page.locator('[data-testid="wizard-svg"] svg');
+    await expect(svg).toBeVisible({ timeout: 15000 });
 
     // the generate request: POST for the selected definition, no JSON body
     const genReq = mock.requests.find((r) => r.method === 'POST' && r.path === `/api/process-definitions/${defId}/generate`);
@@ -297,9 +302,6 @@ test('250_ac_1_data_source', async ({ page }) => {
     expect(genResp.body.process_key).toBe(`${MARK}_proc`);
     expect(genResp.body.bpmn_xml).toContain(`<bpmn:process id="${MARK}_proc"`);
     expect(genResp.body.svg).toContain('<svg');
-
-    const svg = page.locator('[data-testid="wizard-svg"] svg');
-    await expect(svg).toBeVisible({ timeout: 15000 });
 
     // One shape per step (rect/circle/polygon) — at least the three we authored.
     const shapeCount = await svg.locator('rect, circle, polygon').count();
