@@ -298,12 +298,13 @@ test('issue775 freeform', async ({ page }) => {
     await page.fill('#wizard-def-name', `Review process ${MARK}`);
     await page.fill('#wizard-def-key', `${MARK}_proc`);
     await page.click('#wizard-create-def-btn');
+    // The card shows once the answer is drawn: the mock has logged the request by then.
+    const card = page.locator('#wizard-definitions .wizard-card', { hasText: MARK });
+    await expect(card).toBeVisible();
     const defReq = mock.requests.find((r) => r.method === 'POST' && r.path === '/api/process-definitions');
     expect(defReq).toBeTruthy();
     expect(defReq.auth).toBe(bearer);
     expect(defReq.body).toEqual({ name: `Review process ${MARK}`, process_key: `${MARK}_proc` });
-    const card = page.locator('#wizard-definitions .wizard-card', { hasText: MARK });
-    await expect(card).toBeVisible();
     await card.click();
     const defId = mock.definitions[0].id;
 
@@ -350,6 +351,10 @@ test('issue775 freeform', async ({ page }) => {
 
     // Generate: the server's SVG diagram lands inline with its shapes
     await page.click('[data-testid="wizard-generate"]');
+    // The diagram shows once the answer is drawn: the mock has logged the request and its
+    // answer by then.
+    const svg = page.locator('[data-testid="wizard-svg"] svg');
+    await expect(svg).toBeVisible({ timeout: 15000 });
     const genReq = mock.requests.find((r) => r.method === 'POST' && r.path === `/api/process-definitions/${defId}/generate`);
     expect(genReq).toBeTruthy();
     expect(genReq.auth).toBe(bearer);
@@ -358,8 +363,6 @@ test('issue775 freeform', async ({ page }) => {
     expect(genResp.status).toBe(200);
     expect(genResp.body.process_key).toBe(`${MARK}_proc`);
     expect(genResp.body.svg).toContain('<svg');
-    const svg = page.locator('[data-testid="wizard-svg"] svg');
-    await expect(svg).toBeVisible({ timeout: 15000 });
     expect(await svg.locator('rect, circle, polygon').count()).toBeGreaterThanOrEqual(3);
     await expect(page.locator('#wizard-download-xml')).toBeEnabled();
     await expect(page.locator('#wizard-download-svg')).toBeEnabled();
