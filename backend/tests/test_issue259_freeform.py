@@ -39,9 +39,13 @@ def test_issue259_freeform():
     )
     assert has_thousands, "Missing thousands-separator mechanism"
 
-    # Escape helper handles at least &, <, and "
+    # Escape helper handles at least &, <, and " -- itself, or through the shared
+    # escaper it hands its value to (app/js/escape.js)
     esc_idx = text.index("_esc")
     esc_context = text[esc_idx : esc_idx + 500]
+    if "HtmlEscape.text(" in esc_context:
+        escaper = repo_root / "app" / "js" / "escape.js"
+        esc_context = escaper.read_text(encoding="utf-8")
     assert "&amp;" in esc_context or "/&/" in esc_context, "_esc must handle &"
     assert "&lt;" in esc_context or "/</" in esc_context, "_esc must handle <"
     assert "&quot;" in esc_context or '/"/' in esc_context, '_esc must handle "'
