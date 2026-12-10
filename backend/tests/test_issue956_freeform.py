@@ -3,7 +3,8 @@
 Drives two processes through build_ir -> layout -> emit_bpmn: one with names
 and a condition expression full of XML metacharacters, one with two gateways
 where each gateway owns its own default flow. Every value must round-trip
-exactly, escaped exactly once.
+exactly, escaped exactly once. A default flow keeps no condition, even one
+stored with it: Flowable refuses to deploy a process whose default flow has one.
 """
 
 import xml.etree.ElementTree as ET
@@ -164,6 +165,5 @@ def test_issue956_freeform():
     assert gw_b.get("default") == "f_b_d", "gateway got another gateway's default flow"
 
     dflt = _element(proc, "sequenceFlow", "f_b_d")
-    cond = dflt.find(f"{BPMN}conditionExpression")
-    assert cond is not None, "default flow's condition_expression was dropped"
-    assert cond.text == DFLT_CONDITION
+    dflt_cond = dflt.find(f"{BPMN}conditionExpression")
+    assert dflt_cond is None, "a default flow keeps no condition: Flowable refuses one"

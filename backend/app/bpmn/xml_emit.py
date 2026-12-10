@@ -101,11 +101,15 @@ def emit_bpmn(process_ir: ProcessIR, layout_model: LayoutModel) -> str:
                 lines.append(f"    {stripped}")
 
     for flow in sorted_flows:
+        # A default flow is the path a gateway takes when no condition holds, so
+        # it carries no condition of its own: Flowable refuses to deploy a process
+        # whose default flow has one. An empty condition is no condition.
+        has_condition = not flow.is_default and flow.condition_expression
         frag = emit_sequence_flow(
             id=flow.flow_key,
             source_ref=flow.source_step,
             target_ref=flow.target_step,
-            condition=flow.condition_expression,
+            condition=flow.condition_expression if has_condition else None,
         )
         for line in frag.split("\n"):
             stripped = line.strip()
