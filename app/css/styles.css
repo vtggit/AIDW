@@ -4,18 +4,18 @@
     --bg-secondary: #ffffff;
     --bg-sidebar: #1a1d29;
     --text-primary: #1a1d29;
-    --text-secondary: #6b7280;
+    --text-secondary: var(--color-ink-secondary);
     --text-sidebar: #a0aec0;
     --text-sidebar-active: #ffffff;
     --accent: #4f46e5;
     --accent-hover: #4338ca;
     --accent-light: #eef2ff;
-    --success: #10b981;
-    --success-light: #d1fae5;
-    --warning: #f59e0b;
-    --warning-light: #fef3c7;
-    --danger: #ef4444;
-    --danger-light: #fee2e2;
+    --success: var(--color-accent);
+    --success-light: var(--color-accent-pale);
+    --warning: var(--color-risk);
+    --warning-light: var(--color-risk-bg);
+    --danger: var(--color-risk);
+    --danger-light: var(--color-risk-bg);
     --border: #e5e7eb;
     --shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
     --shadow-lg: 0 4px 14px rgba(0, 0, 0, 0.1);
@@ -155,7 +155,8 @@ body {
 }
 
 .btn-danger:hover {
-    background: #dc2626;
+    background: var(--color-risk);
+    filter: brightness(0.9);
 }
 
 .btn-sm {
