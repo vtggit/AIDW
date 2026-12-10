@@ -115,6 +115,7 @@ const ApiClient = {
                     if (toast) {
                         const sessionText = 'Your session has expired — sign in again.';
                         toast.textContent = sessionText;
+                        toast.classList.add('wh-err');
                         toast.hidden = false;
                         setTimeout(() => {
                             if (toast.textContent === sessionText) {
