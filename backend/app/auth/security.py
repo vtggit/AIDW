@@ -63,11 +63,18 @@ def validate_token(raw_token: str) -> AuthUser | None:
     * ``development`` → simple bearer-token comparison (safe for local dev)
     * ``production``  → real JWT validation against IdP JWKS
 
-    Any other value for ``AUTH_MODE`` is treated as a configuration error
-    and fails closed (returns ``None``).
+    An unset (empty) or unknown value for ``AUTH_MODE`` is treated as a
+    configuration error and fails closed (returns ``None``).
     """
     if not raw_token:
         logger.warning("auth: missing or empty token%s", _req())
+        return None
+
+    if not AUTH_MODE:
+        logger.error(
+            "auth: AUTH_MODE is not set — failing closed; set it to production or development%s",
+            _req(),
+        )
         return None
 
     if AUTH_MODE == "production":
@@ -92,7 +99,7 @@ def _validate_token_dev(token: str) -> AuthUser | None:
 
     In development this lets you test the auth boundary without a real
     IdP.  The token value comes from the ``AUTH_DEV_TOKEN`` environment
-    variable (default: ``dev-secret-token``).
+    variable.
 
     Supports optional role suffix for testing different identities:
 
@@ -100,6 +107,13 @@ def _validate_token_dev(token: str) -> AuthUser | None:
         dev-secret-token:admin  → ["admin", "user"]
         dev-secret-token:user   → ["user"]
     """
+    if not AUTH_DEV_TOKEN:
+        logger.warning(
+            "auth: AUTH_DEV_TOKEN is not configured — rejecting development token%s",
+            _req(),
+        )
+        return None
+
     if not token:
         logger.warning("auth: missing or empty token%s", _req())
         return None

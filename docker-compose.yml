@@ -74,8 +74,9 @@ services:
 
       # Authentication
       AUTH_ENABLED: ${AUTH_ENABLED:-true}
-      AUTH_MODE: ${AUTH_MODE:-development}
-      AUTH_DEV_TOKEN: ${AUTH_DEV_TOKEN:-dev-secret-token}
+      # Fail closed when unset: an empty AUTH_MODE accepts no token, and development mode accepts none while AUTH_DEV_TOKEN is empty
+      AUTH_MODE: ${AUTH_MODE:-}
+      AUTH_DEV_TOKEN: ${AUTH_DEV_TOKEN:-}
       AUTH_ISSUER: ${AUTH_ISSUER:-https://dev.example.com/realms/aicrm}
       AUTH_CLIENT_ID: ${AUTH_CLIENT_ID:-aidw-backend}
       AUTH_AUDIENCE: ${AUTH_AUDIENCE:-aidw-backend}

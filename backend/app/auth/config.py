@@ -86,9 +86,13 @@ AUTH_GROUP_CLAIMS: list[str] = [
 # When AUTH_MODE=development the backend accepts a simple bearer token
 # whose value matches AUTH_DEV_TOKEN.  This is ONLY for local development
 # and MUST be replaced with real JWT validation before any deployment.
+#
+# Both settings fail closed: an unset or empty AUTH_MODE accepts no token
+# at all, and development mode accepts no token while AUTH_DEV_TOKEN is
+# unset or empty.
 # ---------------------------------------------------------------------------
-AUTH_MODE: str = os.getenv("AUTH_MODE", "development")  # "development" | "production"
-AUTH_DEV_TOKEN: str = os.getenv("AUTH_DEV_TOKEN", "dev-secret-token")
+AUTH_MODE: str = os.getenv("AUTH_MODE", "")  # "development" | "production"
+AUTH_DEV_TOKEN: str = os.getenv("AUTH_DEV_TOKEN", "")
 
 # Comma-separated roles assigned to the dev token (default: "user").
 # Set AUTH_DEV_ROLES="admin,user" to make the dev token act as an admin.
