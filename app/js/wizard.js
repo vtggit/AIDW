@@ -158,6 +158,8 @@ const Wizard = {
     if (!res.ok) return this._renderListError(container, 'steps', res.error, () => this.loadSteps());
     const steps = (Array.isArray(res.data) ? res.data : [])
       .filter(s => s.process_definition_id === this._selectedDefinitionId);
+    // The flow form offers the chosen definition's steps: none when it has none.
+    this._refreshFlowSelects(steps);
     if (!steps.length) return this._renderListEmpty(container, 'steps');
     let html = '';
     for (const step of steps) {
@@ -167,7 +169,6 @@ const Wizard = {
     container.querySelectorAll('.delete-step-btn').forEach((btn) => {
       btn.addEventListener('click', () => this.deleteStep(btn.dataset.id));
     });
-    this._refreshFlowSelects(steps);
   },
 
   _refreshFlowSelects(steps) {

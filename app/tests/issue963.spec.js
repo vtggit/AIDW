@@ -24,8 +24,9 @@
 // step delete, a create flow and a flow delete answered 409, and a
 // generate answered 422 with detail as a list, each put the server's
 // message in #wizard-toast; the second definition, which has no steps
-// or flows, is chosen and both regions show their empty states. No
-// page error is raised.
+// or flows, is chosen and both regions show their empty states, and
+// the flow form's step selects hold only their placeholder. No page
+// error is raised.
 
 const { test, expect } = require('@playwright/test');
 
@@ -263,7 +264,8 @@ test('issue963 freeform', async ({ page }) => {
 
   // ------------------------------------------------------------------
   // The second definition, which has no steps or flows, is chosen:
-  // both regions show their empty states.
+  // both regions show their empty states, and the flow form's step
+  // selects no longer offer the first definition's steps.
   // ------------------------------------------------------------------
   await cards.nth(1).click();
   const stepsEmpty = page.locator('#wizard-steps [data-testid="wizard-steps-empty"]');
@@ -272,6 +274,10 @@ test('issue963 freeform', async ({ page }) => {
   await expect(stepsEmpty).toHaveText('No steps yet.');
   await expect(flowsEmpty).toBeVisible();
   await expect(flowsEmpty).toHaveText('No flows yet.');
+  await expect(page.locator('#wizard-flow-source option'),
+    'the source select holds only its placeholder').toHaveCount(1);
+  await expect(page.locator('#wizard-flow-target option'),
+    'the target select holds only its placeholder').toHaveCount(1);
 
   expect(pageErrors, 'no page error was raised').toEqual([]);
 });
