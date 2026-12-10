@@ -5,6 +5,15 @@
  * when a policy row is selected, that policy's sweep runs
  * (GET /api/retention-runs, filtered by policy_id, newest created_at first).
  *
+ * The rows are keyboard-operable: each is focusable (tabindex="0") and
+ * Enter or Space on a focused row does what a click on it does — select
+ * it and load its runs — with the key's own default action prevented, so
+ * Space does not scroll.  A key pressed in a control inside the row
+ * (the action buttons, the sweep confirmation's name field, where a
+ * typed space stays a space) is left to that control.  The selected row
+ * carries aria-current="true" beside aria-selected="true" and
+ * data-selected="true"; the row selected before loses all three.
+ *
  * Admin controls (issue #729, rendered only when Auth.isAdmin() is true):
  *   • "Add policy" button (data-requires-role="admin") that opens the form
  *     data-testid="retention-policy-form"; saving posts
@@ -540,7 +549,7 @@ const Retention = {
         for (let i = 0; i < policies.length; i++) {
             const policy = policies[i] || {};
             html += '<tr class="wh-retention-row" data-testid="retention-policy-row" data-id="'
-                + this._esc(this._text(policy.id)) + '">'
+                + this._esc(this._text(policy.id)) + '" tabindex="0">'
                 + '<td data-testid="retention-policy-name">' + this._esc(this._text(policy.name)) + '</td>'
                 + '<td data-testid="retention-policy-dataset">' + this._esc(this._text(policy.dataset_id)) + '</td>'
                 + '<td data-testid="retention-policy-table-class">' + this._esc(this._text(policy.table_class)) + '</td>'
@@ -761,9 +770,11 @@ const Retention = {
                 if (selected) {
                     rows[i].setAttribute('data-selected', 'true');
                     rows[i].setAttribute('aria-selected', 'true');
+                    rows[i].setAttribute('aria-current', 'true');
                 } else {
                     rows[i].removeAttribute('data-selected');
                     rows[i].removeAttribute('aria-selected');
+                    rows[i].removeAttribute('aria-current');
                 }
             }
         };
@@ -916,6 +927,23 @@ const Retention = {
             const policyId = row.dataset.id;
             selectRow(row);
             await renderRuns(policyId);
+        });
+
+        // Enter or Space on a focused row does what a click on the row
+        // does: it selects the row and loads its runs.  The key's own
+        // default action is prevented, so Space does not scroll.  A key
+        // pressed in a control inside the row — the action buttons, or
+        // the sweep confirmation's name field, where a typed space stays
+        // a space — is left to that control.
+        tableHost.addEventListener('keydown', async (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const target = event.target;
+            if (!target || typeof target.closest !== 'function') return;
+            const row = target.closest('[data-testid="retention-policy-row"]');
+            if (!row || target !== row) return;
+            event.preventDefault();
+            selectRow(row);
+            await renderRuns(row.dataset.id);
         });
 
         // ---- initial load ---------------------------------------------------
