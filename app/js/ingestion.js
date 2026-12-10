@@ -9,6 +9,15 @@
  * client-side pipeline_id filter stays as a guard, newest started_at
  * first, runs without a started_at last).
  *
+ * The rows are keyboard-operable: each is focusable (tabindex="0") and
+ * Enter or Space on a focused row does what a click on it does — select
+ * it and load its runs — with the key's own default action prevented, so
+ * Space does not scroll.  A key pressed in a control inside the row
+ * (Run now, the Enable/Disable toggle) is left to that control.  The
+ * selected row carries aria-current="true" beside aria-selected="true"
+ * and data-selected="true"; the row selected before loses all three,
+ * and a table re-render re-applies them to the selected row.
+ *
  * Admin-only controls (rendered only when Auth.isAdmin() is true):
  *   • "Run now" button per row (data-requires-role="admin").  Clicking it
  *     disables the button while the request is open and sends POST
@@ -321,7 +330,7 @@ const Ingestion = {
                     + '</td>'
                 : '';
             html += '<tr class="wh-ingestion-row" data-testid="ingestion-pipeline-row" data-id="'
-                + this._esc(this._text(pipeline.id)) + '">'
+                + this._esc(this._text(pipeline.id)) + '" tabindex="0">'
                 + '<td data-testid="ingestion-pipeline-name">' + this._esc(this._text(pipeline.name)) + '</td>'
                 + '<td data-testid="ingestion-pipeline-dataset">' + this._esc(this._datasetLabel(pipeline, datasetNamesById)) + '</td>'
                 + '<td data-testid="ingestion-pipeline-cdc-pattern">' + this._esc(this._text(pipeline.cdc_pattern)) + '</td>'
@@ -480,8 +489,34 @@ const Ingestion = {
                     selectedRow.classList.add('wh-ingestion-row-selected');
                     selectedRow.setAttribute('data-selected', 'true');
                     selectedRow.setAttribute('aria-selected', 'true');
+                    selectedRow.setAttribute('aria-current', 'true');
                 }
             }
+        };
+
+        /** Select a pipeline row: the row carries the selection class and
+         *  the data-selected, aria-selected and aria-current marks, the
+         *  row selected before loses all three, and the panel loads the
+         *  pipeline's runs.  Shared by the row's click and its Enter and
+         *  Space keys. */
+        const selectPipeline = async (row) => {
+            const pipelineId = row.dataset.id;
+            selectedPipelineId = pipelineId;
+            const rows = tableHost.querySelectorAll('[data-testid="ingestion-pipeline-row"]');
+            for (let i = 0; i < rows.length; i++) {
+                const selected = rows[i] === row;
+                rows[i].classList.toggle('wh-ingestion-row-selected', selected);
+                if (selected) {
+                    rows[i].setAttribute('data-selected', 'true');
+                    rows[i].setAttribute('aria-selected', 'true');
+                    rows[i].setAttribute('aria-current', 'true');
+                } else {
+                    rows[i].removeAttribute('data-selected');
+                    rows[i].removeAttribute('aria-selected');
+                    rows[i].removeAttribute('aria-current');
+                }
+            }
+            await renderRuns(pipelineId);
         };
 
         /** "Run now": POST /api/pipelines/<id>/runs (no body); the row shows
@@ -558,21 +593,22 @@ const Ingestion = {
                 await handleToggle(row);
                 return;
             }
-            const pipelineId = row.dataset.id;
-            selectedPipelineId = pipelineId;
-            const rows = tableHost.querySelectorAll('[data-testid="ingestion-pipeline-row"]');
-            for (let i = 0; i < rows.length; i++) {
-                const selected = rows[i] === row;
-                rows[i].classList.toggle('wh-ingestion-row-selected', selected);
-                if (selected) {
-                    rows[i].setAttribute('data-selected', 'true');
-                    rows[i].setAttribute('aria-selected', 'true');
-                } else {
-                    rows[i].removeAttribute('data-selected');
-                    rows[i].removeAttribute('aria-selected');
-                }
-            }
-            await renderRuns(pipelineId);
+            await selectPipeline(row);
+        });
+
+        // Enter or Space on a focused row does what a click on the row
+        // does: it selects the row and loads its runs.  The key's own
+        // default action is prevented, so Space does not scroll.  A key
+        // pressed in a control inside the row (Run now, the
+        // Enable/Disable toggle) is left to that control.
+        tableHost.addEventListener('keydown', async (event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            const target = event.target;
+            if (!target || typeof target.closest !== 'function') return;
+            const row = target.closest('[data-testid="ingestion-pipeline-row"]');
+            if (!row || target !== row) return;
+            event.preventDefault();
+            await selectPipeline(row);
         });
 
         await loadTable();

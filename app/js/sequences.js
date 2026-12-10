@@ -7,7 +7,7 @@ const Sequences = {
 
   renderList(sequences) {
     const createBtn = Auth.isAdmin() ? '<button data-testid="sequence-create" data-requires-role="admin">Create sequence</button>' : '';
-    const input = '<input data-testid="sequence-name-input" placeholder="Sequence name">';
+    const input = '<input data-testid="sequence-name-input" aria-label="Sequence name" placeholder="Sequence name">';
     const emptyNote = '<div data-testid="sequences-empty">No load sequences yet.</div>';
     const items = Array.isArray(sequences) ? sequences : [];
     if (items.length === 0) {
@@ -19,7 +19,7 @@ const Sequences = {
       // A null hole in the array is not a sequence: skip it rather than
       // crash reading its id and name.
       if (!seq) continue;
-      html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}">${this._esc(seq.name)}</div>`;
+      html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0">${this._esc(seq.name)}</div>`;
     }
     if (html === '') {
       // Every element was null: the terminal state is the empty note.
@@ -164,6 +164,22 @@ const Sequences = {
     // after the list is redrawn (Create) the mark is re-applied to the
     // row carrying this id.
     let currentId = null;
+
+    // Enter or Space on a focused row does what a click on it does: the
+    // click reaches both this flow's loader and the run history's own
+    // click listener (js/sequence_runs.js), so the sequence's runs load
+    // too.  The key's own default action is prevented, so Space does not
+    // scroll.  A key pressed in the name field or the Create button is
+    // left to that control.
+    listPane.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const row = target.closest('[data-testid="sequence-row"]');
+      if (!row || target !== row) return;
+      event.preventDefault();
+      row.click();
+    });
 
     // Bind delegated click handler for sequence rows
     listPane.addEventListener('click', async (e) => {
