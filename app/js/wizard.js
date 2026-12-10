@@ -71,13 +71,40 @@ const Wizard = {
     `;
   },
 
+  // The wizard's list regions each end in one of three states: the rows,
+  // an empty note, or an error note with a Retry that re-reads the list.
+  _listMessages: {
+    definitions: { error: 'Could not load process definitions.', empty: 'No process definitions yet.' },
+    steps: { error: 'Could not load steps.', empty: 'No steps yet.' },
+    flows: { error: 'Could not load flows.', empty: 'No flows yet.' },
+  },
+
+  _renderListError(container, list, message, reload) {
+    const notes = this._listMessages[list];
+    container.innerHTML = `
+      <div class="wh-empty wh-err" data-testid="wizard-${list}-error">
+        <p>${notes.error}</p>
+        <p>${this._esc(message)}</p>
+        <button type="button" class="btn" data-testid="wizard-${list}-retry">Retry</button>
+      </div>
+    `;
+    container.querySelector(`[data-testid="wizard-${list}-retry"]`)
+      .addEventListener('click', () => { reload(); });
+  },
+
+  _renderListEmpty(container, list) {
+    container.innerHTML = `<div class="wh-empty" data-testid="wizard-${list}-empty">${this._listMessages[list].empty}</div>`;
+  },
+
   async loadDefinitions() {
     const res = await ApiClient.get('/process-definitions');
-    if (!res.ok) return;
     const container = document.getElementById('wizard-definitions');
     if (!container) return;
+    if (!res.ok) return this._renderListError(container, 'definitions', res.error, () => this.loadDefinitions());
+    const defs = Array.isArray(res.data) ? res.data : [];
+    if (!defs.length) return this._renderListEmpty(container, 'definitions');
     let html = '';
-    for (const def of res.data) {
+    for (const def of defs) {
       html += this._renderDefinitionCard(def);
     }
     container.innerHTML = html;
@@ -100,7 +127,7 @@ const Wizard = {
       this._notice('Definition created');
       await this.loadDefinitions();
     } else {
-      this._toast(res.detail || 'Failed to create definition', true);
+      this._toast(res.error || 'Failed to create definition', true);
     }
   },
 
@@ -126,10 +153,12 @@ const Wizard = {
 
   async loadSteps() {
     const res = await ApiClient.get('/process-steps');
-    if (!res.ok) return;
     const container = document.getElementById('wizard-steps');
     if (!container) return;
-    const steps = res.data.filter(s => s.process_definition_id === this._selectedDefinitionId);
+    if (!res.ok) return this._renderListError(container, 'steps', res.error, () => this.loadSteps());
+    const steps = (Array.isArray(res.data) ? res.data : [])
+      .filter(s => s.process_definition_id === this._selectedDefinitionId);
+    if (!steps.length) return this._renderListEmpty(container, 'steps');
     let html = '';
     for (const step of steps) {
       html += this._renderStepRow(step);
@@ -180,7 +209,7 @@ const Wizard = {
       this._notice('Step created');
       await this.loadSteps();
     } else {
-      this._toast(res.detail || 'Failed to create step', true);
+      this._toast(res.error || 'Failed to create step', true);
     }
   },
 
@@ -190,7 +219,7 @@ const Wizard = {
       this._notice('Step deleted');
       await this.loadSteps();
     } else {
-      this._toast(res.detail || 'Failed to delete step', true);
+      this._toast(res.error || 'Failed to delete step', true);
     }
   },
 
@@ -209,10 +238,12 @@ const Wizard = {
 
   async loadFlows() {
     const res = await ApiClient.get('/sequence-flows');
-    if (!res.ok) return;
     const container = document.getElementById('wizard-flows');
     if (!container) return;
-    const flows = res.data.filter(f => f.process_definition_id === this._selectedDefinitionId);
+    if (!res.ok) return this._renderListError(container, 'flows', res.error, () => this.loadFlows());
+    const flows = (Array.isArray(res.data) ? res.data : [])
+      .filter(f => f.process_definition_id === this._selectedDefinitionId);
+    if (!flows.length) return this._renderListEmpty(container, 'flows');
     let html = '';
     for (const flow of flows) {
       html += this._renderFlowRow(flow);
@@ -250,7 +281,7 @@ const Wizard = {
       this._notice('Flow created');
       await this.loadFlows();
     } else {
-      this._toast(res.detail || 'Failed to create flow', true);
+      this._toast(res.error || 'Failed to create flow', true);
     }
   },
 
@@ -260,7 +291,7 @@ const Wizard = {
       this._notice('Flow deleted');
       await this.loadFlows();
     } else {
-      this._toast(res.detail || 'Failed to delete flow', true);
+      this._toast(res.error || 'Failed to delete flow', true);
     }
   },
 
@@ -276,7 +307,7 @@ const Wizard = {
       if (xmlBtn) xmlBtn.disabled = false;
       if (svgBtn) svgBtn.disabled = false;
     } else {
-      this._toast(res.detail || 'Generation failed', true);
+      this._toast(res.error || 'Generation failed', true);
     }
   },
 
