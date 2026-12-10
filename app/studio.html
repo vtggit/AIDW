@@ -93,7 +93,9 @@
 
         <fieldset class="wz-block">
             <legend>Definitions</legend>
+            <label for="wizard-def-name">Definition name</label>
             <input type="text" id="wizard-def-name" placeholder="Definition name">
+            <label for="wizard-def-key">Definition key</label>
             <input type="text" id="wizard-def-key" placeholder="Definition key">
             <button type="button" id="wizard-create-def-btn">Create definition</button>
             <div id="wizard-definitions" data-testid="wizard-definitions"></div>
@@ -101,9 +103,13 @@
 
         <fieldset class="wz-block">
             <legend>Steps</legend>
+            <label for="wizard-step-name">Step name</label>
             <input type="text" id="wizard-step-name" placeholder="Step name">
+            <label for="wizard-step-key">Step key</label>
             <input type="text" id="wizard-step-key" placeholder="Step key">
+            <label for="wizard-step-ordinal">Ordinal</label>
             <input type="number" id="wizard-step-ordinal" placeholder="Ordinal">
+            <label for="wizard-step-type">Step type</label>
             <select id="wizard-step-type">
                 <option value="start">Start</option>
                 <option value="end">End</option>
@@ -111,8 +117,11 @@
                 <option value="service">Service</option>
                 <option value="gateway">Gateway</option>
             </select>
+            <label for="wizard-step-service-impl">Service implementation</label>
             <input type="text" id="wizard-step-service-impl" placeholder="Service implementation">
+            <label for="wizard-step-groups">Groups</label>
             <input type="text" id="wizard-step-groups" placeholder="Groups">
+            <label for="wizard-step-form-key">Form key</label>
             <input type="text" id="wizard-step-form-key" placeholder="Form key">
             <button type="button" id="wizard-create-step-btn">Create step</button>
             <div id="wizard-steps" data-testid="wizard-steps"></div>
@@ -120,10 +129,15 @@
 
         <fieldset class="wz-block">
             <legend>Flows</legend>
+            <label for="wizard-flow-name">Flow name</label>
             <input type="text" id="wizard-flow-name" placeholder="Flow name">
+            <label for="wizard-flow-key">Flow key</label>
             <input type="text" id="wizard-flow-key" placeholder="Flow key">
+            <label for="wizard-flow-source">Source step</label>
             <select id="wizard-flow-source"><option value="">Source step</option></select>
+            <label for="wizard-flow-target">Target step</label>
             <select id="wizard-flow-target"><option value="">Target step</option></select>
+            <label for="wizard-flow-condition">Condition</label>
             <input type="text" id="wizard-flow-condition" placeholder="Condition">
             <label><input type="checkbox" id="wizard-flow-default"> Default flow</label>
             <button type="button" id="wizard-create-flow-btn">Create flow</button>
