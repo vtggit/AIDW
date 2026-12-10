@@ -327,7 +327,7 @@ const Warehouse = {
             : '';
         const editBtn = isAdmin ? `<button type="button" class="btn btn-sm" data-action="edit-layout" data-requires-role="admin">Edit layout</button>` : '';
         return `<div class="wh-item" data-testid="dashboard-item" data-id="${Warehouse._attr(i.id)}" style="${style}">
-      <span class="badge wh-chart">${Warehouse._chartLabel(i.item_type)}</span>
+      <span class="badge wh-chart">${Warehouse._esc(Warehouse._chartLabel(i.item_type))}</span>
       <span class="wh-title">${Warehouse._esc(i.title || i.name || '')}</span>
       <div class="wh-item-chart" data-testid="chart" data-id="${Warehouse._attr(i.id)}">${Warehouse._chartNote('Loading data…')}</div>
       ${editorHtml}
