@@ -38,11 +38,12 @@ def emit_bpmn(process_ir: ProcessIR, layout_model: LayoutModel) -> str:
         key=lambda f: (not f.is_default, f.flow_key),
     )
 
-    default_flow_id = ""
-    for flow in process_ir.flows:
-        if flow.is_default:
-            default_flow_id = flow.flow_key
-            break
+    # ir.build_ir invariant 4 gives every gateway exactly one outgoing
+    # default flow, so each gateway's `default` attribute is the flow that
+    # leaves that gateway itself — never another gateway's.
+    default_flow_by_source = {
+        flow.source_step: flow.flow_key for flow in process_ir.flows if flow.is_default
+    }
 
     pk = _escape(process_ir.process_key)
 
@@ -71,21 +72,21 @@ def emit_bpmn(process_ir: ProcessIR, layout_model: LayoutModel) -> str:
         elif stype == "user":
             frag = emit_user_task(
                 id=step.step_key,
-                name=_escape(step.name),
+                name=step.name,
                 candidate_groups=step.candidate_groups or [],
                 form_key=step.form_key,
             )
         elif stype == "service":
             frag = emit_service_task(
                 id=step.step_key,
-                name=_escape(step.name),
+                name=step.name,
                 service_impl=step.service_impl or "",
             )
         elif stype == "gateway":
             frag = emit_gateway(
                 id=step.step_key,
-                name=_escape(step.name),
-                default_flow_id=default_flow_id,
+                name=step.name,
+                default_flow_id=default_flow_by_source[step.step_key],
             )
         else:
             # Fail closed: silently skipping an unknown step_type is exactly what
@@ -100,13 +101,15 @@ def emit_bpmn(process_ir: ProcessIR, layout_model: LayoutModel) -> str:
                 lines.append(f"    {stripped}")
 
     for flow in sorted_flows:
+        # A default flow is the path a gateway takes when no condition holds, so
+        # it carries no condition of its own: Flowable refuses to deploy a process
+        # whose default flow has one. An empty condition is no condition.
         has_condition = not flow.is_default and flow.condition_expression
-        cond = _escape(flow.condition_expression) if has_condition else None
         frag = emit_sequence_flow(
             id=flow.flow_key,
             source_ref=flow.source_step,
             target_ref=flow.target_step,
-            condition=cond,
+            condition=flow.condition_expression if has_condition else None,
         )
         for line in frag.split("\n"):
             stripped = line.strip()
