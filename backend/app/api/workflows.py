@@ -6,7 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.auth.dependencies import require_authenticated_user
+from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.models import AuthUser
 from app.workflows import flowable_client as _sidecar
 
@@ -25,7 +25,7 @@ class RtbfStartBody(BaseModel):
 @router.post("/rtbf/start", status_code=202)
 async def post_rtbf_start(
     body: RtbfStartBody,
-    _user: AuthUser = Depends(require_authenticated_user),
+    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     try:
         instance_id = await _sidecar.start_process("aidwRtbf", body.model_dump())
@@ -39,7 +39,7 @@ async def post_rtbf_start(
 @router.get("/instances/{instance_id}")
 async def get_instances(
     instance_id: str,
-    _user: AuthUser = Depends(require_authenticated_user),
+    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     if len(instance_id) > 64:
         raise HTTPException(status_code=422, detail="invalid instance reference")
