@@ -68,6 +68,17 @@
  * now. It will not be shown again." and a "Done" button.  "Done" removes
  * the box and the key from the page, then the table reloads.
  *
+ * While a credentials read is out, the table slot is busy
+ * (aria-busy="true") and, with no key row on screen — nothing yet, the
+ * empty line or the error note — holds a skeleton (a .wh-skel-list
+ * element, data-testid "feedkeys-loading", aria-hidden, three .wh-skel
+ * bars and no text, built with createElement and carrying no form
+ * control, button or link); key rows on screen (a re-read after a
+ * revoke, a PII change, a delete or a new key) stay, with the slot's own
+ * scroll position, until the answer.  The answer — the table, the empty
+ * line or the error note — is what the slot then shows, and the busy
+ * mark is removed whatever the answer, once no read is out any more.
+ *
  * Security contract:
  *   • Only id, name, principal, key_prefix, revoked, pii_reader,
  *     created_at and last_used_at are read from each row; no other
@@ -108,6 +119,10 @@ const FeedKeys = {
 
     /** The label shown in the Last used cell of a stale row. */
     STALE_LABEL: 'Not used for 90 days',
+
+    /** How many credentials reads are out right now: the busy mark
+     *  leaves the table slot only when the last of them settles. */
+    _tableReadsOut: 0,
 
     /** The section element from studio.html, or null when absent. */
     _section() {
@@ -1004,16 +1019,58 @@ const FeedKeys = {
         return note;
     },
 
+    /** The slot's skeleton while a read is out and no key row is on
+     *  screen: one .wh-skel-list element (data-testid
+     *  "feedkeys-loading", aria-hidden) holding three .wh-skel bars
+     *  and no text, so the slot never empties and refills.  Built with
+     *  createElement like the rest of the module; it carries no form
+     *  control, button or link. */
+    _buildLoadingRows() {
+        const wrap = document.createElement('div');
+        wrap.className = 'wh-skel-list';
+        wrap.setAttribute('data-testid', 'feedkeys-loading');
+        wrap.setAttribute('aria-hidden', 'true');
+        const bars = [
+            'wh-skel',
+            'wh-skel wh-skel-short',
+            'wh-skel wh-skel-wide',
+        ];
+        for (let i = 0; i < bars.length; i++) {
+            const bar = document.createElement('div');
+            bar.className = bars[i];
+            wrap.appendChild(bar);
+        }
+        return wrap;
+    },
+
     /** Fetch GET /feed-credentials through ApiClient and render the
-     *  table into the table slot: one row per credential, "No feed keys
-     *  yet." for an empty list, or — when the read fails or answers
-     *  something that is not a list — the failed read's note: the
-     *  sentence "Could not load feed keys.", the read's message when it
-     *  carries one, and a Retry that runs this load again.  A list
-     *  answer replaces whatever the slot held. */
+     *  answer into the table slot: one row per credential, "No feed
+     *  keys yet." for an empty list, or — when the read fails or
+     *  answers something that is not a list — the failed read's note:
+     *  the sentence "Could not load feed keys.", the read's message
+     *  when it carries one, and a Retry that runs this load again.
+     *  While the read is out the slot carries aria-busy="true" and,
+     *  with no key row on screen (nothing yet, the empty line or the
+     *  error note) holds the skeleton (data-testid
+     *  "feedkeys-loading"); key rows on screen (a re-read after a
+     *  revoke, a PII change, a delete or a new key) stay, with the
+     *  slot's scroll position, until the answer.  Whatever the answer,
+     *  the slot then shows the table, the empty line or the error note
+     *  and the busy mark is removed once no read is out any more. */
     async _loadTable() {
         const slot = this._tableSlot();
         if (!slot) return;
+
+        // While the read is out the slot is busy; with no key row on
+        // screen (nothing yet, the empty line or the error note) it
+        // holds the skeleton, and key rows on screen stay — with the
+        // slot's scroll position — until the answer.
+        this._tableReadsOut += 1;
+        slot.setAttribute('aria-busy', 'true');
+        if (!slot.querySelector('[data-testid="feedkeys-row"]')) {
+            slot.textContent = '';
+            slot.appendChild(this._buildLoadingRows());
+        }
 
         let res;
         try {
@@ -1021,20 +1078,22 @@ const FeedKeys = {
         } catch (e) {
             res = null;
         }
+        this._tableReadsOut -= 1;
 
         slot.textContent = '';
-        if (res && res.ok && Array.isArray(res.data)) {
-            if (res.data.length === 0) {
-                const empty = document.createElement('div');
-                empty.setAttribute('data-testid', 'feedkeys-empty');
-                empty.textContent = 'No feed keys yet.';
-                slot.appendChild(empty);
-                return;
-            }
+        if (res && res.ok && Array.isArray(res.data) && res.data.length === 0) {
+            const empty = document.createElement('div');
+            empty.setAttribute('data-testid', 'feedkeys-empty');
+            empty.textContent = 'No feed keys yet.';
+            slot.appendChild(empty);
+        } else if (res && res.ok && Array.isArray(res.data)) {
             slot.appendChild(this._renderTable(res.data));
-            return;
+        } else {
+            slot.appendChild(this._buildLoadErrorNote(res && res.error));
         }
-        slot.appendChild(this._buildLoadErrorNote(res && res.error));
+        if (this._tableReadsOut === 0) {
+            slot.removeAttribute('aria-busy');
+        }
     },
 
     /**
