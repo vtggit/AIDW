@@ -127,26 +127,46 @@ const Warehouse = {
     },
 
     /**
-     * Fetch each item's chart series and fill its placeholder. Runs after EVERY dashboards
-     * render (innerHTML replaces the nodes), so it must tolerate re-entry and nodes that were
-     * re-rendered underneath a slow response — a stale fill is simply dropped.
+     * Fetch each item's chart series and fill its placeholder, item by item. Runs
+     * after EVERY dashboards render (innerHTML replaces the nodes), so it must
+     * tolerate re-entry and nodes that were re-rendered underneath a slow
+     * response — a stale fill is simply dropped.
      */
     async _fillCharts(root, items) {
-        await Promise.all(items.map(async (i) => {
-            const res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(i.id)}/data`);
-            const holder = Array.from(root.querySelectorAll('[data-testid="chart"]'))
-                .find((n) => n.getAttribute('data-id') === String(i.id));
-            if (!holder) return;
-            if (res.ok) {
-                holder.innerHTML = Warehouse.renderChart(res.data || {});
-            } else if (res.status === 503) {
-                holder.innerHTML = Warehouse._chartNote('Live data is off for this environment.');
-            } else if (res.status === 422) {
-                holder.innerHTML = Warehouse._chartNote(Warehouse._errText(res, 'Not chartable.'));
-            } else {
-                holder.innerHTML = Warehouse._chartNote('Could not load data.', true);
-            }
-        }));
+        await Promise.all(items.map((i) => this._fillChart(root, i)));
+    },
+
+    /**
+     * One item's chart fill from its own /data read. A failed read — neither a
+     * 503 nor a 422 — leaves the error note in the placeholder: the sentence,
+     * the server's message as text when the read carries one, and a Retry
+     * (data-testid "chart-retry") that re-reads this item's series and no other
+     * item's; its click ends at the button, the tile's drill-down never opens.
+     * A read that answers draws the chart and takes the note and the Retry
+     * with it.
+     */
+    async _fillChart(root, item) {
+        const res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(item.id)}/data`);
+        const holder = Array.from(root.querySelectorAll('[data-testid="chart"]'))
+            .find((n) => n.getAttribute('data-id') === String(item.id));
+        if (!holder) return;
+        if (res.ok) {
+            holder.innerHTML = Warehouse.renderChart(res.data || {});
+        } else if (res.status === 503) {
+            holder.innerHTML = Warehouse._chartNote('Live data is off for this environment.');
+        } else if (res.status === 422) {
+            holder.innerHTML = Warehouse._chartNote(Warehouse._errText(res, 'Not chartable.'));
+        } else {
+            const message = Warehouse._errText(res, '');
+            holder.innerHTML = Warehouse._chartNote(
+                message ? `Could not load data. ${message}` : 'Could not load data.',
+                true
+            ) + '<button type="button" class="btn btn-sm" data-testid="chart-retry">Retry</button>';
+            holder.querySelector('[data-testid="chart-retry"]').addEventListener('click', (e) => {
+                e.stopPropagation();
+                this._fillChart(root, item);
+            });
+        }
     },
 
     /** Best-effort human text out of an ApiClient failure without assuming its error shape. */
