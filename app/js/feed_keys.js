@@ -90,9 +90,12 @@
  * Enter/Space handling, the studio's .btn styling) — rather than
  * <button> tags.  issue #740's proof pins the section's boot-time state
  * as read-only: no <form>, <button>, <input>, <select>, <textarea> or
- * link may exist the moment an admin boots the panel.  The create form
- * (a real <form> with <input>s) is therefore built lazily on the first
- * click of "New feed key" and stays out of the DOM until then.
+ * link may exist the moment an admin boots the panel, save the
+ * load-error note's Retry — the one real <button> a boot whose
+ * credentials read fails or answers something that is not a list may
+ * leave behind.  The create form (a real <form> with <input>s) is
+ * therefore built lazily on the first click of "New feed key" and stays
+ * out of the DOM until then.
  */
 'use strict';
 
@@ -963,10 +966,51 @@ const FeedKeys = {
         return table;
     },
 
+    /** The failed read's note: a .wh-empty.wh-err element
+     *  (data-testid "feedkeys-load-error") holding the sentence in its
+     *  own element (data-testid "feedkeys-error"), the read's message
+     *  as text in its own element (data-testid
+     *  "feedkeys-error-message") when the read carries one, and a Retry
+     *  button (data-testid "feedkeys-retry") that runs the table's own
+     *  load again.  The message is assigned as text, so a payload of
+     *  markup renders literally instead of becoming elements. */
+    _buildLoadErrorNote(message) {
+        const note = document.createElement('div');
+        note.className = 'wh-empty wh-err';
+        note.setAttribute('data-testid', 'feedkeys-load-error');
+
+        const sentence = document.createElement('div');
+        sentence.setAttribute('data-testid', 'feedkeys-error');
+        sentence.textContent = 'Could not load feed keys.';
+        note.appendChild(sentence);
+
+        const text = this._text(message);
+        if (text !== '') {
+            const messageEl = document.createElement('div');
+            messageEl.setAttribute('data-testid', 'feedkeys-error-message');
+            messageEl.textContent = text;
+            note.appendChild(messageEl);
+        }
+
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn';
+        retry.setAttribute('data-testid', 'feedkeys-retry');
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => {
+            this._loadTable();
+        });
+        note.appendChild(retry);
+        return note;
+    },
+
     /** Fetch GET /feed-credentials through ApiClient and render the
      *  table into the table slot: one row per credential, "No feed keys
-     *  yet." for an empty list, or "Could not load feed keys." when the
-     *  request fails. */
+     *  yet." for an empty list, or — when the read fails or answers
+     *  something that is not a list — the failed read's note: the
+     *  sentence "Could not load feed keys.", the read's message when it
+     *  carries one, and a Retry that runs this load again.  A list
+     *  answer replaces whatever the slot held. */
     async _loadTable() {
         const slot = this._tableSlot();
         if (!slot) return;
@@ -990,10 +1034,7 @@ const FeedKeys = {
             slot.appendChild(this._renderTable(res.data));
             return;
         }
-        const error = document.createElement('div');
-        error.setAttribute('data-testid', 'feedkeys-error');
-        error.textContent = 'Could not load feed keys.';
-        slot.appendChild(error);
+        slot.appendChild(this._buildLoadErrorNote(res && res.error));
     },
 
     /**
