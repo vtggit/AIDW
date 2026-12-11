@@ -47,12 +47,21 @@
  *     place as well.  In every fail-closed case no request to
  *     /api/audit is made.
  *   • With no events the section shows "No audit events yet."; a failed
- *     load shows "Could not load audit history." — for a failed FILTER
- *     request the note takes the table's place in the table's region,
- *     the count line is emptied, and the filter row stays, so another
- *     choice can be made; the next answer refills the count line.
+ *     read shows a note (data-testid "audit-load-error") holding the
+ *     sentence "Could not load audit history." in its own audit-note
+ *     paragraph (data-testid "audit-error"), the server's message — the
+ *     ApiClient's error, nothing when there is none — as text in a
+ *     second audit-note paragraph (data-testid "audit-error-message"),
+ *     and a Retry button (data-testid "audit-retry").  For a failed
+ *     first load the note fills the section's body and its Retry loads
+ *     the panel again (init()); for a failed filter read the note takes
+ *     the table's place in the table's region, the count line is
+ *     emptied, and the filter row stays, so another choice can be made,
+ *     and its Retry reads the same choice again; once a read answers,
+ *     the events replace the note and the answer refills the count line.
  *   • Nothing in this section changes data: it renders, it does not
- *     write (no forms, no buttons, no mutation endpoints).
+ *     write (no forms, no mutation endpoints); its only button is the
+ *     load-failure note's Retry, which re-runs the same read.
  */
 'use strict';
 
@@ -330,19 +339,17 @@ const AuditView = {
         this._tableWrap.appendChild(this._renderTable(events));
     },
 
-    /** The load-failure note in place of the table, inside the table's
+    /** The failed read's note in place of the table, inside the table's
      *  region — the filter row above it stays (with the count line
      *  emptied, so the count says nothing while no events are shown),
-     *  so another choice can be made; the next answer refills the
-     *  count line. */
-    _showLoadErrorInTableRegion() {
+     *  so another choice can be made; the note's Retry reads the same
+     *  choice again, and the next answer refills the count line. */
+    _showLoadErrorInTableRegion(selected, message) {
         this._countEl.textContent = '';
         this._tableWrap.textContent = '';
-        const note = document.createElement('p');
-        note.className = 'audit-note';
-        note.setAttribute('data-testid', 'audit-error');
-        note.textContent = this.ERROR_NOTE;
-        this._tableWrap.appendChild(note);
+        this._tableWrap.appendChild(
+            this._buildLoadErrorNote(message, () => this._loadEvents(selected))
+        );
     },
 
     /**
@@ -371,7 +378,7 @@ const AuditView = {
             this._showEvents(selected, this._sortedNewestFirst(res.data));
             return;
         }
-        this._showLoadErrorInTableRegion();
+        this._showLoadErrorInTableRegion(selected, res && res.error);
     },
 
     /**
@@ -425,6 +432,43 @@ const AuditView = {
         host.appendChild(note);
     },
 
+    /** The failed read's note (data-testid "audit-load-error"): the
+     *  sentence in its own paragraph (class "audit-note", data-testid
+     *  "audit-error"), the read's message — the ApiClient's error,
+     *  nothing when there is none — as text in a second audit-note
+     *  paragraph (data-testid "audit-error-message") when the read
+     *  carries one, and a Retry button (data-testid "audit-retry") that
+     *  runs `onRetry`.  The message is assigned as text, so a payload
+     *  of markup renders literally instead of becoming elements. */
+    _buildLoadErrorNote(message, onRetry) {
+        const note = document.createElement('div');
+        note.setAttribute('data-testid', 'audit-load-error');
+
+        const sentence = document.createElement('p');
+        sentence.className = 'audit-note';
+        sentence.setAttribute('data-testid', 'audit-error');
+        sentence.textContent = this.ERROR_NOTE;
+        note.appendChild(sentence);
+
+        const text = this._text(message);
+        if (text !== '') {
+            const messageEl = document.createElement('p');
+            messageEl.className = 'audit-note';
+            messageEl.setAttribute('data-testid', 'audit-error-message');
+            messageEl.textContent = text;
+            note.appendChild(messageEl);
+        }
+
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn';
+        retry.setAttribute('data-testid', 'audit-retry');
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => { onRetry(); });
+        note.appendChild(retry);
+        return note;
+    },
+
     /**
      * Boot the panel.  Called from studio.html on Studio boot after
      * Auth.init(), like the other Studio modules.
@@ -434,7 +478,9 @@ const AuditView = {
      * element marked data-requires-role="admin"; no request is made.
      * Admin: fetches GET /api/audit?limit=100 through ApiClient and
      * renders the filter row + events table, "No audit events yet." for
-     * an empty list, or "Could not load audit history." on failure.
+     * an empty list, or — on failure — the failed read's note filling
+     * the section's body: the sentence, the server's message when the
+     * read carries one, and a Retry that loads the panel again.
      */
     async init() {
         const section = this._section();
@@ -474,7 +520,11 @@ const AuditView = {
             return;
         }
 
-        this._setNote(host, 'audit-error', this.ERROR_NOTE);
+        // The note's Retry loads the panel again: init() re-asks the
+        // server, and the answer's events (or the next failure's note)
+        // replace the note.
+        host.textContent = '';
+        host.appendChild(this._buildLoadErrorNote(res && res.error, () => this.init()));
     },
 };
 
