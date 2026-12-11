@@ -30,8 +30,19 @@ const Drilldown = {
     return s;
   },
 
-  _fail(message) {
-    return `<div class="dd-error">${this._esc(message)}</div>`;
+  // The pane's error state: a fixed sentence, the failed read's message
+  // as text, and a Retry that re-opens the same item — the only data
+  // the retry reads is that item's.
+  _fail(message, id) {
+    const body = document.getElementById('drilldown-body');
+    body.innerHTML =
+      `<div class="dd-error" data-testid="drilldown-error">` +
+      `<p>Could not load this item's data.</p>` +
+      `<p>${this._esc(message)}</p>` +
+      `<button type="button" class="btn" data-testid="drilldown-retry">Retry</button>` +
+      `</div>`;
+    body.querySelector('[data-testid="drilldown-retry"]')
+      .addEventListener('click', () => this.open(id));
   },
 
   renderDetail(d) {
@@ -170,14 +181,14 @@ const Drilldown = {
         // pane's state after it was closed.
         if (seq !== this._seq) return;
         if (!res.ok) {
-          body.innerHTML = this._fail(res.error || 'Request failed');
+          this._fail(res.error || 'Request failed', id);
           return;
         }
         body.innerHTML = this.renderDetail(res.data);
       })
       .catch((err) => {
         if (seq !== this._seq) return;
-        body.innerHTML = this._fail(err.message || 'Unknown error');
+        this._fail(err.message || 'Unknown error', id);
       });
   },
 
