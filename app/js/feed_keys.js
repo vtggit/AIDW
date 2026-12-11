@@ -16,7 +16,10 @@
  *     id the create returned.  A failed create or rotate shows the
  *     response's detail, or "Could not create the feed key." when there
  *     is none; an empty name shows "Name is required." and sends
- *     nothing.
+ *     nothing.  The form's "Save" button is off from the press until
+ *     the answer, which covers both the create and its key, and on
+ *     again on that answer whether the save succeeded or was refused;
+ *     a press meanwhile sends nothing.
  * and one table row per credential with name, principal, key prefix
  * (rendered as "<prefix>…" — or "no key issued" when the row has no
  * prefix), status ("Revoked" or "Active"), the PII values ("Readable"
@@ -31,8 +34,12 @@
  * marked.  Every credential that is not revoked carries an "Issue new key"
  * button (data-requires-role="admin"); clicking it shows "Issuing a new
  * key stops the current key from working." with "Confirm" and "Cancel".
- * "Confirm" sends POST /api/feed-credentials/<id>/rotate; "Cancel" sends
- * nothing.
+ * "Confirm" sends POST /api/feed-credentials/<id>/rotate; while the
+ * request is out, the whole confirmation — note, "Confirm" and
+ * "Cancel" — gives way to one line reading "Issuing a new key…", so a
+ * second press meanwhile sends nothing.  The answer shows the key or
+ * the server's message and brings the row's buttons back; "Cancel"
+ * sends nothing.
  * Every row carries a "Delete" button (data-requires-role="admin");
  * clicking it shows "Delete <name>?" with "Confirm delete" and
  * "Cancel".  "Confirm delete" sends DELETE /feed-credentials/<id> and
@@ -440,7 +447,7 @@ const FeedKeys = {
         form.appendChild(cancel);
         form.addEventListener('submit', (event) => {
             event.preventDefault();
-            this._saveNewKey(nameInput, principalInput, piiInput);
+            this._saveNewKey(nameInput, principalInput, piiInput, save);
         });
         cancel.addEventListener('click', () => {
             this._closeForm();
@@ -493,9 +500,12 @@ const FeedKeys = {
      * and, for the id the create returned,
      * POST /feed-credentials/<id>/rotate.  On success the form closes
      * and the one-time key is revealed; on failure the response's
-     * detail (or the fallback) is shown and no key is revealed.
+     * detail (or the fallback) is shown and no key is revealed.  The
+     * save button is off from the press until the answer, which covers
+     * both the create and its key, and on again on that answer whether
+     * the save succeeded or was refused.
      */
-    async _saveNewKey(nameInput, principalInput, piiInput) {
+    async _saveNewKey(nameInput, principalInput, piiInput, saveBtn) {
         const name = this._text(nameInput && nameInput.value).trim();
         const principal = this._text(principalInput && principalInput.value).trim();
         if (name === '') {
@@ -503,6 +513,10 @@ const FeedKeys = {
             return;
         }
         this._setError('');
+
+        // One save per press: off in the synchronous prefix, before the
+        // first await, so a second press meanwhile sends nothing.
+        if (saveBtn) saveBtn.disabled = true;
 
         const body = {
             name,
@@ -512,38 +526,42 @@ const FeedKeys = {
             body.pii_reader = true;
         }
 
-        let created;
         try {
-            created = await ApiClient.post('/feed-credentials', body);
-        } catch (e) {
-            created = null;
-        }
-        const newId =
-            created && created.ok && created.data && typeof created.data === 'object'
-                ? created.data.id
-                : null;
-        if (newId === null || newId === undefined || this._text(newId).trim() === '') {
-            this._setError(this._detail(created) || 'Could not create the feed key.');
-            return;
-        }
+            let created;
+            try {
+                created = await ApiClient.post('/feed-credentials', body);
+            } catch (e) {
+                created = null;
+            }
+            const newId =
+                created && created.ok && created.data && typeof created.data === 'object'
+                    ? created.data.id
+                    : null;
+            if (newId === null || newId === undefined || this._text(newId).trim() === '') {
+                this._setError(this._detail(created) || 'Could not create the feed key.');
+                return;
+            }
 
-        let rotated;
-        try {
-            rotated = await ApiClient.post('/feed-credentials/' + encodeURIComponent(newId) + '/rotate');
-        } catch (e) {
-            rotated = null;
-        }
-        const key =
-            rotated && rotated.ok && rotated.data && typeof rotated.data === 'object'
-                ? rotated.data.key
-                : null;
-        if (typeof key !== 'string' || key === '') {
-            this._setError(this._detail(rotated) || 'Could not create the feed key.');
-            return;
-        }
+            let rotated;
+            try {
+                rotated = await ApiClient.post('/feed-credentials/' + encodeURIComponent(newId) + '/rotate');
+            } catch (e) {
+                rotated = null;
+            }
+            const key =
+                rotated && rotated.ok && rotated.data && typeof rotated.data === 'object'
+                    ? rotated.data.key
+                    : null;
+            if (typeof key !== 'string' || key === '') {
+                this._setError(this._detail(rotated) || 'Could not create the feed key.');
+                return;
+            }
 
-        this._closeForm();
-        this._showReveal(key);
+            this._closeForm();
+            this._showReveal(key);
+        } finally {
+            if (saveBtn) saveBtn.disabled = false;
+        }
     },
 
     /**
@@ -626,7 +644,7 @@ const FeedKeys = {
         };
 
         const ok = this._roleButton('feedkeys-rotate-confirm-ok', 'Confirm', 'btn btn-primary btn-sm', () => {
-            this._confirmRotate(record, restore);
+            this._confirmRotate(record, restore, wrap);
         });
 
         const cancel = this._roleButton('feedkeys-rotate-confirm-cancel', 'Cancel', 'btn btn-secondary btn-sm', () => {
@@ -642,12 +660,24 @@ const FeedKeys = {
 
     /** Confirm a rotate: POST /feed-credentials/<id>/rotate and reveal
      *  the returned key; on failure show the response's detail (or a
-     *  fallback) and restore the "Issue new key" button. */
-    async _confirmRotate(record, restore) {
+     *  fallback) and restore the "Issue new key" button.  While the
+     *  request is out, the confirmation — note, Confirm and Cancel —
+     *  gives way to one line reading "Issuing a new key…", so a second
+     *  press meanwhile sends nothing. */
+    async _confirmRotate(record, restore, confirmWrap) {
         const id = this._text(record.id).trim();
         if (id === '') {
             restore();
             return;
+        }
+        // One key issue per press: the confirmation leaves the DOM in
+        // the synchronous prefix, before the first await, so a second
+        // press meanwhile cannot start a second request.
+        if (confirmWrap) {
+            const pending = document.createElement('span');
+            pending.setAttribute('data-testid', 'feedkeys-rotate-pending');
+            pending.textContent = 'Issuing a new key\u2026';
+            confirmWrap.replaceWith(pending);
         }
         let res;
         try {
