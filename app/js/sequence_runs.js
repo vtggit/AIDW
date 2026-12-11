@@ -120,6 +120,42 @@ const SequenceRuns = {
     }
   },
 
+  /**
+   * The failed read's note (class "wh-empty wh-err", test id
+   * "runs-load-error"): the sentence in its own element, with the test
+   * id and the text the read's failure line has now, the read's
+   * message — the ApiClient's error, nothing when there is none — as
+   * text in its own element, and a Retry button (type "button") that
+   * runs `onRetry`.  The message is assigned as text, so a payload of
+   * markup renders literally instead of becoming elements.
+   */
+  _buildLoadNote(apiError, onRetry) {
+    const note = document.createElement('div');
+    note.className = 'wh-empty wh-err';
+    note.setAttribute('data-testid', 'runs-load-error');
+
+    const line = document.createElement('div');
+    line.setAttribute('data-testid', 'runs-error');
+    line.textContent = 'Could not load runs.';
+    note.appendChild(line);
+
+    const text = typeof apiError === 'string' && apiError.trim() !== '' ? apiError : '';
+    if (text !== '') {
+      const messageEl = document.createElement('div');
+      messageEl.setAttribute('data-testid', 'runs-error-message');
+      messageEl.textContent = text;
+      note.appendChild(messageEl);
+    }
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.setAttribute('data-testid', 'runs-retry');
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => { onRetry(); });
+    note.appendChild(retry);
+    return note;
+  },
+
   async init() {
     const container = document.querySelector('[data-panel="sequence-runs"]');
     if (!container) return;
@@ -138,9 +174,17 @@ const SequenceRuns = {
     // The runs block's one error line: the message is set as text (the
     // server's message is untrusted) and an earlier press's line is
     // replaced.  It is appended to the block without rewriting the
-    // block's HTML, so the Execute button keeps its handler.
+    // block's HTML, so the Execute button keeps its handler; the
+    // note's sentence element, which carries the same test id, is not
+    // taken for the line.
     const showRunsError = (message) => {
-      let line = container.querySelector('[data-testid="runs-error"]');
+      let line = null;
+      for (const el of container.querySelectorAll('[data-testid="runs-error"]')) {
+        if (!el.closest('[data-testid="runs-load-error"]')) {
+          line = el;
+          break;
+        }
+      }
       if (!line) {
         line = document.createElement('div');
         line.setAttribute('data-testid', 'runs-error');
@@ -151,8 +195,8 @@ const SequenceRuns = {
 
     // Redraw the block's content — heading, the executed run's steps,
     // the history — around the Execute button: the button keeps its
-    // place and its handler, and an earlier press's error line goes
-    // with the rest of the old content.
+    // place and its handler, and an earlier press's error line or the
+    // failed read's note goes with the rest of the old content.
     const redrawContent = (stepsHtml, runs) => {
       const button = container.querySelector('[data-testid="sequence-execute"]');
       for (const child of Array.from(container.children)) {
@@ -165,15 +209,15 @@ const SequenceRuns = {
       }
     };
 
-    // Bind delegated click listener for sequence rows (rendered by sequences.js)
-    document.addEventListener('click', async (e) => {
-      const row = e.target.closest('[data-testid="sequence-row"]');
-      if (!row) return;
-
-      const id = row.dataset.id;
-      const token = ++selectionToken;
-      this._clearPolling();
-
+    // The chosen sequence's runs: read and rendered into the block —
+    // the heading, the history and the Execute button for an admin —
+    // or, when the read fails, the heading and the failed read's note
+    // after it, whose Retry reads this same sequence's runs again, and
+    // not its flow.  The read on a choice and the read its note's
+    // Retry re-sent are both owned by `token`, the choice that started
+    // them, so a later choice still supersedes an earlier read's
+    // answer.
+    const loadRuns = async (id, token) => {
       // Ask the server for this sequence's runs (its sequence_id,
       // URL-encoded); the client-side filter below stays as a guard.
       const res = await ApiClient.get(
@@ -182,12 +226,15 @@ const SequenceRuns = {
       // A later row selection superseded this response: drop it.
       if (token !== selectionToken) return;
       if (!res.ok) {
-        container.innerHTML = runsHeading + '<div data-testid="runs-error">Could not load runs.</div>';
+        container.innerHTML = runsHeading;
+        container.appendChild(this._buildLoadNote(res.error, () => loadRuns(id, token)));
         return;
       }
 
       const allRuns = Array.isArray(res.data) ? res.data : [];
-      const filteredRuns = allRuns.filter(r => r.sequence_id === id);
+      // The list may carry a null entry: skip it, or the filter's
+      // read of its sequence_id throws.
+      const filteredRuns = allRuns.filter(r => r != null && r.sequence_id === id);
 
       // Render heading + history + execute button (admin-only)
       let html = runsHeading + this.renderRuns(filteredRuns);
@@ -268,33 +315,69 @@ const SequenceRuns = {
           return;
         }
 
-        this._pollInterval = setInterval(async () => {
+        // One poll of the press's run: a refusal stops polling and
+        // adds the failed read's note after the run's steps and
+        // history, which stay — the block is not re-parsed — and the
+        // note's Retry removes it and polls the run again, at once
+        // and then on the same 2 s interval until the run finishes;
+        // an answer with the run still running changes nothing; a
+        // finished run redraws the block with the run listed at its
+        // new status.  A later row selection may have superseded the
+        // poll while it was in flight: its answer describes the
+        // executed run of the earlier selection and must not
+        // overwrite the runs of the row chosen afterwards.  Only the
+        // answer is dropped: the selection already stopped this
+        // press's interval, and a later press's run may be polling
+        // now — its interval must keep running.
+        const pollOnce = async () => {
           const pollRes = await ApiClient.get(`/sequence-runs/${runId}`);
-          // A later row selection may have superseded this poll while it
-          // was in flight: its answer describes the executed run of the
-          // earlier selection and must not overwrite the runs of the row
-          // chosen afterwards.  Only the answer is dropped: the selection
-          // already stopped this press's interval, and a later press's run
-          // may be polling now — its interval must keep running.
-          if (pressToken !== selectionToken) {
-            return;
-          }
+          if (pressToken !== selectionToken) return 'stale';
           if (!pollRes.ok) {
             this._clearPolling();
-            showRunsError('Could not load runs.');
-            return;
+            const note = this._buildLoadNote(pollRes.error, async () => {
+              note.remove();
+              if ((await pollOnce()) === 'running') startPolling();
+            });
+            const earlier = container.querySelector('[data-testid="runs-load-error"]');
+            if (earlier) earlier.remove();
+            container.appendChild(note);
+            return 'stopped';
           }
 
           const polledRun = pollRes.data;
           const polledStatus = this._effectiveStatus(polledRun.status);
-          if (!this.isTerminal(polledStatus)) return;
+          if (!this.isTerminal(polledStatus)) return 'running';
 
           this._clearPolling();
           // The finished run stays listed, with its new status, after
           // the runs read before the press.
           redrawContent(this.renderRunSteps(polledRun.steps || []), history.concat([polledRun]));
-        }, 2000);
+          return 'done';
+        };
+
+        // The run's polling: the first poll goes out 2 s after the
+        // press, and the note's Retry after a failed poll starts the
+        // same interval again.
+        const startPolling = () => {
+          this._clearPolling();
+          this._pollInterval = setInterval(() => {
+            pollOnce();
+          }, 2000);
+        };
+
+        startPolling();
       });
+    };
+
+    // Bind delegated click listener for sequence rows (rendered by sequences.js)
+    document.addEventListener('click', async (e) => {
+      const row = e.target.closest('[data-testid="sequence-row"]');
+      if (!row) return;
+
+      const id = row.dataset.id;
+      const token = ++selectionToken;
+      this._clearPolling();
+      loadRuns(id, token);
     });
   },
 };
