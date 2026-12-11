@@ -5,6 +5,19 @@
  * when a policy row is selected, that policy's sweep runs
  * (GET /api/retention-runs, filtered by policy_id, newest created_at first).
  *
+ * While a read is out, its region is busy (aria-busy="true") and,
+ * with no rows of its own on screen — nothing yet, the empty line,
+ * the error note or the form — holds a skeleton instead (a
+ * .wh-skel-list element, data-testid "<name>-loading", aria-hidden,
+ * three .wh-skel bars, no text); for the table the Add policy toolbar
+ * is not shown with the skeleton, so no form can be opened that the
+ * answer would then replace.  Rows already on screen (a table re-read
+ * after a toggle or a delete; the same policy's runs after a
+ * re-selection or a sweep) stay until the answer.  The latest answer
+ * removes the busy mark whatever it is; an answer a newer read
+ * superseded changes nothing — it neither fills the region nor clears
+ * its busy mark, its skeleton or its note.
+ *
  * A read that fails fills its region with a note (a .wh-empty.wh-err
  * element, data-testid "<name>-load-error") that holds the sentence in
  * its own element (the region's existing "<name>-error" test id and
@@ -642,6 +655,19 @@ const Retention = {
         return note;
     },
 
+    /** The region's skeleton while its read is out and no rows of its
+     *  own are on screen: one .wh-skel-list element (data-testid
+     *  "<name>-loading", aria-hidden) holding three .wh-skel bars and
+     *  no text, so the region never empties and refills.  It carries
+     *  no form control, button or link. */
+    _skeletonRows(name) {
+        return '<div class="wh-skel-list" data-testid="' + name + '-loading" aria-hidden="true">'
+            + '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel wh-skel-wide"></div>'
+            + '</div>';
+    },
+
     // ---- init ----------------------------------------------------------------
 
     /**
@@ -663,6 +689,17 @@ const Retention = {
         let policyById = new Map();
 
         let renderSeq = 0;
+
+        // The table's own read counter: an answer a newer table read
+        // superseded must neither update the region nor clear its busy
+        // mark, so the table keeps a counter separate from the runs'.
+        let policiesSeq = 0;
+        // The id of the policy whose run rows are on screen, or null
+        // (the prompt, the skeleton, the empty line or the error note).
+        // A re-read of that policy's runs (a re-selection or a sweep)
+        // keeps the rows on screen until the answer; any other read
+        // goes to the skeleton.
+        let runsForPolicyId = null;
 
         const policyFromId = (id) => policyById.get(String(id)) || {};
 
@@ -698,18 +735,47 @@ const Retention = {
         };
 
         const reloadTable = async () => {
+            const seq = ++policiesSeq;
+            tableHost.setAttribute('aria-busy', 'true');
+            // With no policy row on screen (nothing yet, the empty
+            // line, the error note or the form) the region holds only
+            // its skeleton rows — the Add policy toolbar is not shown,
+            // so no form can be opened that the answer would then
+            // replace; with policy rows on screen (a re-read after a
+            // toggle or a delete) the region keeps them until the
+            // answer.
+            if (!tableHost.querySelector('[data-testid="retention-policy-row"]')) {
+                tableHost.innerHTML = this._skeletonRows('retention-policies');
+            }
             const res = await ApiClient.get('/retention-policies');
+            if (seq !== policiesSeq) return null; // a newer read superseded this one
+            tableHost.removeAttribute('aria-busy');
             if (!res.ok) {
                 showPoliciesError(res);
-                return;
+                return res;
             }
             renderTable(Array.isArray(res.data) ? res.data : []);
+            return res;
         };
 
         const renderRuns = async (policyId) => {
             const seq = ++renderSeq;
+            runsHost.setAttribute('aria-busy', 'true');
+            // The same policy's run rows on screen (a re-read after a
+            // re-selection or a sweep) stay until the answer; anything
+            // else — another policy's runs, the "no runs" line, the
+            // error note or the prompt — holds the skeleton rows.
+            const samePolicyRuns =
+                runsForPolicyId !== null &&
+                String(runsForPolicyId) === String(policyId) &&
+                runsHost.querySelector('[data-testid="retention-run-row"]') !== null;
+            if (!samePolicyRuns) {
+                runsHost.innerHTML = this._skeletonRows('retention-runs');
+            }
             const res = await ApiClient.get('/retention-runs');
             if (seq !== renderSeq) return; // a newer selection superseded this one
+            runsHost.removeAttribute('aria-busy');
+            runsForPolicyId = null;
             if (!res.ok) {
                 runsHost.replaceChildren(
                     this._buildLoadErrorNote(
@@ -739,6 +805,7 @@ const Retention = {
             runsHost.innerHTML = runs.length
                 ? this._renderRunRows(runs)
                 : '<div data-testid="retention-runs-empty">No runs for this policy yet.</div>';
+            if (runs.length) runsForPolicyId = policyId;
         };
 
         // ---- admin add/delete control wiring (issue #729) ------------------
@@ -1017,7 +1084,7 @@ const Retention = {
 
         // ---- initial load ---------------------------------------------------
 
-        const policiesPromise = ApiClient.get('/retention-policies');
+        const policiesPromise = reloadTable();
         let datasetsPromise = null;
         if (isAdmin) {
             datasetsPromise = ApiClient.get('/datasets');
@@ -1032,11 +1099,8 @@ const Retention = {
                 datasets = datasetsRes.data;
             }
         }
-        if (!policiesRes.ok) {
-            showPoliciesError(policiesRes);
-            return;
-        }
-        renderTable(Array.isArray(policiesRes.data) ? policiesRes.data : []);
+        if (!policiesRes) return; // a newer read superseded the first one
+        if (!policiesRes.ok) return; // the error note is already on screen
     },
 };
 
