@@ -19,6 +19,16 @@
  * runs of the pipeline whose read failed, and the selection stays on
  * it.  A read that answers replaces the note with its rows.
  *
+ * While a read is out, its region is busy (aria-busy="true") and,
+ * with no rows of its own on screen — nothing yet, the empty line or
+ * the error note — holds a skeleton instead (a .wh-skel-list element,
+ * data-testid "<name>-loading", aria-hidden, three .wh-skel bars, no
+ * text); rows already on screen (a re-read after the toggle's or the
+ * run-now's reload) stay until the answer.  The latest answer removes
+ * the busy mark whatever it is; an answer a newer read superseded
+ * changes nothing — it neither fills the region nor clears its busy
+ * mark, its skeleton or its note.
+ *
  * The rows are keyboard-operable: each is focusable (tabindex="0") and
  * Enter or Space on a focused row does what a click on it does — select
  * it and load its runs — with the key's own default action prevented, so
@@ -231,6 +241,18 @@ const Ingestion = {
         });
         note.appendChild(retry);
         return note;
+    },
+
+    /** The region's skeleton while its read is out and no rows of its
+     *  own are on screen: one .wh-skel-list element (data-testid
+     *  "<name>-loading", aria-hidden) holding three .wh-skel bars and
+     *  no text, so the region never empties and refills. */
+    _skeletonRows(name) {
+        return '<div class="wh-skel-list" data-testid="' + name + '-loading" aria-hidden="true">'
+            + '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel wh-skel-wide"></div>'
+            + '</div>';
     },
 
     /**
@@ -467,6 +489,16 @@ const Ingestion = {
         }
 
         let renderSeq = 0;
+        // The table's own read counter: an answer a newer table read
+        // superseded must neither update the region nor clear its busy
+        // mark, so the table keeps a counter separate from the runs'.
+        let tableSeq = 0;
+        // The id of the pipeline whose run rows are on screen, or null
+        // (the prompt, the skeleton, the empty line or the error note).
+        // A re-read of that pipeline's runs (the run-now reload) keeps
+        // the rows on screen until the answer; any other read goes to
+        // the skeleton.
+        let runsForPipelineId = null;
         // The selected pipeline's id (the string rendered into data-id), or
         // null when nothing is selected.  Kept in the closure, not on the
         // row, so a table re-render (the toggle's reload) does not drop the
@@ -484,10 +516,24 @@ const Ingestion = {
 
         const renderRuns = async (pipelineId) => {
             const seq = ++renderSeq;
+            runsHost.setAttribute('aria-busy', 'true');
+            // The same pipeline's runs on screen (a re-read after Run
+            // now) stay until the answer; anything else — another
+            // pipeline's runs, the empty line, the error note or the
+            // prompt — holds the skeleton.
+            const samePipelineRuns =
+                runsForPipelineId !== null &&
+                String(runsForPipelineId) === String(pipelineId) &&
+                runsHost.querySelector('[data-testid="ingestion-run-row"]') !== null;
+            if (!samePipelineRuns) {
+                runsHost.innerHTML = this._skeletonRows('ingestion-runs');
+            }
             const res = await ApiClient.get(
                 '/runs?pipeline_id=' + encodeURIComponent(pipelineId)
             );
             if (seq !== renderSeq) return; // a newer selection superseded this one
+            runsHost.removeAttribute('aria-busy');
+            runsForPipelineId = null;
             if (!res.ok) {
                 runsHost.replaceChildren(
                     this._buildLoadErrorNote(
@@ -517,13 +563,25 @@ const Ingestion = {
             runsHost.innerHTML = runs.length
                 ? this._renderRunRows(runs)
                 : '<div data-testid="ingestion-runs-empty">No runs for this pipeline yet.</div>';
+            if (runs.length) runsForPipelineId = pipelineId;
         };
 
         const loadTable = async () => {
+            const seq = ++tableSeq;
+            tableHost.setAttribute('aria-busy', 'true');
+            // With no pipeline row on screen (nothing yet, the empty
+            // line or the error note) the region holds its skeleton; a
+            // re-read (the toggle's reload) keeps the rows until the
+            // answer.
+            if (!tableHost.querySelector('[data-testid="ingestion-pipeline-row"]')) {
+                tableHost.innerHTML = this._skeletonRows('ingestion-pipelines');
+            }
             const [pipelinesRes, datasetsRes] = await Promise.all([
                 ApiClient.get('/pipelines'),
                 ApiClient.get('/datasets'),
             ]);
+            if (seq !== tableSeq) return; // a newer read superseded this one
+            tableHost.removeAttribute('aria-busy');
             if (!pipelinesRes.ok) {
                 tableHost.replaceChildren(
                     this._buildLoadErrorNote(
