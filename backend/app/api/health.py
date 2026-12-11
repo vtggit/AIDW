@@ -17,6 +17,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from app.config import APP_VERSION, BUILD_TIMESTAMP, GIT_SHA
+from app.governance.safe_error import safe_error_detail
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,12 @@ class ReadinessResponse(BaseModel):
 
 
 def _check_database() -> DependencyStatus:
-    """Test database connectivity and return a DependencyStatus."""
+    """Test database connectivity and return a DependencyStatus.
+
+    On failure the dependency detail is a fixed-shape safe summary of
+    the exception (class name and, when present, its SQLSTATE code);
+    the full exception is written to the server log only.
+    """
     try:
         from app.db.connection import get_connection
 
@@ -80,7 +86,7 @@ def _check_database() -> DependencyStatus:
         return DependencyStatus(
             name="database",
             status="error",
-            detail=str(exc),
+            detail=safe_error_detail(exc),
         )
 
 
