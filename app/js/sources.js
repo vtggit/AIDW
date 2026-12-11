@@ -4,8 +4,10 @@
  * One panel, two halves:
  *   • Add form — labelled name + endpoint + OData version fields; submit chains
  *     the backend flow (POST /sources → /source-connections → /odata-service-configs
- *     → /sources/{id}/discover) with per-step failure reporting, then refreshes the
- *     whole app (the inbox and PII panels populate from discovery's side effects).
+ *     → /sources/{id}/discover) with per-step failure reporting — each refused
+ *     step toasts its label and the server's reason (ApiClient's error) — then
+ *     refreshes the whole app (the inbox and PII panels populate from discovery's
+ *     side effects).
  *     The form stays at the top of the tool; it is admin-only (data-requires-role)
  *     and leaves the DOM for a non-admin.
  *   • List — every registered source in ONE line: name, type badge, endpoint,
@@ -176,18 +178,18 @@ const Sources = {
         if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
         try {
             const src = await ApiClient.post('/sources', { name, type: 'odata' });
-            if (!src.ok) return this._toast('Creating the source failed.', true);
+            if (!src.ok) return this._toastStep('Creating the source failed', src);
             const sid = src.data.id;
             const conn = await ApiClient.post('/source-connections', {
                 name: `${name} connection`, source_id: sid, endpoint,
                 protocol_version: version, verify_tls: true, timeout_seconds: 30,
             });
-            if (!conn.ok) return this._toast('Saving the connection failed.', true);
+            if (!conn.ok) return this._toastStep('Saving the connection failed', conn);
             const cfg = await ApiClient.post('/odata-service-configs', {
                 name: `${name} odata config`, source_id: sid,
                 metadata_path: '/$metadata', supports_delta: false,
             });
-            if (!cfg.ok) return this._toast('Saving the OData config failed.', true);
+            if (!cfg.ok) return this._toastStep('Saving the OData config failed', cfg);
             this._toast('Registered — discovering schema…');
             await this._discover(sid);
             e.target.reset();
@@ -215,9 +217,8 @@ const Sources = {
         if (status) status.textContent = 'Discovering… (calls the server live)';
         const res = await ApiClient.post(`/sources/${encodeURIComponent(sourceId)}/discover`);
         if (!res.ok) {
-            const detail = (res.data && res.data.detail) ? ` — ${res.data.detail}` : '';
             if (status) status.textContent = '';
-            return this._toast(`Discovery failed${detail}`.slice(0, 140), true);
+            return this._toast(this._stepMessage('Discovery failed', res).slice(0, 140), true);
         }
         const d = res.data || {};
         if (status) status.textContent = '';
@@ -256,6 +257,22 @@ const Sources = {
 
     _esc(s) {
         return HtmlEscape.text(s);
+    },
+
+    /**
+     * A refused step's toast text: the step's label and the server's
+     * reason — ApiClient's error — when the client carries one, e.g.
+     * `Saving the connection failed — <reason>`; with no reason the
+     * label alone, `Saving the connection failed.`.
+     */
+    _stepMessage(what, res) {
+        const reason = (res && res.error) ? String(res.error) : '';
+        return reason ? `${what} — ${reason}` : `${what}.`;
+    },
+
+    /** Refused step: error-styled toast carrying the server's reason. */
+    _toastStep(what, res) {
+        return this._toast(this._stepMessage(what, res), true);
     },
 
     _toast(msg, isError) {
