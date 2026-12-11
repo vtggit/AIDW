@@ -118,7 +118,7 @@ test('issue964 freeform', async ({ page }) => {
   // the hash token was picked up the production way and reached
   // /auth/me as a Bearer header
   await expect.poll(() => meAuthorizations).toContain('Bearer ' + ADMIN_JWT);
-  expect(credentialReads.length).toBeGreaterThan(0);
+  await expect.poll(() => credentialReads.length, 'the feed credentials read has gone out').toBeGreaterThan(0);
 
   const section = page.locator('[data-panel="feedkeys"]');
   await expect(section).toBeVisible();
