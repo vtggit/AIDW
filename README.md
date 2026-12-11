@@ -65,7 +65,7 @@ Virtual Technology Group LLC.
 
 AIDW runs as containers via Docker Compose: a PostgreSQL database, a FastAPI backend, and an
 nginx-served frontend. `docker compose up` also starts a throwaway test database (`test-db`,
-host port 5433, no volume) that the backend test runner uses.
+host port 5433 on loopback only, no volume) that the backend test runner uses.
 
 ```bash
 cp .env.example .env     # then change DB_PASSWORD

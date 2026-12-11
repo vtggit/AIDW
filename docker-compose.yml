@@ -26,8 +26,11 @@ services:
   test-db:
     image: postgres:15-alpine
     container_name: aidw-test-db
+    # Binds to loopback by default, like the backend's port (the test runner
+    # reaches it on localhost); it uses the same DB_PASSWORD as db. Set
+    # TEST_DB_BIND_HOST=0.0.0.0 to expose it off-host deliberately.
     ports:
-      - "5433:5432"
+      - "${TEST_DB_BIND_HOST:-127.0.0.1}:5433:5432"
     environment:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
