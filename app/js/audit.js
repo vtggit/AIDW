@@ -23,9 +23,9 @@
  *   • after that block, in document order, the events table inside its
  *     own scroll region (css/audit.css): the header row stays in view at
  *     the top of the region while the rows scroll, and every row is one
- *     line — the Time cell does not wrap and the Details cell is cut
- *     with an ellipsis whose title carries the full details text, up to
- *     2,000 characters
+ *     line — the Time cell does not wrap and the Entity id, Actor and
+ *     Details cells are cut with an ellipsis whose title carries the
+ *     full value (Details up to 2,000 characters)
  * of the events ordered newest first by timestamp — ISO strings and
  * numeric epoch values (seconds or milliseconds) compare chronologically
  * — with one row per event showing the time, action, entity type,
@@ -235,17 +235,21 @@ const AuditView = {
     },
 
     /** One <tr> per event.  Every value is written with textContent.
-     *  The Details cell carries the full details text in its title
-     *  (up to DETAILS_TITLE_LIMIT characters); the CSS cuts the visible
-     *  text with an ellipsis so the row stays one line. */
+     *  The Entity id and Actor cells carry their whole value in their
+     *  title, and the Details cell carries the full details text in
+     *  its title (up to DETAILS_TITLE_LIMIT characters); the CSS cuts
+     *  the visible text with an ellipsis so the row stays one line. */
     _renderRow(event) {
         const record = event && typeof event === 'object' ? event : {};
+        // A third cell entry is the title: the Entity id and Actor
+        // cells carry their whole value there (the CSS clips the
+        // visible text, css/audit.css); the other cells carry none.
         const cells = [
             ['audit-time', this._timeText(record.timestamp)],
             ['audit-action', this._text(record.action)],
             ['audit-entity-type', this._text(record.entity_type)],
-            ['audit-entity-id', this._text(record.entity_id)],
-            ['audit-actor', this._actorLabel(record)],
+            ['audit-entity-id', this._text(record.entity_id), this._text(record.entity_id)],
+            ['audit-actor', this._actorLabel(record), this._actorLabel(record)],
         ];
         const tr = document.createElement('tr');
         tr.setAttribute('data-testid', 'audit-row');
@@ -253,6 +257,7 @@ const AuditView = {
             const td = document.createElement('td');
             td.setAttribute('data-testid', cells[i][0]);
             td.textContent = cells[i][1];
+            if (cells[i][2] !== undefined) td.title = cells[i][2];
             tr.appendChild(td);
         }
         const detailsText = this._detailsText(record);

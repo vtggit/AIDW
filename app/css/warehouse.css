@@ -380,3 +380,42 @@
 .feedkeys-table-scroll {
     overflow-x: auto;
 }
+
+/* ── Long unbreakable values (a table name, a service account) ─────────
+   They carry no break opportunity, so left alone they overflow their
+   box instead of wrapping into it. */
+
+/* The dashboard's name is the card's headline. */
+.dashboard-card h3 {
+    overflow-wrap: anywhere;
+}
+
+/* A definition's name is the wizard card's headline, too. */
+.wizard-card h3 {
+    overflow-wrap: anywhere;
+}
+
+/* The definition's key line (the card's other lines too) holds the
+   same long unbreakable values. */
+.wizard-card p {
+    overflow-wrap: anywhere;
+}
+
+/* A step's or a flow's name (and key) sits in the row's spans. */
+.wizard-row span {
+    overflow-wrap: anywhere;
+}
+
+/* A fieldset's automatic minimum width is its content's: a long
+   unbreakable name inside would push the block past the viewport.
+   min-width: 0 keeps the block's own width and lets the text break. */
+.wz-block {
+    min-width: 0;
+}
+
+/* A control's intrinsic width (its character size) can outgrow the
+   block's at a narrow viewport; keep every control inside the block. */
+.wz-block input,
+.wz-block select {
+    max-width: 100%;
+}
