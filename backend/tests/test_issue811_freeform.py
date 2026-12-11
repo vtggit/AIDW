@@ -35,6 +35,9 @@ EXPECTED_LOCATION_DIRECTIVES = {
     "/": [
         "try_files $uri $uri/ /index.html;",
         'add_header Cache-Control "no-cache" always;',
+        'add_header X-Content-Type-Options "nosniff" always;',
+        'add_header X-Frame-Options "DENY" always;',
+        "add_header Content-Security-Policy \"frame-ancestors 'none'\" always;",
     ],
     "/api/": [
         "proxy_pass http://backend:9000;",
