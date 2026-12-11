@@ -9,6 +9,16 @@
  * client-side pipeline_id filter stays as a guard, newest started_at
  * first, runs without a started_at last).
  *
+ * A read that fails fills its region with a note (a .wh-empty.wh-err
+ * element, data-testid "<name>-load-error") that holds the sentence in
+ * its own element (the region's existing "<name>-error" test id and
+ * text), the read's message as text in its own element when the read
+ * carries one, and a Retry button (data-testid "<name>-retry").  The
+ * Retry reissues only that read: the pipelines note's re-runs the
+ * table's own load (the pipelines read), the runs note's re-reads the
+ * runs of the pipeline whose read failed, and the selection stays on
+ * it.  A read that answers replaces the note with its rows.
+ *
  * The rows are keyboard-operable: each is focusable (tabindex="0") and
  * Enter or Space on a focused row does what a click on it does — select
  * it and load its runs — with the key's own default action prevented, so
@@ -56,8 +66,9 @@
  * ApiClient._headers()) because ApiClient's normalized success result
  * drops the HTTP status code the outcome mapping needs — the UI must tell
  * a 201 from a 202.  Every other request uses the shared ApiClient.
- * Every free-text value from the backend passes through _esc() before it
- * is embedded in innerHTML, so hostile payloads render as inert text.
+ * Every free-text value from the backend renders as inert text —
+ * escaped before it is embedded in innerHTML, or assigned as text on
+ * the failed-read note — so a hostile payload never becomes markup.
  * Null or missing fields render as empty text without raising.
  */
 'use strict';
@@ -183,6 +194,43 @@ const Ingestion = {
         if (res.status === 503) return 'Ingest is not enabled on this server.';
         const detail = this._detailText(res.body);
         return detail !== '' ? detail : 'Could not start the run.';
+    },
+
+    /** The failed read's note for one region: a .wh-empty.wh-err
+     *  element (data-testid "<name>-load-error") holding the sentence
+     *  in its own element (the region's existing "<name>-error" test
+     *  id and text), the read's message as text in its own element
+     *  when the read carries one, and a Retry button
+     *  (data-testid "<name>-retry") that reissues only that read.
+     *  The message is assigned as text, so a payload of markup renders
+     *  literally instead of becoming elements. */
+    _buildLoadErrorNote(name, sentence, message, onRetry) {
+        const note = document.createElement('div');
+        note.className = 'wh-empty wh-err';
+        note.dataset.testid = name + '-load-error';
+
+        const sentenceEl = document.createElement('p');
+        sentenceEl.dataset.testid = name + '-error';
+        sentenceEl.textContent = sentence;
+        note.appendChild(sentenceEl);
+
+        const text = this._text(message);
+        if (text !== '') {
+            const messageEl = document.createElement('p');
+            messageEl.dataset.testid = name + '-error-message';
+            messageEl.textContent = text;
+            note.appendChild(messageEl);
+        }
+
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.dataset.testid = name + '-retry';
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => {
+            onRetry();
+        });
+        note.appendChild(retry);
+        return note;
     },
 
     /**
@@ -441,7 +489,14 @@ const Ingestion = {
             );
             if (seq !== renderSeq) return; // a newer selection superseded this one
             if (!res.ok) {
-                runsHost.innerHTML = '<div data-testid="ingestion-runs-error">Could not load runs.</div>';
+                runsHost.replaceChildren(
+                    this._buildLoadErrorNote(
+                        'ingestion-runs',
+                        'Could not load runs.',
+                        res.error,
+                        () => { renderRuns(pipelineId); }
+                    )
+                );
                 return;
             }
             const allRuns = Array.isArray(res.data) ? res.data : [];
@@ -470,7 +525,14 @@ const Ingestion = {
                 ApiClient.get('/datasets'),
             ]);
             if (!pipelinesRes.ok) {
-                tableHost.innerHTML = '<div data-testid="ingestion-pipelines-error">Could not load pipelines.</div>';
+                tableHost.replaceChildren(
+                    this._buildLoadErrorNote(
+                        'ingestion-pipelines',
+                        'Could not load pipelines.',
+                        pipelinesRes.error,
+                        () => { loadTable(); }
+                    )
+                );
                 return;
             }
             const pipelines = Array.isArray(pipelinesRes.data) ? pipelinesRes.data : [];
