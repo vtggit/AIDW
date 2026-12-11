@@ -10,6 +10,17 @@
  * Talks to the backend only through ApiClient (never fetch() directly). Render helpers are pure
  * (data -> HTML string) so they can be unit-tested; init()/refresh() do the I/O + DOM wiring.
  * All user/text values are escaped before insertion (no innerHTML injection).
+ *
+ * A read that fails fills the list's region with a note (a .wh-empty.wh-err
+ * element, data-testid "<name>-error") that holds the sentence the list
+ * shows now, the failed read's message as text when one carries it — the
+ * first failed read in the list's own read order: the dashboards read
+ * before the dashboard items read, the flags read before the datasets
+ * read before the fields read — and a Retry button (data-testid
+ * "<name>-retry") that runs the list's own load again, never another
+ * list's.  A read that answers replaces the note.  A failed
+ * /dashboard-item-layouts read is not one of the dashboards list's reads
+ * and never fills its note.
  */
 const Warehouse = {
     async init() {
@@ -69,7 +80,12 @@ const Warehouse = {
         if (!el) return;
         const res = await ApiClient.get('/suggestions');
         if (!res.ok) {
-            el.innerHTML = this._notice('Could not load suggestions.', true);
+            el.replaceChildren(this._buildListErrorNote(
+                'suggestions',
+                'Could not load suggestions.',
+                [res],
+                () => { this.loadInbox(); }
+            ));
             return;
         }
         // Cache the pending suggestions (highest confidence first) so the
@@ -91,7 +107,15 @@ const Warehouse = {
             ApiClient.get('/dashboard-item-layouts'),
         ]);
         if (!dRes.ok || !iRes.ok) {
-            el.innerHTML = this._notice('Could not load dashboards.', true);
+            // A layouts failure is not one of the list's reads: the note
+            // reflects only the dashboards and dashboard items reads, in
+            // that order.
+            el.replaceChildren(this._buildListErrorNote(
+                'dashboards',
+                'Could not load dashboards.',
+                [dRes, iRes].filter((r) => !r.ok),
+                () => { this.loadDashboards(); }
+            ));
             return;
         }
         const dashboards = dRes.data || [];
@@ -567,7 +591,12 @@ const Warehouse = {
             ApiClient.get('/discovered-fields'),
         ]);
         if (!fRes.ok || !dRes.ok || !dfRes.ok) {
-            el.innerHTML = this._notice('Could not load PII flags.', true);
+            el.replaceChildren(this._buildListErrorNote(
+                'pii',
+                'Could not load PII flags.',
+                [fRes, dRes, dfRes].filter((r) => !r.ok),
+                () => { this.loadPiiFlags(); }
+            ));
             return;
         }
         this._piiFlags = (fRes.data || []).filter((f) => f && f.status === 'flagged');
@@ -814,6 +843,40 @@ const Warehouse = {
 
     _notice(msg, isError) {
         return `<div class="wh-empty${isError ? ' wh-err' : ''}" data-testid="notice">${Warehouse._esc(msg)}</div>`;
+    },
+
+    /** The failed read's note for one list region: a .wh-empty.wh-err
+     *  element (data-testid "<name>-error") holding the sentence the
+     *  list shows now, the failed reads' message as text in its own
+     *  element when one carries it — the first one in the order the
+     *  reads were passed — and a Retry button (data-testid
+     *  "<name>-retry") that runs the list's own load again.  The
+     *  message is assigned as text, so a payload of markup renders
+     *  literally instead of becoming elements. */
+    _buildListErrorNote(name, sentence, failed, onRetry) {
+        const note = document.createElement('div');
+        note.className = 'wh-empty wh-err';
+        note.dataset.testid = name + '-error';
+
+        const sentenceEl = document.createElement('p');
+        sentenceEl.textContent = sentence;
+        note.appendChild(sentenceEl);
+
+        const message = failed.map((res) => this._errText(res, '')).find((t) => t !== '') || '';
+        if (message !== '') {
+            const messageEl = document.createElement('p');
+            messageEl.textContent = message;
+            note.appendChild(messageEl);
+        }
+
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'btn';
+        retry.dataset.testid = name + '-retry';
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => { onRetry(); });
+        note.appendChild(retry);
+        return note;
     },
 
     _toast(msg, isError) {
