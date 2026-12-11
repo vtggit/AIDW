@@ -371,3 +371,12 @@
     font-weight: 600;
     white-space: nowrap;
 }
+
+/* The credentials table's own sideways scroll box: at 900 px and below
+   the main area clips anything wider than the window, so the table's
+   columns must scroll inside the panel instead of being cut off.  The
+   box keeps its normal width (no width or min-width of its own) and
+   only scrolls when the columns are wider than that. */
+.feedkeys-table-scroll {
+    overflow-x: auto;
+}

@@ -340,8 +340,12 @@ const FeedKeys = {
         slot.setAttribute('data-testid', 'feedkeys-reveal-slot');
         host.appendChild(slot);
 
+        // The slot is the table's own sideways scroll box: at 900 px and
+        // below the main area clips anything wider than the window, so
+        // the table must scroll inside this box (css/warehouse.css).
         const tableSlot = document.createElement('div');
         tableSlot.setAttribute('data-testid', 'feedkeys-table-slot');
+        tableSlot.className = 'feedkeys-table-scroll';
         host.appendChild(tableSlot);
     },
 
