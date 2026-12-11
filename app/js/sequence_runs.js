@@ -130,11 +130,40 @@ const SequenceRuns = {
     // note and no heading.
     const runsHeading = '<div data-testid="runs-heading">Run history</div>';
 
-    let selectedSequenceId = null;
     // A monotonically increasing token per row selection: an in-flight
     // response from an earlier click must not overwrite the runs of a
     // row chosen afterwards.
     let selectionToken = 0;
+
+    // The runs block's one error line: the message is set as text (the
+    // server's message is untrusted) and an earlier press's line is
+    // replaced.  It is appended to the block without rewriting the
+    // block's HTML, so the Execute button keeps its handler.
+    const showRunsError = (message) => {
+      let line = container.querySelector('[data-testid="runs-error"]');
+      if (!line) {
+        line = document.createElement('div');
+        line.setAttribute('data-testid', 'runs-error');
+        container.appendChild(line);
+      }
+      line.textContent = message;
+    };
+
+    // Redraw the block's content — heading, the executed run's steps,
+    // the history — around the Execute button: the button keeps its
+    // place and its handler, and an earlier press's error line goes
+    // with the rest of the old content.
+    const redrawContent = (stepsHtml, runs) => {
+      const button = container.querySelector('[data-testid="sequence-execute"]');
+      for (const child of Array.from(container.children)) {
+        if (child !== button) container.removeChild(child);
+      }
+      const tmp = document.createElement('div');
+      tmp.innerHTML = runsHeading + stepsHtml + this.renderRuns(runs);
+      while (tmp.firstChild) {
+        container.insertBefore(tmp.firstChild, button);
+      }
+    };
 
     // Bind delegated click listener for sequence rows (rendered by sequences.js)
     document.addEventListener('click', async (e) => {
@@ -144,7 +173,6 @@ const SequenceRuns = {
       const id = row.dataset.id;
       const token = ++selectionToken;
       this._clearPolling();
-      selectedSequenceId = id;
 
       // Ask the server for this sequence's runs (its sequence_id,
       // URL-encoded); the client-side filter below stays as a guard.
@@ -173,21 +201,36 @@ const SequenceRuns = {
       if (!executeBtn) return;
 
       executeBtn.addEventListener('click', async () => {
+        // The created run belongs to the sequence whose runs this
+        // button sits under — the row whose choice drew it — not the
+        // row chosen last: another row may be chosen while the press
+        // is carried out.
+        const pressToken = token;
+        const history = filteredRuns;
+
         this._clearPolling();
 
         if (!Auth.isAdmin()) {
-          container.innerHTML += '<div data-testid="runs-error">Not authorized to execute runs.</div>';
+          showRunsError('Could not start a run. Not authorized to execute runs.');
           return;
         }
+
+        // One run per press: the button is off before anything is
+        // sent, so a press while a run is being created and started
+        // sends nothing.
+        executeBtn.disabled = true;
 
         // Create run
         const createRes = await ApiClient.post('/sequence-runs', {
           name: 'run-' + Date.now(),
-          sequence_id: selectedSequenceId,
+          sequence_id: id,
         });
 
         if (!createRes.ok) {
-          container.innerHTML += '<div data-testid="runs-error">Could not load runs.</div>';
+          if (pressToken === selectionToken) {
+            showRunsError('Could not start a run. ' + createRes.error);
+          }
+          executeBtn.disabled = false;
           return;
         }
 
@@ -198,17 +241,26 @@ const SequenceRuns = {
         const execRes = await ApiClient.post(`/sequence-runs/${runId}/execute`);
 
         if (!execRes.ok) {
-          container.innerHTML += '<div data-testid="runs-error">Could not load runs.</div>';
+          if (pressToken === selectionToken) {
+            showRunsError('Could not start a run. ' + execRes.error);
+          }
+          executeBtn.disabled = false;
           return;
         }
 
         const finalRun = execRes.data;
-        const steps = finalRun.steps || [];
+
+        // The run is created and started: the button is on again.
+        executeBtn.disabled = false;
+
+        // The selection moved while the press was carried out: the
+        // run was created and started, but neither the run nor a
+        // refused start's line is drawn into the runs of the row
+        // chosen afterwards, and the run is not polled.
+        if (pressToken !== selectionToken) return;
 
         // Render heading + steps + re-render history
-        let html2 = runsHeading + this.renderRunSteps(steps);
-        html2 += this.renderRuns(filteredRuns.concat([finalRun]));
-        container.innerHTML = html2;
+        redrawContent(this.renderRunSteps(finalRun.steps || []), history.concat([finalRun]));
 
         // Poll until terminal
         const effectiveStatus = this._effectiveStatus(finalRun.status);
@@ -221,25 +273,26 @@ const SequenceRuns = {
           // A later row selection may have superseded this poll while it
           // was in flight: its answer describes the executed run of the
           // earlier selection and must not overwrite the runs of the row
-          // chosen afterwards.
-          if (token !== selectionToken) {
+          // chosen afterwards.  Only the answer is dropped: the selection
+          // already stopped this press's interval, and a later press's run
+          // may be polling now — its interval must keep running.
+          if (pressToken !== selectionToken) {
             return;
           }
           if (!pollRes.ok) {
             this._clearPolling();
-            container.innerHTML += '<div data-testid="runs-error">Could not load runs.</div>';
+            showRunsError('Could not load runs.');
             return;
           }
 
           const polledRun = pollRes.data;
           const polledStatus = this._effectiveStatus(polledRun.status);
+          if (!this.isTerminal(polledStatus)) return;
 
-          if (this.isTerminal(polledStatus)) {
-            this._clearPolling();
-            // Re-render history with updated run
-            const updatedFiltered = filteredRuns.map(r => r.id === runId ? polledRun : r);
-            container.innerHTML = runsHeading + this.renderRunSteps(polledRun.steps || []) + this.renderRuns(updatedFiltered);
-          }
+          this._clearPolling();
+          // The finished run stays listed, with its new status, after
+          // the runs read before the press.
+          redrawContent(this.renderRunSteps(polledRun.steps || []), history.concat([polledRun]));
         }, 2000);
       });
     });
