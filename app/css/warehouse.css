@@ -161,6 +161,55 @@
     text-align: center;
 }
 
+/* The list regions' shared loading bar: a pulse while a read is out.
+   The bar's height, margin, fill and radius come from the tokens. */
+.wh-skel {
+    display: block;
+    width: 85%;
+    height: var(--space-4);
+    margin: var(--space-2) 0;
+    background: var(--color-border-subtle);
+    border-radius: var(--radius-control);
+    animation: wh-skel-pulse 1.6s ease-in-out infinite;
+}
+
+.wh-skel-wide {
+    width: 100%;
+}
+
+.wh-skel-short {
+    width: 45%;
+}
+
+/* Three bars make a definition's card; one bar makes a step's or a
+   flow's row, in the list's shape. */
+.wh-skel-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+}
+
+.wh-skel-card {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem 1rem;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+
+@keyframes wh-skel-pulse {
+    50% { opacity: 0.4; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .wh-skel {
+        animation: none;
+    }
+}
+
 .wh-err {
     color: var(--danger);
 }

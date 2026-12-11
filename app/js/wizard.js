@@ -96,10 +96,44 @@ const Wizard = {
     container.innerHTML = `<div class="wh-empty" data-testid="wizard-${list}-empty">${this._listMessages[list].empty}</div>`;
   },
 
+  // While a list's read is out, its region is marked busy; with no rows
+  // on screen it also holds a skeleton in the list's shape (a
+  // definition's card is three bars, a step's or a flow's row is one)
+  // so the region never empties and refills.  Rows on screen stay until
+  // the read answers.
+  _skeletonRows(list) {
+    if (list === 'definitions') {
+      const card = `<div class="wh-skel-card">
+        <div class="wh-skel wh-skel-wide"></div>
+        <div class="wh-skel"></div>
+        <div class="wh-skel wh-skel-short"></div>
+      </div>`;
+      return `<div class="wh-skel-list" data-testid="wizard-${list}-loading" aria-hidden="true">${card}${card}${card}</div>`;
+    }
+    return `<div class="wh-skel-list" data-testid="wizard-${list}-loading" aria-hidden="true">
+      <div class="wh-skel"></div>
+      <div class="wh-skel wh-skel-short"></div>
+      <div class="wh-skel wh-skel-wide"></div>
+    </div>`;
+  },
+
+  _showListLoading(container, list) {
+    container.setAttribute('aria-busy', 'true');
+    if (!container.querySelector('.wizard-card, .wizard-row')) {
+      container.innerHTML = this._skeletonRows(list);
+    }
+  },
+
+  _hideListLoading(container) {
+    container.removeAttribute('aria-busy');
+  },
+
   async loadDefinitions() {
-    const res = await ApiClient.get('/process-definitions');
     const container = document.getElementById('wizard-definitions');
     if (!container) return;
+    this._showListLoading(container, 'definitions');
+    const res = await ApiClient.get('/process-definitions');
+    this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'definitions', res.error, () => this.loadDefinitions());
     const defs = Array.isArray(res.data) ? res.data : [];
     if (!defs.length) return this._renderListEmpty(container, 'definitions');
@@ -136,6 +170,15 @@ const Wizard = {
     document.querySelectorAll('.wizard-card').forEach((card) => {
       card.classList.toggle('selected', card.dataset.id === id);
     });
+    // The last definition's rows are not the chosen one's: both detail
+    // regions go to their skeletons at once, before either read is out.
+    ['steps', 'flows'].forEach((list) => {
+      const container = document.getElementById('wizard-' + list);
+      if (container) {
+        container.setAttribute('aria-busy', 'true');
+        container.innerHTML = this._skeletonRows(list);
+      }
+    });
     this.refresh();
   },
 
@@ -152,9 +195,11 @@ const Wizard = {
   },
 
   async loadSteps() {
-    const res = await ApiClient.get('/process-steps');
     const container = document.getElementById('wizard-steps');
     if (!container) return;
+    this._showListLoading(container, 'steps');
+    const res = await ApiClient.get('/process-steps');
+    this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'steps', res.error, () => this.loadSteps());
     const steps = (Array.isArray(res.data) ? res.data : [])
       .filter(s => s.process_definition_id === this._selectedDefinitionId);
@@ -238,9 +283,11 @@ const Wizard = {
   },
 
   async loadFlows() {
-    const res = await ApiClient.get('/sequence-flows');
     const container = document.getElementById('wizard-flows');
     if (!container) return;
+    this._showListLoading(container, 'flows');
+    const res = await ApiClient.get('/sequence-flows');
+    this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'flows', res.error, () => this.loadFlows());
     const flows = (Array.isArray(res.data) ? res.data : [])
       .filter(f => f.process_definition_id === this._selectedDefinitionId);
