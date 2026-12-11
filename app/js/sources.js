@@ -19,6 +19,11 @@
  *     The discovery status line (#src-status-<id>) shows under its row while it
  *     has text.  At desktop width the list scrolls in its own region under the
  *     form (css/sources.css) — the document and the main region do not scroll.
+ *     A read that fails fills the list with the error note: the sentence
+ *     the list shows now, the server's message as text when the read
+ *     carries one — a markup payload renders literally, never as
+ *     elements — and a Retry that re-runs the list's own reads and no
+ *     other list's.  A read that answers replaces the note.
  *
  * House conventions (mirrors warehouse.js): ApiClient only, pure render helpers,
  * everything escaped, toast feedback.  Admin-only controls are rendered
@@ -47,16 +52,23 @@ const Sources = {
     async refresh() {
         const el = document.getElementById('sources');
         if (!el) return;
-        const [srcRes, connRes, dsRes, runsRes] = await Promise.all([
-            ApiClient.get('/sources'),
+        // The note is the sources read's own verdict: a refused read
+        // fills the list the moment that read settles, while the three
+        // reads that only feed the row cells keep running in the
+        // background — a slow or hung one must not keep the note
+        // from showing.
+        const srcPromise = ApiClient.get('/sources');
+        const cellsPromise = Promise.all([
             ApiClient.get('/source-connections'),
             ApiClient.get('/datasets'),
             ApiClient.get('/discovery-runs'),
         ]);
+        const srcRes = await srcPromise;
         if (!srcRes.ok) {
-            el.innerHTML = this._notice('Could not load sources.', true);
+            el.innerHTML = this._loadErrorNote(srcRes);
             return;
         }
+        const [connRes, dsRes, runsRes] = await cellsPromise;
         const sources = srcRes.data || [];
         const conns = connRes.ok ? (connRes.data || []) : [];
         const datasets = dsRes.ok ? (dsRes.data || []) : [];
@@ -200,6 +212,13 @@ const Sources = {
     },
 
     async _onListClick(e) {
+        // The failed read's note: re-run the list's own reads — the
+        // Studio's other lists keep what they show.
+        const retry = e.target.closest('[data-testid="sources-retry"]');
+        if (retry) {
+            await this.refresh();
+            return;
+        }
         const btn = e.target.closest('.src-discover');
         if (!btn) return;
         btn.disabled = true;
@@ -242,6 +261,28 @@ const Sources = {
     _notice(text, isError) {
         const cls = isError ? 'wh-sub src-notice-error' : 'wh-sub';
         return `<p class="${cls}">${this._esc(text)}</p>`;
+    },
+
+    /**
+     * The failed read's note: the sentence the list shows now (the error
+     * colour through the sentence's own class), the server's message as
+     * text in a plain wh-sub paragraph — a markup payload renders
+     * literally, never as elements — and a Retry that re-runs the
+     * list's own reads and no other list's.
+     */
+    _loadErrorNote(res) {
+        return `<div data-testid="sources-load-error">` +
+            this._notice('Could not load sources.', true) +
+            `<p class="wh-sub" data-testid="sources-error-message">${this._esc(this._loadErrorMessage(res))}</p>` +
+            `<button type="button" class="btn" data-testid="sources-retry">Retry</button>` +
+            `</div>`;
+    },
+
+    /** The read's server message — the ApiClient's error — or a stable
+     *  fallback when the client carries none. */
+    _loadErrorMessage(res) {
+        const err = res && res.error;
+        return (typeof err === 'string' && err !== '') ? err : 'The server did not say why.';
     },
 
     /** Fail-closed admin check (mirrors the other Studio panels). */
