@@ -137,6 +137,36 @@ const Sequences = {
     if (row) row.setAttribute('aria-current', 'true');
   },
 
+  /**
+   * Draw the create refusal's line under the name input in the list's
+   * head, as text — the server's message is untrusted.  A line from an
+   * earlier refusal is replaced in place; a successful create removes
+   * it, even when the re-read that follows it fails.
+   */
+  _showCreateError(headEl, apiError) {
+    if (!headEl) return;
+    // A failure whose API error carries no message or detail still
+    // says something rather than "undefined" or nothing.
+    const message =
+      typeof apiError === 'string' && apiError.trim() !== '' ? apiError : 'unknown error';
+    let line = headEl.querySelector('[data-testid="sequence-create-error"]');
+    if (!line) {
+      line = document.createElement('div');
+      line.setAttribute('data-testid', 'sequence-create-error');
+      const input = headEl.querySelector('[data-testid="sequence-name-input"]');
+      if (input) input.insertAdjacentElement('afterend', line);
+      else headEl.appendChild(line);
+    }
+    line.textContent = 'Could not create the sequence — ' + message;
+  },
+
+  /** Remove the create refusal's line from the list's head, if it is there. */
+  _clearCreateError(headEl) {
+    if (!headEl) return;
+    const line = headEl.querySelector('[data-testid="sequence-create-error"]');
+    if (line) line.remove();
+  },
+
   async init() {
     const rowsEl = document.querySelector('[data-panel="sequences"]');
     if (!rowsEl) return;
@@ -247,17 +277,31 @@ const Sequences = {
     // Bind delegated click handler for create sequence button
     listPane.addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-testid="sequence-create"]');
-      if (!btn) return;
+      // A create in flight holds the button off, so a second press
+      // meanwhile sends nothing.
+      if (!btn || btn.disabled) return;
 
       const input = listPane.querySelector('[data-testid="sequence-name-input"]');
       const name = input.value.trim();
       if (!name) return;
 
-      const createResult = await ApiClient.post('/load-sequences', { name });
+      // Off until the server answers the create; the redraw after a
+      // successful one hands out a fresh button.
+      btn.disabled = true;
+      let createResult;
+      try {
+        createResult = await ApiClient.post('/load-sequences', { name });
+      } finally {
+        btn.disabled = false;
+      }
       if (!createResult.ok) {
-        rowsEl.innerHTML = '<div data-testid="sequences-error">Could not load sequences.</div>';
+        this._showCreateError(headEl, createResult.error);
         return;
       }
+
+      // The create landed: an earlier refusal's line goes with it,
+      // before the re-read, so a re-read that fails cannot leave it.
+      this._clearCreateError(headEl);
 
       const refreshResult = await ApiClient.get('/load-sequences');
       if (!refreshResult.ok) {
