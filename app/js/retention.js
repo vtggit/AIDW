@@ -5,6 +5,18 @@
  * when a policy row is selected, that policy's sweep runs
  * (GET /api/retention-runs, filtered by policy_id, newest created_at first).
  *
+ * A read that fails fills its region with a note (a .wh-empty.wh-err
+ * element, data-testid "<name>-load-error") that holds the sentence in
+ * its own element (the region's existing "<name>-error" test id and
+ * text), the read's message as text in its own element when the read
+ * carries one, and a Retry button (data-testid "<name>-retry").  The
+ * policies note shows on the first load and on a reload alike, with
+ * the admin's Add policy button above it; its Retry re-runs the
+ * table's own load (the policies read) and sends no runs read.  The
+ * runs note's Retry re-reads the runs of the policy whose read failed
+ * and sends no policies read.  A read that answers replaces the note
+ * with its rows.
+ *
  * The rows are keyboard-operable: each is focusable (tabindex="0") and
  * Enter or Space on a focused row does what a click on it does — select
  * it and load its runs — with the key's own default action prevented, so
@@ -585,12 +597,49 @@ const Retention = {
                 + '<span data-testid="retention-run-created" title="' + this._esc(this._text(run.created_at)) + '">'
                     + this._esc(this._stamp(run.created_at)) + '</span>'
                 + '</div>';
-            if (detail !== '') {
-                html += '<div class="wh-retention-run-error" data-testid="retention-run-error">'
+                if (detail !== '') {
+                    html += '<div class="wh-retention-run-error" data-testid="retention-run-error">'
                     + this._esc(detail) + '</div>';
-            }
+                }
         }
         return html;
+    },
+
+    /** The failed read's note for one region: a .wh-empty.wh-err
+     *  element (data-testid "<name>-load-error") holding the sentence
+     *  in its own element (the region's existing "<name>-error" test
+     *  id and text), the read's message as text in its own element
+     *  when the read carries one, and a Retry button
+     *  (data-testid "<name>-retry") that reissues only that read.
+     *  The message is assigned as text, so a payload of markup renders
+     *  literally instead of becoming elements. */
+    _buildLoadErrorNote(name, sentence, message, onRetry) {
+        const note = document.createElement('div');
+        note.className = 'wh-empty wh-err';
+        note.dataset.testid = name + '-load-error';
+
+        const sentenceEl = document.createElement('p');
+        sentenceEl.dataset.testid = name + '-error';
+        sentenceEl.textContent = sentence;
+        note.appendChild(sentenceEl);
+
+        const text = this._text(message);
+        if (text !== '') {
+            const messageEl = document.createElement('p');
+            messageEl.dataset.testid = name + '-error-message';
+            messageEl.textContent = text;
+            note.appendChild(messageEl);
+        }
+
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.dataset.testid = name + '-retry';
+        retry.textContent = 'Retry';
+        retry.addEventListener('click', () => {
+            onRetry();
+        });
+        note.appendChild(retry);
+        return note;
     },
 
     // ---- init ----------------------------------------------------------------
@@ -634,11 +683,24 @@ const Retention = {
             tableHost.innerHTML = toolbar + this._renderPolicyTable(policies, isAdmin);
         };
 
+        const showPoliciesError = (res) => {
+            // The failed read's note keeps the admin's Add policy
+            // button above it, as the table's other states do.
+            tableHost.innerHTML = isAdmin ? this._renderAddButton() : '';
+            tableHost.appendChild(
+                this._buildLoadErrorNote(
+                    'retention-policies',
+                    'Could not load retention policies.',
+                    res.error,
+                    () => { reloadTable(); }
+                )
+            );
+        };
+
         const reloadTable = async () => {
             const res = await ApiClient.get('/retention-policies');
             if (!res.ok) {
-                tableHost.innerHTML = (isAdmin ? this._renderAddButton() : '')
-                    + '<div data-testid="retention-policies-error">Could not load retention policies.</div>';
+                showPoliciesError(res);
                 return;
             }
             renderTable(Array.isArray(res.data) ? res.data : []);
@@ -649,7 +711,14 @@ const Retention = {
             const res = await ApiClient.get('/retention-runs');
             if (seq !== renderSeq) return; // a newer selection superseded this one
             if (!res.ok) {
-                runsHost.innerHTML = '<div data-testid="retention-runs-error">Could not load retention runs.</div>';
+                runsHost.replaceChildren(
+                    this._buildLoadErrorNote(
+                        'retention-runs',
+                        'Could not load retention runs.',
+                        res.error,
+                        () => { renderRuns(policyId); }
+                    )
+                );
                 return;
             }
             const allRuns = Array.isArray(res.data) ? res.data : [];
@@ -964,8 +1033,7 @@ const Retention = {
             }
         }
         if (!policiesRes.ok) {
-            tableHost.innerHTML = (isAdmin ? this._renderAddButton() : '')
-                + '<div data-testid="retention-policies-error">Could not load retention policies.</div>';
+            showPoliciesError(policiesRes);
             return;
         }
         renderTable(Array.isArray(policiesRes.data) ? policiesRes.data : []);
