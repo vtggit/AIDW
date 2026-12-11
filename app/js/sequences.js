@@ -167,6 +167,42 @@ const Sequences = {
     if (line) line.remove();
   },
 
+  /**
+   * The failed read's note (class "wh-empty wh-err"): the sentence in
+   * its own element — the test id and the text the read's failure
+   * line has now — the read's message, the ApiClient's error, as text
+   * in its own element when the read carries one (nothing otherwise),
+   * and a Retry button (type "button") that runs `onRetry`.  The
+   * message is assigned as text, so a payload of markup renders
+   * literally instead of becoming elements.
+   */
+  _buildLoadNote(noteTestId, sentenceTestId, messageTestId, retryTestId, sentence, apiError, onRetry) {
+    const note = document.createElement('div');
+    note.className = 'wh-empty wh-err';
+    note.setAttribute('data-testid', noteTestId);
+
+    const line = document.createElement('div');
+    line.setAttribute('data-testid', sentenceTestId);
+    line.textContent = sentence;
+    note.appendChild(line);
+
+    const text = typeof apiError === 'string' && apiError.trim() !== '' ? apiError : '';
+    if (text !== '') {
+      const messageEl = document.createElement('div');
+      messageEl.setAttribute('data-testid', messageTestId);
+      messageEl.textContent = text;
+      note.appendChild(messageEl);
+    }
+
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.setAttribute('data-testid', retryTestId);
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => { onRetry(); });
+    note.appendChild(retry);
+    return note;
+  },
+
   async init() {
     const rowsEl = document.querySelector('[data-panel="sequences"]');
     if (!rowsEl) return;
@@ -178,58 +214,64 @@ const Sequences = {
 
     this._bindFit(section);
 
-    const result = await ApiClient.get('/load-sequences');
-    if (!result.ok) {
-      rowsEl.innerHTML = '<div data-testid="sequences-error">Could not load sequences.</div>';
-      return;
-    }
-
-    this._commitList(rowsEl, headEl, result.data);
-
     // A monotonically increasing token per row selection: an in-flight
-    // response from an earlier click must not overwrite the detail of a
+    // answer of an earlier choice — its flow read, or the read the
+    // flow note's Retry re-sent — must not overwrite the detail of a
     // row chosen afterwards.
     let selectionToken = 0;
+    // A monotonically increasing token per list load: an in-flight
+    // answer of an earlier load — the first read, the one a Retry
+    // sent, or the read after a Create — must not overwrite the rows
+    // or the note a later load has already committed.
+    let listToken = 0;
     // The id of the row currently chosen (null before the first choice):
-    // after the list is redrawn (Create) the mark is re-applied to the
-    // row carrying this id.
+    // whenever the list is redrawn the mark is re-applied to the row
+    // carrying this id.
     let currentId = null;
 
-    // Enter or Space on a focused row does what a click on it does: the
-    // click reaches both this flow's loader and the run history's own
-    // click listener (js/sequence_runs.js), so the sequence's runs load
-    // too.  The key's own default action is prevented, so Space does not
-    // scroll.  A key pressed in the name field or the Create button is
-    // left to that control.
-    listPane.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      const target = event.target;
-      if (!target || typeof target.closest !== 'function') return;
-      const row = target.closest('[data-testid="sequence-row"]');
-      if (!row || target !== row) return;
-      event.preventDefault();
-      row.click();
-    });
+    // The one list load: the first read, the read after a Create and
+    // the list note's Retry all go through it.  A refusal fills the
+    // rows with the failed read's note — the sentence, the server's
+    // message when the read carries one, and a Retry that reads the
+    // list again — and leaves the head (name input and Create) in
+    // place; an answer commits the rows and re-applies the mark to
+    // the row of the sequence chosen before, matched by id.
+    const loadList = async () => {
+      const token = ++listToken;
+      const result = await ApiClient.get('/load-sequences');
+      // A newer list load superseded this one: drop its answer.
+      if (token !== listToken) return;
+      if (!result.ok) {
+        rowsEl.innerHTML = '';
+        rowsEl.appendChild(this._buildLoadNote(
+          'sequences-load-error', 'sequences-error', 'sequences-error-message', 'sequences-retry',
+          'Could not load sequences.', result.error, loadList
+        ));
+        return;
+      }
+      this._commitList(rowsEl, headEl, result.data);
+      if (currentId !== null) {
+        let chosenRow = null;
+        rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
+          if (r.dataset.id === currentId) chosenRow = r;
+        });
+        this._markCurrent(rowsEl, chosenRow);
+      }
+    };
 
-    // Bind delegated click handler for sequence rows
-    listPane.addEventListener('click', async (e) => {
-      const row = e.target.closest('[data-testid="sequence-row"]');
-      if (!row) return;
-
-      const id = row.dataset.id;
-      const token = ++selectionToken;
-
-      // Mark the chosen row the moment it is chosen — before any
-      // response arrives — and clear the mark from every other row.
-      currentId = id;
-      this._markCurrent(rowsEl, row);
-
+    // The chosen sequence's flow: read and rendered into the detail
+    // pane, or — when the read fails — the failed read's note, the
+    // chosen row staying marked and the download hidden while the note
+    // shows.  The note's Retry reads the same sequence's flow again,
+    // and not its runs; both reads are owned by `token`, the choice
+    // that started them, so a later choice supersedes their answers.
+    // The chosen sequence's runs load independently
+    // (js/sequence_runs.js).
+    const loadFlow = async (id, token) => {
       const res = await ApiClient.get(`/load-sequences/${id}/bpmn`);
-      // A later row selection superseded this response: drop it.
+      // A later row selection superseded this read: drop its answer.
       if (token !== selectionToken) return;
 
-      // Render the flow into the detail pane (replacing any previous
-      // one), or the load error when the flow could not be fetched.
       let detailEl = detailPane ? detailPane.querySelector('[data-testid="sequence-detail"]') : null;
       if (!detailEl) {
         detailEl = document.createElement('div');
@@ -237,7 +279,7 @@ const Sequences = {
         (detailPane || section || listPane).appendChild(detailEl);
       }
 
-      // Show the BPMN download control — copy wizard.js downloadXml idiom
+      // The BPMN download control — copy wizard.js downloadXml idiom.
       let downloadBtn = detailPane ? detailPane.querySelector('[data-testid="bpmn-download"]') : null;
       if (!downloadBtn) {
         downloadBtn = document.createElement('button');
@@ -247,11 +289,12 @@ const Sequences = {
       }
 
       if (!res.ok) {
-        // A flow that fails to load: the chosen row stays marked, the
-        // previous flow is removed from the detail and a load error
-        // takes its place, and the download is hidden. The chosen
-        // sequence's runs load independently (js/sequence_runs.js).
-        detailEl.innerHTML = '<div data-testid="flow-load-error">Could not load the flow for this sequence.</div>';
+        detailEl.innerHTML = '';
+        detailEl.appendChild(this._buildLoadNote(
+          'flow-load-note', 'flow-load-error', 'flow-error-message', 'flow-retry',
+          'Could not load the flow for this sequence.', res.error,
+          () => loadFlow(id, token)
+        ));
         downloadBtn.hidden = true;
         return;
       }
@@ -272,6 +315,37 @@ const Sequences = {
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       };
+    };
+
+    // The rows' and the Create's listeners are bound before the first
+    // list read, so a list a Retry has read works at once.
+
+    // Enter or Space on a focused row does what a click on it does: the
+    // click reaches both this flow's loader and the run history's own
+    // click listener (js/sequence_runs.js), so the sequence's runs load
+    // too.  The key's own default action is prevented, so Space does not
+    // scroll.  A key pressed in the name field or the Create button is
+    // left to that control.
+    listPane.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const target = event.target;
+      if (!target || typeof target.closest !== 'function') return;
+      const row = target.closest('[data-testid="sequence-row"]');
+      if (!row || target !== row) return;
+      event.preventDefault();
+      row.click();
+    });
+
+    // A row click marks the row the moment it is chosen — before any
+    // response arrives — and reads the row's flow.
+    listPane.addEventListener('click', async (e) => {
+      const row = e.target.closest('[data-testid="sequence-row"]');
+      if (!row) return;
+
+      const id = row.dataset.id;
+      currentId = id;
+      this._markCurrent(rowsEl, row);
+      loadFlow(id, ++selectionToken);
     });
 
     // Bind delegated click handler for create sequence button
@@ -302,26 +376,11 @@ const Sequences = {
       // The create landed: an earlier refusal's line goes with it,
       // before the re-read, so a re-read that fails cannot leave it.
       this._clearCreateError(headEl);
-
-      const refreshResult = await ApiClient.get('/load-sequences');
-      if (!refreshResult.ok) {
-        rowsEl.innerHTML = '<div data-testid="sequences-error">Could not load sequences.</div>';
-        return;
-      }
-
-      this._commitList(rowsEl, headEl, refreshResult.data);
-
-      // Re-apply the selection mark after the redraw: the row of the
-      // sequence chosen before keeps aria-current, matched by id — and
-      // with no sequence chosen before, no row is marked.
-      if (currentId !== null) {
-        let chosenRow = null;
-        rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
-          if (r.dataset.id === currentId) chosenRow = r;
-        });
-        this._markCurrent(rowsEl, chosenRow);
-      }
+      await loadList();
     });
+
+    // The first read goes through the one list load like every other.
+    await loadList();
   },
 };
 
