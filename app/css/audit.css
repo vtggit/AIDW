@@ -146,8 +146,14 @@
 }
 
 /* The Details cell is the long one: the remaining-width column clips
- * its nowrap text with an ellipsis, so every row stays one line high. */
-.wh-audit-table td[data-testid="audit-details"] {
+ * its nowrap text with an ellipsis. The Entity id and Actor cells
+ * clip the same way — their values are long unbreakable names (a
+ * table name, a service account) that would otherwise stretch their
+ * fixed columns and spill into the next cell. Every row stays one
+ * line high. */
+.wh-audit-table td[data-testid="audit-details"],
+.wh-audit-table td[data-testid="audit-entity-id"],
+.wh-audit-table td[data-testid="audit-actor"] {
     overflow: hidden;
     text-overflow: ellipsis;
 }
