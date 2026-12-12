@@ -28,6 +28,10 @@ const Wizard = {
   async init() {
     const container = document.getElementById('wizard-definitions');
     if (!container) return;
+    // Before a definition is chosen, the steps and flows regions hold
+    // their "No definition chosen" empty state from the start of the
+    // boot: both lists belong to the chosen definition.
+    this._renderUnchosen();
     await Auth.init();
     this._applyAdminGating();
     this._bindEvents();
@@ -72,11 +76,38 @@ const Wizard = {
   },
 
   // The wizard's list regions each end in one of three states: the rows,
-  // an empty note, or an error note with a Retry that re-reads the list.
+  // an empty state, or an error note with a Retry that re-reads the list.
+  // The empty state's sentence is role-aware: an admin is pointed at the
+  // form above and gets the link that focuses its first field, anyone
+  // else is told the rows wait for an admin.
   _listMessages: {
-    definitions: { error: 'Could not load process definitions.', empty: 'No process definitions yet.' },
-    steps: { error: 'Could not load steps.', empty: 'No steps yet.' },
-    flows: { error: 'Could not load flows.', empty: 'No flows yet.' },
+    definitions: {
+      error: 'Could not load process definitions.',
+      title: 'No process definitions yet',
+      copy: {
+        admin: 'Definitions appear here as you create them with the form above.',
+        user: 'Process definitions appear here once an admin creates one.',
+      },
+      start: { label: 'Create a definition', href: '#wizard-def-name' },
+    },
+    steps: {
+      error: 'Could not load steps.',
+      title: 'No steps yet',
+      copy: {
+        admin: "This definition's steps appear here as you add them with the form above.",
+        user: "This definition's steps appear here once an admin adds them.",
+      },
+      start: { label: 'Add a step', href: '#wizard-step-name' },
+    },
+    flows: {
+      error: 'Could not load flows.',
+      title: 'No flows yet',
+      copy: {
+        admin: "Flows appear here as you connect this definition's steps with the form above.",
+        user: "This definition's flows appear here once an admin connects its steps.",
+      },
+      start: { label: 'Add a flow', href: '#wizard-flow-name' },
+    },
   },
 
   _renderListError(container, list, message, reload) {
@@ -93,7 +124,47 @@ const Wizard = {
   },
 
   _renderListEmpty(container, list) {
-    container.innerHTML = `<div class="wh-empty" data-testid="wizard-${list}-empty">${this._listMessages[list].empty}</div>`;
+    const notes = this._listMessages[list];
+    const copy = Auth.isAdmin() ? notes.copy.admin : notes.copy.user;
+    const start = Auth.isAdmin()
+      ? ` <a class="btn btn-secondary" href="${notes.start.href}" data-testid="wizard-${list}-start">${notes.start.label}</a>`
+      : '';
+    container.innerHTML = `
+      <div class="wh-empty-state" data-testid="wizard-${list}-empty">
+        <h3 class="wh-empty-state-title">${notes.title}</h3>
+        <p class="wh-empty-state-copy">${copy}</p>${start}
+      </div>
+    `;
+    // Pressing the link moves the focus to the form's first field (the
+    // href); the hash navigation it would name is prevented.
+    const link = container.querySelector(`[data-testid="wizard-${list}-start"]`);
+    if (link) {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        const field = document.querySelector(notes.start.href);
+        if (field) field.focus();
+      });
+    }
+  },
+
+  // Before a definition is chosen, the steps and flows regions hold
+  // this empty state: there is nothing to read until one is.
+  _unchosenMessages: {
+    steps: "A definition's steps appear here once you choose it above.",
+    flows: "A definition's flows appear here once you choose it above.",
+  },
+
+  _renderUnchosen() {
+    ['steps', 'flows'].forEach((list) => {
+      const container = document.getElementById('wizard-' + list);
+      if (!container) return;
+      container.innerHTML = `
+        <div class="wh-empty-state" data-testid="wizard-${list}-unchosen">
+          <h3 class="wh-empty-state-title">No definition chosen</h3>
+          <p class="wh-empty-state-copy">${this._unchosenMessages[list]}</p>
+        </div>
+      `;
+    });
   },
 
   // While a list's read is out, its region is marked busy; with no rows
@@ -166,6 +237,10 @@ const Wizard = {
   },
 
   selectDefinition(id) {
+    // A card the server gave no id (an empty string) selects nothing:
+    // refresh would treat it as unchosen and re-read the definitions,
+    // leaving the detail regions to hold their skeletons.
+    if (!id) return;
     this._selectedDefinitionId = id;
     document.querySelectorAll('.wizard-card').forEach((card) => {
       card.classList.toggle('selected', card.dataset.id === id);

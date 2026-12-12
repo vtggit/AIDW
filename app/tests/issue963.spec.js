@@ -2,7 +2,7 @@
 
 // Proof for issue #963 — the wizard's three list regions (definitions,
 // steps, flows) each end in one of three states: the rows as today, an
-// empty note, or an error note that carries the server's message as
+// empty state, or an error note that carries the server's message as
 // inert text and a Retry that re-reads the list; and the wizard's six
 // mutation toasts show the server's failure reason, with the generic
 // text as the fallback.
@@ -59,7 +59,7 @@ const GENERATE_TOAST = GENERATE_DETAIL.map((d) => d.msg).join('; ');
 
 // The rows the mock's store holds. def-1 carries the steps and the
 // flow; def-2 has neither, so choosing it ends both regions in their
-// empty note.
+// empty state.
 const DEF1 = { id: 'def-1', name: 'Billing', process_key: 'billing', version: '1', status: 'draft' };
 const DEF2 = { id: 'def-2', name: 'Onboarding', process_key: 'onboarding', version: '1', status: 'draft' };
 const STEP1 = { id: 'step-1', process_definition_id: 'def-1', ordinal: 1, name: 'Start', step_key: 'start', step_type: 'start' };
@@ -175,7 +175,7 @@ test('issue963 freeform', async ({ page }) => {
 
   // ------------------------------------------------------------------
   // Retry, with the read now answering []: the read runs again and the
-  // region shows the empty note.
+  // region shows the empty state.
   // ------------------------------------------------------------------
   defsReadFails = false;
   await defsRetry.click();
@@ -183,7 +183,7 @@ test('issue963 freeform', async ({ page }) => {
   await expect(defsError).toHaveCount(0);
   const defsEmpty = page.locator('#wizard-definitions [data-testid="wizard-definitions-empty"]');
   await expect(defsEmpty).toBeVisible();
-  await expect(defsEmpty).toHaveText('No process definitions yet.');
+  await expect(defsEmpty.locator('h3.wh-empty-state-title')).toHaveText('No process definitions yet');
 
   // ------------------------------------------------------------------
   // A create answered 409 puts the server's message in the toast; a
@@ -271,9 +271,9 @@ test('issue963 freeform', async ({ page }) => {
   const stepsEmpty = page.locator('#wizard-steps [data-testid="wizard-steps-empty"]');
   const flowsEmpty = page.locator('#wizard-flows [data-testid="wizard-flows-empty"]');
   await expect(stepsEmpty).toBeVisible();
-  await expect(stepsEmpty).toHaveText('No steps yet.');
+  await expect(stepsEmpty.locator('h3.wh-empty-state-title')).toHaveText('No steps yet');
   await expect(flowsEmpty).toBeVisible();
-  await expect(flowsEmpty).toHaveText('No flows yet.');
+  await expect(flowsEmpty.locator('h3.wh-empty-state-title')).toHaveText('No flows yet');
   await expect(page.locator('#wizard-flow-source option'),
     'the source select holds only its placeholder').toHaveCount(1);
   await expect(page.locator('#wizard-flow-target option'),
