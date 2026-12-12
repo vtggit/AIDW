@@ -19,6 +19,14 @@
  *     The discovery status line (#src-status-<id>) shows under its row while it
  *     has text.  At desktop width the list scrolls in its own region under the
  *     form (css/sources.css) — the document and the main region do not scroll.
+ *     While its reads are out the list is busy (aria-busy="true") and, with no
+ *     source row on screen — nothing yet, the empty notice or the error note —
+ *     stands in for itself with skeleton rows: one aria-hidden element
+ *     (data-testid "sources-loading", no text) of three .wh-skel bars, never a
+ *     .src-row, which marks a source.  Rows already on screen (a re-read after
+ *     a discovery or a new source) stay until the answer, and with them the
+ *     list's scroll position.  #sources-count holds a number only for a list
+ *     on screen.
  *     A read that fails fills the list with the error note: the sentence
  *     the list shows now, the server's message as text when the read
  *     carries one — a markup payload renders literally, never as
@@ -52,6 +60,22 @@ const Sources = {
     async refresh() {
         const el = document.getElementById('sources');
         if (!el) return;
+        // Reads overlap (a Discover landing while a Retry is still out): the
+        // newest read owns the list, so an answer to a read it superseded is
+        // dropped — rendering it would show a stale list and clear the busy
+        // mark the newer read put up.
+        const read = (this._readSeq = (this._readSeq || 0) + 1);
+        const superseded = () => this._readSeq !== read;
+        // No source row on screen: the list stands in for itself with its
+        // skeleton rows, and the count keeps no number until a list is on
+        // screen to count.  Rows on screen stay as they are — the same
+        // elements, so the list keeps its scroll position too — until the
+        // answer replaces them.
+        if (!el.querySelector('.src-row')) {
+            el.innerHTML = this._skeletonRows();
+            this._setCount('');
+        }
+        el.setAttribute('aria-busy', 'true');
         // The note is the sources read's own verdict: a refused read
         // fills the list the moment that read settles, while the three
         // reads that only feed the row cells keep running in the
@@ -64,19 +88,26 @@ const Sources = {
             ApiClient.get('/discovery-runs'),
         ]);
         const srcRes = await srcPromise;
+        if (superseded()) return;
         if (!srcRes.ok) {
+            el.removeAttribute('aria-busy');
+            this._setCount('');
             el.innerHTML = this._loadErrorNote(srcRes);
             return;
         }
         const [connRes, dsRes, runsRes] = await cellsPromise;
-        const sources = srcRes.data || [];
+        if (superseded()) return;
+        el.removeAttribute('aria-busy');
+        // A list endpoint answers an array; a payload of any other shape
+        // (contract drift) holds no source, so the count keeps a number and
+        // the empty notice shows instead of the list rendering a fragment.
+        const sources = Array.isArray(srcRes.data) ? srcRes.data : [];
         const conns = connRes.ok ? (connRes.data || []) : [];
         const datasets = dsRes.ok ? (dsRes.data || []) : [];
         // A failed (or non-array) read degrades to "no runs": the list
         // renders exactly as before, with no last-discovery cell.
         const runs = runsRes.ok && Array.isArray(runsRes.data) ? runsRes.data : [];
-        const count = document.getElementById('sources-count');
-        if (count) count.textContent = String(sources.length);
+        this._setCount(String(sources.length));
         el.innerHTML = sources.length
             ? sources.map((s) => this._sourceRow(s, conns, datasets, runs)).join('')
             : this._notice('No sources yet — register your first server above.');
@@ -261,6 +292,30 @@ const Sources = {
     _notice(text, isError) {
         const cls = isError ? 'wh-sub src-notice-error' : 'wh-sub';
         return `<p class="${cls}">${this._esc(text)}</p>`;
+    },
+
+    /**
+     * The skeleton the list stands in for itself with while its reads are out
+     * and it has no source row on screen: one aria-hidden element holding
+     * three bars and no text, in the .wh-skel layout the other Studio lists
+     * use (css/warehouse.css) — never a .src-row, which marks a source.
+     */
+    _skeletonRows() {
+        return '<div class="wh-skel-list" data-testid="sources-loading" aria-hidden="true">'
+            + '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel wh-skel-wide"></div>'
+            + '</div>';
+    },
+
+    /**
+     * #sources-count: a number only for a list on screen.  An empty count is
+     * hidden (css/warehouse.css), so emptying it is how the badge leaves the
+     * header while a read with no rows on screen is out and after a refusal.
+     */
+    _setCount(text) {
+        const el = document.getElementById('sources-count');
+        if (el) el.textContent = text;
     },
 
     /**
