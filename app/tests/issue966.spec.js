@@ -372,21 +372,24 @@ test('issue966 freeform', async ({ page }) => {
   await expect(executeBtn, 'the Execute button is on').toBeEnabled();
 
   // ------------------------------------------------------------------
-  // Execute pressed while the second sequence's runs are held: the
-  // button still sits under the first sequence's runs, so no run of
-  // the second sequence is created.
+  // A press of the first sequence's Execute, then the second sequence
+  // chosen with its runs read held: the choice replaces the first
+  // sequence's runs and its Execute button with the skeleton rows,
+  // and the answer draws the second sequence's runs — nothing of the
+  // press's run.
   // ------------------------------------------------------------------
   await seqA.click();
   await expect(block.locator('[data-testid="run-row"]'), 'the first sequence\u2019s run is listed again')
     .toHaveCount(1);
+  await executeBtn.click();
+  await expect.poll(() => createBodies.length, 'the press sent a create').toBe(6);
   holdRunsFor = SEQUENCE_B;
   await seqB.click();
-  await expect(executeBtn, 'the first sequence\u2019s Execute button is still on screen').toBeVisible();
-  await executeBtn.click();
+  await expect(executeBtn, 'the first sequence\u2019s Execute button is gone with its runs')
+    .toHaveCount(0);
   await releaseHeld();
   await expect(block.locator('[data-testid="runs-empty"]'), 'the second sequence\u2019s runs draw')
     .toHaveText('No runs yet');
-  await expect.poll(() => createBodies.length, 'the press sent a create').toBe(6);
   expect(createBodies[createBodies.length - 1].sequence_id, 'no run of the second sequence is created')
     .toBe(SEQUENCE_A);
   await expect.poll(() => startRunIds.length, 'the run is started').toBe(4);
