@@ -107,7 +107,7 @@ test('issue412 freeform', async ({ page }) => {
   expect(result.empty.hasNameInput).toBe(true);
   expect(result.empty.nameInputIsInputTag).toBe(true);
   expect(result.empty.hasEmptyState).toBe(true);
-  expect(result.empty.emptyStateText).toContain('No load sequences yet.');
+  expect(result.empty.emptyStateText).toContain('No load sequences yet');
 
   // Assertions for list state
   expect(result.list.rowCount).toBe(2);

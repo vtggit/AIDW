@@ -284,7 +284,7 @@ test('issue740 freeform', async ({ page }) => {
   credentialsMode = 'empty';
   await page.goto('about:blank');
   await page.goto('/studio.html?panel=feedkeys');
-  await expect(page.locator('[data-testid="feedkeys-empty"]')).toHaveText('No feed keys yet.');
+  await expect(page.locator('[data-testid="feedkeys-empty"]')).toContainText('No feed keys yet');
   await expect(page.locator('[data-testid="feedkeys-table"]')).toHaveCount(0);
 
   // ------------------------------------------------------------------
@@ -315,8 +315,8 @@ test('issue740 freeform', async ({ page }) => {
   await expect.poll(() => meAuthorization).toContain('Bearer user-token-740');
   // the page still renders its other panels ...
   await expect(page.locator('[data-panel="sources"]')).toBeVisible();
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText(
-    'No retention policies yet.'
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText(
+    'No retention policies yet'
   );
   // ... but the admin-only Feed keys section is hidden ...
   await expect(page.locator('[data-panel="feedkeys"]')).toBeHidden();

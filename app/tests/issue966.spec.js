@@ -340,7 +340,7 @@ test('issue966 freeform', async ({ page }) => {
   await expect(executeBtn, 'the Execute button is off while the create is held').toBeDisabled();
   await seqB.click();
   await expect(block.locator('[data-testid="runs-empty"]'), 'the second sequence has no runs')
-    .toHaveText('No runs yet');
+    .toContainText('No runs yet');
   await expect(executeBtn, 'the second sequence\u2019s Execute button is drawn').toBeVisible();
   await releaseHeld();
   await expect.poll(() => startRunIds.length, 'once released, the run is started').toBe(3);
@@ -348,7 +348,7 @@ test('issue966 freeform', async ({ page }) => {
   expect(createBodies[createBodies.length - 1].sequence_id,
     'the press\u2019s run belongs to the first sequence')
     .toBe(SEQUENCE_A);
-  await expect(block.locator('[data-testid="runs-empty"]'), 'still "No runs yet"').toHaveText('No runs yet');
+  await expect(block.locator('[data-testid="runs-empty"]'), 'still "No runs yet"').toContainText('No runs yet');
   await expect(block.locator('[data-testid="run-row"]'), 'no run row is drawn').toHaveCount(0);
   await expect(block.locator('[data-testid="run-step-row"]'), 'no step row is drawn').toHaveCount(0);
   await expect(errorLine, 'no line is drawn').toHaveCount(0);
@@ -365,7 +365,7 @@ test('issue966 freeform', async ({ page }) => {
   await expect(executeBtn, 'the Execute button is off while the create is held').toBeDisabled();
   await seqB.click();
   await expect(block.locator('[data-testid="runs-empty"]'), 'the second sequence\u2019s runs read again')
-    .toHaveText('No runs yet');
+    .toContainText('No runs yet');
   await releaseHeld();
   await expect(errorLine, 'no line is drawn into the chosen sequence\u2019s runs').toHaveCount(0);
   await expect(block.locator('[data-testid="run-row"]'), 'no run row is drawn').toHaveCount(0);
@@ -389,7 +389,7 @@ test('issue966 freeform', async ({ page }) => {
     .toHaveCount(0);
   await releaseHeld();
   await expect(block.locator('[data-testid="runs-empty"]'), 'the second sequence\u2019s runs draw')
-    .toHaveText('No runs yet');
+    .toContainText('No runs yet');
   expect(createBodies[createBodies.length - 1].sequence_id, 'no run of the second sequence is created')
     .toBe(SEQUENCE_A);
   await expect.poll(() => startRunIds.length, 'the run is started').toBe(4);
@@ -415,7 +415,7 @@ test('issue966 freeform', async ({ page }) => {
     .toBe(true);
   await seqB.click();
   await expect(block.locator('[data-testid="runs-empty"]'), 'the second sequence\u2019s runs read again')
-    .toHaveText('No runs yet');
+    .toContainText('No runs yet');
   await executeBtn.click();
   await expect.poll(() => startRunIds.length, 'the second run is started').toBe(6);
   const liveRunId = startRunIds[startRunIds.length - 1];

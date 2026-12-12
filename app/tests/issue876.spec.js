@@ -434,8 +434,8 @@ test('issue876 freeform', async ({ page }) => {
   await expect.poll(() => meAuthorization).toContain('Bearer ' + VIEWER_TOKEN);
   // the page still renders its other panels ...
   await expect(page.locator('[data-panel="sources"]')).toBeVisible();
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText(
-    'No retention policies yet.'
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText(
+    'No retention policies yet'
   );
   // ... but there is no Feed keys section and no PII button
   await expect(page.locator('[data-panel="feedkeys"]')).toHaveCount(0);

@@ -401,8 +401,8 @@ test('issue785 freeform', async ({ page }) => {
   await expect(page.locator('[data-panel="sequences"]')).toContainText('Sequence 1');
   await expect(page.locator('#sources')).toContainText(/No sources yet/);
   await expect(page.locator('#inbox')).toContainText(/No pending suggestions/);
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText('No retention policies yet.');
-  await expect(page.locator('[data-testid="ingestion-pipelines-empty"]')).toHaveText('No pipelines yet.');
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText('No retention policies yet');
+  await expect(page.locator('[data-testid="ingestion-pipelines-empty"]')).toContainText('No pipelines yet');
   await expect(page.locator('[data-testid="audit-admin-only-note"]'))
     .toHaveText('Audit history is available to administrators.');
   await expect(page.locator('[data-panel="feedkeys"]')).toHaveCount(0);

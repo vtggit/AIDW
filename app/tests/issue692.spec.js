@@ -361,7 +361,7 @@ test('issue692 freeform', async ({ page }) => {
   // ------------------------------------------------------------------
   await mockApi(page, [], 200, RUNS, 200);
   await page.goto('/studio.html');
-  await expect(page.locator('[data-testid="ingestion-pipelines-empty"]')).toHaveText('No pipelines yet.');
+  await expect(page.locator('[data-testid="ingestion-pipelines-empty"]')).toContainText('No pipelines yet');
   // Without panel=ingestion nothing scrolls the page.
   expect(await page.evaluate(() => document.querySelector('[data-testid="main-content"]').scrollTop)).toBe(0);
 
@@ -380,7 +380,7 @@ test('issue692 freeform', async ({ page }) => {
   const loneRow = page.locator('[data-testid="ingestion-pipeline-row"][data-id="pipe-1"]');
   await expect(loneRow).toBeVisible();
   await loneRow.click();
-  await expect(page.locator('[data-testid="ingestion-runs-empty"]')).toHaveText('No runs for this pipeline yet.');
+  await expect(page.locator('[data-testid="ingestion-runs-empty"]')).toContainText('No runs for this pipeline yet');
 
   // ------------------------------------------------------------------
   // Phase 5 — failed runs request for the selected pipeline

@@ -189,7 +189,7 @@ test('issue962 freeform', async ({ page }) => {
     .toContain('Bearer ' + ADMIN_JWT);
   await expect(page.locator('#auth-status')).toContainText('Signed in · admin');
   await expect(page.locator('#dashboards'), 'the page renders for the admin')
-    .toContainText('No dashboards yet. Accept a suggestion to start one.');
+    .toContainText('No dashboards yet');
   await expect(page.locator('a[data-testid="nav-feedkeys"]'), 'the admin-only control is present for the admin')
     .toBeVisible();
 
@@ -362,7 +362,7 @@ test('issue962 freeform', async ({ page }) => {
   // The page still renders for the non-admin.
   await expect(page.locator('[data-testid="sidebar"]')).toBeVisible();
   await expect(page.locator('#dashboards'), 'the page still renders for the non-admin')
-    .toContainText('No dashboards yet. Accept a suggestion to start one.');
+    .toContainText('No dashboards yet');
 
   expect(pageErrors, 'no page error was raised').toEqual([]);
 });

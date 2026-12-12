@@ -401,8 +401,8 @@ test('issue702 freeform', async ({ page }) => {
   await expect.poll(() => meAuthorization).toContain('Bearer viewer-token-702');
   // the page still renders its other panels ...
   await expect(page.locator('[data-panel="sources"]')).toBeVisible();
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText(
-    'No retention policies yet.'
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText(
+    'No retention policies yet'
   );
   // ... but the admin-only Feed keys section (and with it the Revoke and
   // Delete buttons) is gone

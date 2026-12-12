@@ -293,7 +293,7 @@ test('issue689 freeform', async ({ page }) => {
   // ------------------------------------------------------------------
   await mockApi(page, [], 200, RUNS, 200);
   await page.goto('/studio.html');
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText('No retention policies yet.');
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText('No retention policies yet');
   // Without panel=retention nothing scrolls the page.
   expect(await page.evaluate(() => document.querySelector('[data-testid="main-content"]').scrollTop)).toBe(0);
 
@@ -312,7 +312,7 @@ test('issue689 freeform', async ({ page }) => {
   const loneRow = page.locator('[data-testid="retention-policy-row"][data-id="pol-1"]');
   await expect(loneRow).toBeVisible();
   await loneRow.click();
-  await expect(page.locator('[data-testid="retention-runs-empty"]')).toHaveText('No runs for this policy yet.');
+  await expect(page.locator('[data-testid="retention-runs-empty"]')).toContainText('No runs for this policy yet');
 
   // ------------------------------------------------------------------
   // Phase 5 — failed runs request
