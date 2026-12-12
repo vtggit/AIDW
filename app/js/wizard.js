@@ -8,6 +8,21 @@ const Wizard = {
     return str == null ? '' : HtmlEscape.text(str);
   },
 
+  // A list read may hold a row the server left null; it is not data, so
+  // it is dropped rather than drawn.
+  _rows(data) {
+    const list = Array.isArray(data) ? data : [];
+    return list.filter((row) => row != null);
+  },
+
+  // An id comes from the read as a number or a string, while a card's
+  // own id comes back from its dataset as a string, so two ids match
+  // when their text forms do.
+  _sameId(a, b) {
+    if (a == null || b == null) return false;
+    return String(a) === String(b);
+  },
+
   _notice(msg) {
     const el = document.getElementById('wizard-notice');
     if (!el) return;
@@ -64,9 +79,13 @@ const Wizard = {
     }
   },
 
+  // A card takes focus, so the list is walkable from the keyboard; a card
+  // drawn while its definition is still the chosen one carries the chosen
+  // marks (the "selected" class beside aria-current="true").
   _renderDefinitionCard(def) {
+    const chosen = this._sameId(def.id, this._selectedDefinitionId);
     return `
-      <div class="wizard-card" data-id="${this._esc(def.id)}">
+      <div class="wizard-card${chosen ? ' selected' : ''}" data-id="${this._esc(def.id)}" tabindex="0"${chosen ? ' aria-current="true"' : ''}>
         <h3>${this._esc(def.name)}</h3>
         <p><strong>Key:</strong> ${this._esc(def.process_key)}</p>
         <p><strong>Version:</strong> ${this._esc(def.version)}</p>
@@ -206,15 +225,22 @@ const Wizard = {
     const res = await ApiClient.get('/process-definitions');
     this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'definitions', res.error, () => this.loadDefinitions());
-    const defs = Array.isArray(res.data) ? res.data : [];
+    const defs = this._rows(res.data);
     if (!defs.length) return this._renderListEmpty(container, 'definitions');
     let html = '';
     for (const def of defs) {
       html += this._renderDefinitionCard(def);
     }
     container.innerHTML = html;
+    // Enter or Space on a focused card does what a click on it does; the
+    // key's own default action is prevented, so Space does not scroll.
     container.querySelectorAll('.wizard-card').forEach((card) => {
       card.addEventListener('click', () => this.selectDefinition(card.dataset.id));
+      card.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        this.selectDefinition(card.dataset.id);
+      });
     });
   },
 
@@ -243,7 +269,10 @@ const Wizard = {
     if (!id) return;
     this._selectedDefinitionId = id;
     document.querySelectorAll('.wizard-card').forEach((card) => {
-      card.classList.toggle('selected', card.dataset.id === id);
+      const chosen = this._sameId(card.dataset.id, id);
+      card.classList.toggle('selected', chosen);
+      if (chosen) card.setAttribute('aria-current', 'true');
+      else card.removeAttribute('aria-current');
     });
     // The last definition's rows are not the chosen one's: both detail
     // regions go to their skeletons at once, before either read is out.
@@ -276,8 +305,8 @@ const Wizard = {
     const res = await ApiClient.get('/process-steps');
     this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'steps', res.error, () => this.loadSteps());
-    const steps = (Array.isArray(res.data) ? res.data : [])
-      .filter(s => s.process_definition_id === this._selectedDefinitionId);
+    const steps = this._rows(res.data)
+      .filter(s => this._sameId(s.process_definition_id, this._selectedDefinitionId));
     // The flow form offers the chosen definition's steps: none when it has none.
     this._refreshFlowSelects(steps);
     if (!steps.length) return this._renderListEmpty(container, 'steps');
@@ -364,8 +393,8 @@ const Wizard = {
     const res = await ApiClient.get('/sequence-flows');
     this._hideListLoading(container);
     if (!res.ok) return this._renderListError(container, 'flows', res.error, () => this.loadFlows());
-    const flows = (Array.isArray(res.data) ? res.data : [])
-      .filter(f => f.process_definition_id === this._selectedDefinitionId);
+    const flows = this._rows(res.data)
+      .filter(f => this._sameId(f.process_definition_id, this._selectedDefinitionId));
     if (!flows.length) return this._renderListEmpty(container, 'flows');
     let html = '';
     for (const flow of flows) {
