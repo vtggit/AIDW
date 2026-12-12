@@ -168,6 +168,25 @@ const Sequences = {
   },
 
   /**
+   * The region's skeleton rows while a read is out and the region
+   * holds nothing of its own: one .wh-skel-list element (the given
+   * test id, aria-hidden) holding three .wh-skel bars and no text, so
+   * the region never empties and refills.  It carries no control.
+   */
+  _skeletonRows(testId) {
+    const wrap = document.createElement('div');
+    wrap.className = 'wh-skel-list';
+    wrap.setAttribute('data-testid', testId);
+    wrap.setAttribute('aria-hidden', 'true');
+    for (const barClass of ['wh-skel', 'wh-skel wh-skel-short', 'wh-skel wh-skel-wide']) {
+      const bar = document.createElement('div');
+      bar.className = barClass;
+      wrap.appendChild(bar);
+    }
+    return wrap;
+  },
+
+  /**
    * The failed read's note (class "wh-empty wh-err"): the sentence in
    * its own element — the test id and the text the read's failure
    * line has now — the read's message, the ApiClient's error, as text
@@ -228,6 +247,17 @@ const Sequences = {
     // whenever the list is redrawn the mark is re-applied to the row
     // carrying this id.
     let currentId = null;
+    // The id of the sequence whose flow the detail shows (null while
+    // it holds nothing, the skeleton rows, the flow's error line or
+    // the flow note's error):
+    // a re-read of the same sequence — its row re-chosen — keeps the
+    // flow and the download on screen until the answer; any other
+    // read holds the skeleton rows and hides the download.
+    let flowOnScreenId = null;
+    // The object URL of the flow the download button saves (null
+    // while it saves none): a new flow's URL revokes the old one, and
+    // no save revokes it, so the button saves on every click.
+    let flowDownloadUrl = null;
 
     // The one list load: the first read, the read after a Create and
     // the list note's Retry all go through it.  A refusal fills the
@@ -236,11 +266,24 @@ const Sequences = {
     // list again — and leaves the head (name input and Create) in
     // place; an answer commits the rows and re-applies the mark to
     // the row of the sequence chosen before, matched by id.
+    // While a read is out the rows area is busy, and with no sequence
+    // row on screen (nothing yet, the empty line or the error note)
+    // it holds the skeleton rows; rows already on screen (a re-read
+    // after a Create) stay until the answer, the chosen row keeping
+    // its mark.  The latest answer removes the busy mark whatever it
+    // is; an answer a newer load superseded changes nothing.
     const loadList = async () => {
       const token = ++listToken;
+      rowsEl.setAttribute('aria-busy', 'true');
+      if (!rowsEl.querySelector('[data-testid="sequence-row"]')) {
+        rowsEl.innerHTML = '';
+        rowsEl.appendChild(this._skeletonRows('sequences-loading'));
+      }
       const result = await ApiClient.get('/load-sequences');
-      // A newer list load superseded this one: drop its answer.
+      // A newer list load superseded this one: drop its answer — the
+      // rows, the note and the busy mark stay as they are.
       if (token !== listToken) return;
+      rowsEl.removeAttribute('aria-busy');
       if (!result.ok) {
         rowsEl.innerHTML = '';
         rowsEl.appendChild(this._buildLoadNote(
@@ -262,16 +305,18 @@ const Sequences = {
     // The chosen sequence's flow: read and rendered into the detail
     // pane, or — when the read fails — the failed read's note, the
     // chosen row staying marked and the download hidden while the note
-    // shows.  The note's Retry reads the same sequence's flow again,
-    // and not its runs; both reads are owned by `token`, the choice
-    // that started them, so a later choice supersedes their answers.
-    // The chosen sequence's runs load independently
-    // (js/sequence_runs.js).
+    // shows.  While a read is out the detail is busy; with no flow of
+    // the read's sequence on screen it holds the skeleton rows, and
+    // the download stays hidden until an answer shows a flow, so it
+    // never saves the flow of a sequence no longer chosen.  The
+    // latest answer removes the busy mark whatever it is; an answer a
+    // later choice superseded changes nothing — it neither fills the
+    // detail nor clears its busy mark.  The note's Retry reads the
+    // same sequence's flow again, and not its runs; both reads are
+    // owned by `token`, the choice that started them, so a later
+    // choice supersedes their answers.  The chosen sequence's runs
+    // load independently (js/sequence_runs.js).
     const loadFlow = async (id, token) => {
-      const res = await ApiClient.get(`/load-sequences/${id}/bpmn`);
-      // A later row selection superseded this read: drop its answer.
-      if (token !== selectionToken) return;
-
       let detailEl = detailPane ? detailPane.querySelector('[data-testid="sequence-detail"]') : null;
       if (!detailEl) {
         detailEl = document.createElement('div');
@@ -288,7 +333,25 @@ const Sequences = {
         (detailPane || section || listPane).appendChild(downloadBtn);
       }
 
+      detailEl.setAttribute('aria-busy', 'true');
+      const sameFlow = flowOnScreenId !== null && flowOnScreenId === id;
+      if (!sameFlow) {
+        // From this moment the detail shows no flow of a sequence, so
+        // a re-choice of the displaced one reads it again.
+        flowOnScreenId = null;
+        detailEl.innerHTML = '';
+        detailEl.appendChild(this._skeletonRows('flow-loading'));
+        downloadBtn.hidden = true;
+      }
+
+      const res = await ApiClient.get(`/load-sequences/${id}/bpmn`);
+      // A later row selection superseded this read: drop its answer —
+      // it neither fills the detail nor clears its busy mark.
+      if (token !== selectionToken) return;
+      detailEl.removeAttribute('aria-busy');
+
       if (!res.ok) {
+        flowOnScreenId = null;
         detailEl.innerHTML = '';
         detailEl.appendChild(this._buildLoadNote(
           'flow-load-note', 'flow-load-error', 'flow-error-message', 'flow-retry',
@@ -299,21 +362,36 @@ const Sequences = {
         return;
       }
 
-      const { process_key, bpmn_xml } = res.data;
-      detailEl.innerHTML = this.renderFlow(bpmn_xml);
+      // The answer's body is hostile: a 200 may carry a null or a
+      // non-object body, and then there is no flow to render.
+      const data = res.data && typeof res.data === 'object' ? res.data : {};
+      const processKey = typeof data.process_key === 'string' ? data.process_key : '';
+      const bpmnXml = typeof data.bpmn_xml === 'string' ? data.bpmn_xml : '';
+      const html = this.renderFlow(bpmnXml);
+      detailEl.innerHTML = html;
+
+      // Only a flow the XML actually renders earns the download;
+      // unrenderable XML ends on the flow's error line with it
+      // hidden, and the detail holds no flow to keep on a re-choice.
+      if (html.indexOf('data-testid="flow-start"') === -1) {
+        flowOnScreenId = null;
+        downloadBtn.hidden = true;
+        return;
+      }
+      flowOnScreenId = id;
       downloadBtn.hidden = false;
 
-      const blob = new Blob([bpmn_xml], { type: 'application/xml' });
-      const url = URL.createObjectURL(blob);
+      const blob = new Blob([bpmnXml], { type: 'application/xml' });
+      if (flowDownloadUrl) URL.revokeObjectURL(flowDownloadUrl);
+      flowDownloadUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = this.downloadName(process_key);
+      a.href = flowDownloadUrl;
+      a.download = this.downloadName(processKey || 'flow');
 
       downloadBtn.onclick = () => {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        URL.revokeObjectURL(url);
       };
     };
 
