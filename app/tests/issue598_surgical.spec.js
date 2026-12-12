@@ -71,6 +71,7 @@ test('issue598 surgical', async ({ page }) => {
   // After successful POST the app re-fetches and re-renders; wait for the row again
   await page.waitForSelector('[data-testid="sequence-row"]', { timeout: 5000 });
 
-  expect(postCalls.length).toBe(1);
+  // the row drawn before the click is still there, so wait for the request itself
+  await expect.poll(() => postCalls.length).toBe(1);
   expect(postCalls[0]).toContain('/api/load-sequences');
 });

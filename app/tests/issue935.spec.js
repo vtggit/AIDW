@@ -335,7 +335,7 @@ test('issue935 freeform', async ({ page }) => {
   await expect.poll(() => state.configStatuses).toContain(500);
   await expect(page).toHaveURL(`${BASE}/studio.html`);
   await expect.poll(async () => page.evaluate(() => sessionStorage.getItem('aicrm_token'))).toBe(null);
-  expect(state.meAuthorizations.length).toBeGreaterThan(0);
+  await expect.poll(() => state.meAuthorizations.length).toBeGreaterThan(0);
   for (const authorization of state.meAuthorizations) {
     expect(authorization).not.toBe(`Bearer ${ADMIN_JWT}`);
   }

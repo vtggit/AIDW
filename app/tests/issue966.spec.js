@@ -149,7 +149,10 @@ test('issue966 freeform', async ({ page }) => {
   let runNumber = 0;
   const held = [];          // held answers: { route, body, refusal }
 
+  // Answers what is held, once something is: the request can still be on
+  // its way here.
   const releaseHeld = async () => {
+    await expect.poll(() => held.length, 'a request is held').toBeGreaterThan(0);
     const parked = held.splice(0, held.length);
     await Promise.all(parked.map((entry) =>
       entry.refusal
@@ -316,6 +319,7 @@ test('issue966 freeform', async ({ page }) => {
   holdCreate = true;
   await executeBtn.click();
   await expect(executeBtn, 'the Execute button is off while the create is held').toBeDisabled();
+  await expect.poll(() => createBodies.length, 'the press sent a create').toBe(3);
   await executeBtn.click({ force: true }); // a second press: the button is off, it sends nothing
   expect(createBodies.length, 'a second press sends nothing').toBe(3);
   await releaseHeld();
