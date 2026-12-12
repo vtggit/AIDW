@@ -281,11 +281,11 @@ test('issue993 freeform', async ({ page }) => {
 
   // The answers end both regions in their empty notes.
   releaseSteps2();
-  await expect(page.locator('#wizard-steps [data-testid="wizard-steps-empty"]')).toHaveText('No steps yet.');
+  await expect(page.locator('#wizard-steps [data-testid="wizard-steps-empty"] h3.wh-empty-state-title')).toHaveText('No steps yet');
   await expect.poll(() => reads.flows, 'the flows read ran again').toBe(2);
   await expectAtLeastBars(page.locator('#wizard-flows .wh-skel'), 3);
   releaseFlows2();
-  await expect(page.locator('#wizard-flows [data-testid="wizard-flows-empty"]')).toHaveText('No flows yet.');
+  await expect(page.locator('#wizard-flows [data-testid="wizard-flows-empty"] h3.wh-empty-state-title')).toHaveText('No flows yet');
   await expect(page.locator('#wizard-steps .wh-skel')).toHaveCount(0);
   await expect(page.locator('#wizard-flows .wh-skel')).toHaveCount(0);
   await expect(stepsRegion).not.toHaveAttribute('aria-busy');

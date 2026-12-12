@@ -161,6 +161,30 @@
     text-align: center;
 }
 
+/* The shared empty state. The design system: "Empty state: centred in
+   its region, with a heading, one sentence saying what will appear here
+   and how, and a link to where to start." */
+.wh-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--space-2);
+    padding: var(--space-5) var(--space-4);
+}
+
+.wh-empty-state-title {
+    margin: 0;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.wh-empty-state-copy {
+    margin: 0;
+    max-width: 34rem;
+    color: var(--color-ink-secondary);
+}
+
 /* The list regions' shared loading bar: a pulse while a read is out.
    The bar's height, margin, fill and radius come from the tokens. */
 .wh-skel {
