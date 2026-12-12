@@ -270,6 +270,7 @@ test('issue767 freeform', async ({ page }) => {
   // than it: since issue #826 the Data sources tool fits the window —
   // the main region no longer scrolls for it; the source list
   // (#sources) scrolls in its own region under the form...
+  await expect(page.locator('#sources'), 'the sources are listed').toContainText('Source 1');
   const region = await page.evaluate(() => {
     const el = document.querySelector('[data-testid="main-content"]');
     const list = document.getElementById('sources');
