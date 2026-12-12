@@ -15,11 +15,26 @@
  *     number below 100, and "Latest 100 events" when the server
  *     returned exactly 100, so a capped list says it is capped.  While
  *     a request is out the select stays usable, and only the newest
- *     choice's answer is shown: an answer for an older choice is
- *     dropped (request-sequence guard — the request counter is never
+ *     request's answer is shown: an answer for an older request
+ *     changes nothing — it neither fills a region nor clears a busy
+ *     mark (request-sequence guard — the request counter is never
  *     reset when the panel loads again, and the first load uses it
  *     too, so an answer to a request made before a reload is always
  *     dropped).
+ *   • while a request is out its region is busy (aria-busy="true") —
+ *     a load (the first load, its Retry, or init() running again)
+ *     marks the section's body and a choice marks the table's region —
+ *     and whatever the answer, the newest request's answer removes
+ *     both marks.  While a load is out and no history is on screen
+ *     (the administrators-only line, the empty line or the error
+ *     note), the body holds only skeleton rows — one element
+ *     (data-testid "audit-loading", aria-hidden) with three .wh-skel
+ *     bars and no text; while a choice's read is out, the table's
+ *     region holds the same skeleton in place of the previous
+ *     choice's rows or note, the count line is emptied, and the
+ *     filter row stays, so another choice can be made.  While a load
+ *     is out and the history is on screen (the panel loading again),
+ *     the body keeps it, its filter usable, until the answer.
  *   • after that block, in document order, the events table inside its
  *     own scroll region (css/audit.css): the header row stays in view at
  *     the top of the region while the rows scroll, and every row is one
@@ -352,14 +367,50 @@ const AuditView = {
         );
     },
 
+    /** The skeleton rows while a read is out: one .wh-skel-list
+     *  element (data-testid "audit-loading", aria-hidden) holding
+     *  three .wh-skel bars and no text, so the region never empties
+     *  and refills.  Built with createElement like the rest of the
+     *  module; it carries no form control, button or link. */
+    _skeleton() {
+        const list = document.createElement('div');
+        list.className = 'wh-skel-list';
+        list.setAttribute('data-testid', 'audit-loading');
+        list.setAttribute('aria-hidden', 'true');
+        const bars = [
+            'wh-skel',
+            'wh-skel wh-skel-short',
+            'wh-skel wh-skel-wide',
+        ];
+        for (let i = 0; i < bars.length; i++) {
+            const bar = document.createElement('div');
+            bar.className = bars[i];
+            list.appendChild(bar);
+        }
+        return list;
+    },
+
+    /** Remove both busy marks — the section body's (a load is out)
+     *  and the table's region's (a choice is out) — so the newest
+     *  request's answer, whatever it is, leaves nothing busy. */
+    _clearBusy() {
+        if (this._host) this._host.removeAttribute('aria-busy');
+        if (this._tableWrap) this._tableWrap.removeAttribute('aria-busy');
+    },
+
     /**
      * Ask the server for the audit events of one choice.
      *
      * `selected` is '' for "All entity types" (GET /api/audit?limit=100)
      * or a type, URL-encoded, for GET /api/audit?entity_type=<type>
-     * &limit=100.  A request-sequence guard drops an answer that is no
-     * longer the newest choice's: while a request is out the select
-     * stays usable, and an older choice's late answer never renders.
+     * &limit=100.  While the read is out the table's region is busy,
+     * holds the skeleton rows in place of the previous choice's rows
+     * or note, and the count line is empty; the filter row stays, so
+     * another choice can be made.  A request-sequence guard drops an
+     * answer that is no longer the newest request's — it neither fills
+     * the region nor clears a busy mark — and the newest request's
+     * answer, whatever it is, removes both marks before it shows the
+     * events or the failed read's note.
      */
     async _loadEvents(selected) {
         const seq = ++this._requestSeq;
@@ -367,13 +418,24 @@ const AuditView = {
             selected === ''
                 ? '/audit?limit=100'
                 : '/audit?entity_type=' + encodeURIComponent(selected) + '&limit=100';
+
+        // While the choice's read is out the table's region is busy:
+        // in place of the previous choice's rows or note it holds the
+        // skeleton rows, the count line is emptied, and the filter row
+        // stays, so another choice can be made.
+        this._tableWrap.setAttribute('aria-busy', 'true');
+        this._countEl.textContent = '';
+        this._tableWrap.textContent = '';
+        this._tableWrap.appendChild(this._skeleton());
+
         let res;
         try {
             res = await ApiClient.get(query);
         } catch (e) {
             res = null;
         }
-        if (seq !== this._requestSeq) return; // an older choice's answer
+        if (seq !== this._requestSeq) return; // a superseded answer changes nothing
+        this._clearBusy();
         if (res && res.ok && Array.isArray(res.data)) {
             this._showEvents(selected, this._sortedNewestFirst(res.data));
             return;
@@ -471,16 +533,22 @@ const AuditView = {
 
     /**
      * Boot the panel.  Called from studio.html on Studio boot after
-     * Auth.init(), like the other Studio modules.
+     * Auth.init(), like the other Studio modules; the failed first
+     * load's Retry and a repeated call load the panel the same way.
      *
      * Non-admin (or a throwing Auth.isAdmin()): the section shows only
      * "Audit history is available to administrators." and renders no
      * element marked data-requires-role="admin"; no request is made.
-     * Admin: fetches GET /api/audit?limit=100 through ApiClient and
-     * renders the filter row + events table, "No audit events yet." for
-     * an empty list, or — on failure — the failed read's note filling
-     * the section's body: the sentence, the server's message when the
-     * read carries one, and a Retry that loads the panel again.
+     * Admin: fetches GET /api/audit?limit=100 through ApiClient —
+     * while the load is out the section's body is busy, holds only the
+     * skeleton rows with no history on screen, and keeps the history,
+     * its filter usable, with it on screen — and then renders the
+     * filter row + events table, "No audit events yet." for an empty
+     * list, or — on failure — the failed read's note filling the
+     * section's body: the sentence, the server's message when the read
+     * carries one, and a Retry that loads the panel again.  Whatever
+     * the answer, the newest request's answer removes both busy
+     * marks, and a superseded one clears none.
      */
     async init() {
         const section = this._section();
@@ -500,13 +568,26 @@ const AuditView = {
         // choice made before the reload — is dropped instead of
         // overwriting a newer choice's.
         const seq = ++this._requestSeq;
+
+        // While the load is out the body is busy: with no history on
+        // screen (the administrators-only line, the empty line or the
+        // error note) it holds only the skeleton rows, and with the
+        // history on screen (the panel loading again) it keeps it, its
+        // filter usable, until the answer.
+        host.setAttribute('aria-busy', 'true');
+        if (!host.querySelector('[data-testid="audit-admin"]')) {
+            host.textContent = '';
+            host.appendChild(this._skeleton());
+        }
+
         let res;
         try {
             res = await ApiClient.get('/audit?limit=100');
         } catch (e) {
             res = null;
         }
-        if (seq !== this._requestSeq) return; // the panel was reloaded
+        if (seq !== this._requestSeq) return; // a superseded answer changes nothing
+        this._clearBusy();
 
         if (res && res.ok && Array.isArray(res.data)) {
             if (res.data.length === 0) {
