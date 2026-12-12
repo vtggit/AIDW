@@ -215,12 +215,11 @@ async function installRoutes(page) {
   });
 }
 
-// Wait until every tile chart has left its "Loading data…" placeholder.
+// Wait until no tile chart still holds its loading skeleton.
 async function waitChartsSettled(page) {
   await expect
     .poll(async () =>
-      (await page.locator('[data-testid="chart"] [data-testid="chart-note"]').allTextContents())
-        .filter((t) => t.trim().startsWith('Loading')).length,
+      page.locator('[data-testid="chart"] [data-testid="chart-loading"]').count(),
       { timeout: 15000 })
     .toBe(0);
 }
