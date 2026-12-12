@@ -114,10 +114,13 @@ test('issue570 surgical', async ({ page }) => {
     // Click Save — triggers API POST, re-render, and _fillCharts
     await page.locator('[data-action="save-layout"]').first().click();
 
-    // After save, the chart must reach a terminal state: SVG or chart-note, NOT "Loading data…"
+    // After save the chart must reach a terminal state: SVG or chart-note, once
+    // the skeleton that the re-read leaves behind is gone.
     const chartAfterSave = page.locator('[data-testid="chart"]').first();
-    await expect(chartAfterSave).not.toContainText('Loading data\u2026', { timeout: 5000 });
-    const hasSvg = await chartAfterSave.locator('svg').count();
-    const hasNote = await chartAfterSave.locator('[data-testid="chart-note"]').count();
-    expect(hasSvg + hasNote).toBeGreaterThan(0);
+    await expect(chartAfterSave.locator('[data-testid="chart-loading"]'),
+        'the skeleton the re-read leaves is gone').toHaveCount(0, { timeout: 5000 });
+    await expect.poll(async () =>
+        (await chartAfterSave.locator('svg').count())
+        + (await chartAfterSave.locator('[data-testid="chart-note"]').count()),
+        { timeout: 5000 }).toBeGreaterThan(0);
 });

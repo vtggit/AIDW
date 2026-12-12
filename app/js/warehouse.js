@@ -149,30 +149,47 @@ const Warehouse = {
     },
 
     /**
-     * Fetch each item's chart series and fill its placeholder, item by item.
-     * Runs after every render that leaves a placeholder behind (a layout edit
-     * carries the drawn charts over — see _renderLayoutGrid), so it must
-     * tolerate re-entry and nodes that were re-rendered underneath a slow
-     * response — a stale fill is simply dropped.
+     * Read every tile's chart series and fill its placeholder, item by item.
+     * Runs after every render of the grid, layout redraws included, so a tile
+     * never sits on a placeholder whose read the page no longer holds.
      */
     async _fillCharts(root, items) {
         await Promise.all(items.map((i) => this._fillChart(root, i)));
     },
 
     /**
-     * One item's chart fill from its own /data read. A failed read — neither a
-     * 503 nor a 422 — leaves the error note in the placeholder: the sentence,
-     * the server's message as text when the read carries one, and a Retry
-     * (data-testid "chart-retry") that re-reads this item's series and no other
-     * item's; its click ends at the button, the tile's drill-down never opens.
-     * A read that answers draws the chart and takes the note and the Retry
-     * with it.
+     * One item's chart. Its holder carries aria-busy="true" and holds only the
+     * skeleton from the moment its /data read goes out until that read answers,
+     * and the answer — whatever it is — draws over the skeleton and clears the
+     * busy mark. A failed read — neither a 503 nor a 422 — leaves the error
+     * note in the placeholder: the sentence, the server's message as text when
+     * the read carries one, and a Retry (data-testid "chart-retry") that
+     * re-reads this item's series and no other item's; its click ends at the
+     * button, the tile's drill-down never opens. An answer whose holder a
+     * redraw replaced, or whose read a newer read of the same tile superseded,
+     * is stale: it neither fills the tile nor clears its busy mark.
+     * A request that breaks before it answers at all — a rejection rather
+     * than a response — is a failed read too, so no tile keeps waiting on a
+     * read that can no longer answer.
      */
     async _fillChart(root, item) {
-        const res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(item.id)}/data`);
         const holder = Array.from(root.querySelectorAll('[data-testid="chart"]'))
             .find((n) => n.getAttribute('data-id') === String(item.id));
         if (!holder) return;
+        const read = {};
+        holder._whChartRead = read;
+        holder.innerHTML = Warehouse._chartSkeleton();
+        holder.setAttribute('aria-busy', 'true');
+        let res;
+        try {
+            res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(item.id)}/data`);
+        } catch (err) {
+            res = { ok: false, error: (err && err.message) || 'Request failed' };
+        }
+        // An answer of a read this holder no longer waits for — a redraw took
+        // the tile back, or a newer read of it is out — changes nothing here.
+        if (!holder.isConnected || holder._whChartRead !== read) return;
+        holder.removeAttribute('aria-busy');
         if (res.ok) {
             holder.innerHTML = Warehouse.renderChart(res.data || {});
         } else if (res.status === 503) {
@@ -259,6 +276,15 @@ const Warehouse = {
             '<div class="wh-skel wh-skel-short"></div>'
             + '<div class="wh-skel"></div>'
             + '<div class="wh-skel wh-skel-wide"></div>');
+    },
+
+    /** The chart skeleton a tile holds while its series is read: three bars
+     * stacked where the chart will draw. */
+    _chartSkeleton() {
+        return Warehouse._skeletonShell('chart', 'wh-skel-list',
+            '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-wide"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>');
     },
 
     /** The suggestions skeleton: the inbox's column header over three rows
@@ -450,7 +476,7 @@ const Warehouse = {
         return `<div class="wh-item" data-testid="dashboard-item" data-id="${Warehouse._attr(i.id)}" style="${style}">
       <span class="badge wh-chart">${Warehouse._esc(Warehouse._chartLabel(i.item_type))}</span>
       <span class="wh-title">${Warehouse._esc(i.title || i.name || '')}</span>
-      <div class="wh-item-chart" data-testid="chart" data-id="${Warehouse._attr(i.id)}">${Warehouse._chartNote('Loading data…')}</div>
+      <div class="wh-item-chart" data-testid="chart" data-id="${Warehouse._attr(i.id)}">${Warehouse._chartSkeleton()}</div>
       ${editorHtml}
       ${editBtn}
     </div>`;
@@ -570,27 +596,13 @@ const Warehouse = {
         return str.length > n ? `${str.slice(0, n - 1)}…` : str;
     },
 
-    /** Draw the grid again for a layout edit, carrying over the chart already
-     * drawn in every tile that survives the redraw: opening the editor takes
-     * a tile's series with it rather than sending the tile back to its loading
-     * placeholder. A tile whose chart is not drawn — still loading, or on a
-     * note — reads its own /data again. */
+    /** Draw the grid again for a layout edit — opening the editor, canceling
+     * it, saving it or failing to — with every tile back on its skeleton, and
+     * read every tile's series again, so a redraw never leaves a tile holding
+     * a chart or a busy mark that no read of its own answers. */
     _renderLayoutGrid(container, dashboards, items, layouts, editingId) {
-        const drawn = new Map();
-        for (const holder of container.querySelectorAll('[data-testid="chart"]')) {
-            if (holder.firstElementChild && !holder.querySelector('[data-testid="chart-note"]')) {
-                drawn.set(holder.getAttribute('data-id'), holder.innerHTML);
-            }
-        }
         container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, editingId);
-        const undrawn = [];
-        for (const holder of container.querySelectorAll('[data-testid="chart"]')) {
-            const kept = drawn.get(holder.getAttribute('data-id'));
-            if (kept) holder.innerHTML = kept;
-            else undrawn.push(holder.getAttribute('data-id'));
-        }
-        return Warehouse._fillCharts(container,
-            items.filter((i) => undrawn.includes(String(i.id))));
+        return Warehouse._fillCharts(container, items);
     },
 
     bindLayoutEditor(container, dashboards, items, layouts) {

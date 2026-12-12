@@ -6,9 +6,12 @@ const Drilldown = {
   /**
    * Display form of an API value for the table and the provenance line.
    * Numbers and numeric strings — including values that carry thousands
-   * separators such as "1,234" — render as grouped digits. Any other value
-   * is text and comes back verbatim (the caller inserts it as escaped
-   * text), so a value is never silently dropped.
+   * separators such as "1,234" — render as grouped digits. A numeric string
+   * is grouped from its own digits, never through a float: past a float's
+   * 15-odd significant digits that rewrites them, and past its range the
+   * value is not a number at all. Any other value is text and comes back
+   * verbatim (the caller inserts it as escaped text), so a value is never
+   * silently dropped.
    */
   _fmt(v) {
     if (v === null || v === undefined) return '—';
@@ -20,14 +23,41 @@ const Drilldown = {
     const s = String(v).trim();
     if (s === '') return '—';
     // Grouped decimal notation: 123,456.78 (optionally signed). Only a
-    // shape-valid numeric string is parsed, so text like "1,2,3" or "N/A"
+    // shape-valid numeric string is grouped, so text like "1,2,3" or "N/A"
     // is kept as-is rather than mangled or dropped.
-    const numeric = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/.test(s);
-    if (numeric) {
-      const num = Number(s.replace(/,/g, ''));
-      return num.toLocaleString('en-US', { maximumFractionDigits: 2 });
-    }
+    const decimal = /^([+-]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/.exec(s);
+    if (decimal) return this._groupDigits(decimal[2], decimal[3] || '', decimal[1] === '-');
     return s;
+  },
+
+  /** Grouped form of an exact decimal: its integer digits regrouped as
+   * text, with the carry of rounding its fraction to two digits folded back
+   * into them. Arbitrary precision throughout, so no digit is lost. */
+  _groupDigits(intDigits, fracDigits, negative) {
+    let whole = intDigits.replace(/,/g, '').replace(/^0+(?=\d)/, '');
+    let kept = fracDigits.slice(0, 2);
+    if (fracDigits.length > 2 && fracDigits[2] >= '5') {
+      const bumped = BigInt(kept.padEnd(2, '0')) + 1n;
+      if (bumped > 99n) {
+        whole = String(BigInt(whole) + 1n);
+        kept = '';
+      } else {
+        kept = String(bumped).padStart(2, '0');
+      }
+    }
+    const grouped = this._thousands(whole);
+    const tail = kept.replace(/0+$/, '');
+    return `${negative ? '-' : ''}${grouped}${tail ? `.${tail}` : ''}`;
+  },
+
+  /** A digit string with a separator in front of every group of three but
+   * the first, walked from the right so the first group may be short. */
+  _thousands(digits) {
+    const groups = [];
+    for (let end = digits.length; end > 0; end -= 3) {
+      groups.push(digits.slice(end > 3 ? end - 3 : 0, end));
+    }
+    return groups.reverse().join(',');
   },
 
   // The pane's error state: a fixed sentence, the failed read's message
@@ -43,6 +73,17 @@ const Drilldown = {
       `</div>`;
     body.querySelector('[data-testid="drilldown-retry"]')
       .addEventListener('click', () => this.open(id));
+  },
+
+  /** The one element the pane holds while an item's data read is out:
+   * bars only, so it carries no text, and aria-hidden while it stands in
+   * for the detail. */
+  _loadingSkeleton() {
+    return '<div class="wh-skel-list" data-testid="drilldown-loading" aria-hidden="true">'
+      + '<div class="wh-skel"></div>'
+      + '<div class="wh-skel wh-skel-wide"></div>'
+      + '<div class="wh-skel wh-skel-short"></div>'
+      + '</div>';
   },
 
   renderDetail(d) {
@@ -172,7 +213,8 @@ const Drilldown = {
     this._seq += 1;
     const seq = this._seq;
     this._markCurrent(id);
-    body.innerHTML = 'Loading...';
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = this._loadingSkeleton();
 
     ApiClient.get(`/dashboard-items/${encodeURIComponent(id)}/data`)
       .then((res) => {
@@ -180,6 +222,7 @@ const Drilldown = {
         // neither overwrite the pane's content for another item nor touch the
         // pane's state after it was closed.
         if (seq !== this._seq) return;
+        body.removeAttribute('aria-busy');
         if (!res.ok) {
           this._fail(res.error || 'Request failed', id);
           return;
@@ -188,6 +231,7 @@ const Drilldown = {
       })
       .catch((err) => {
         if (seq !== this._seq) return;
+        body.removeAttribute('aria-busy');
         this._fail(err.message || 'Unknown error', id);
       });
   },
@@ -198,7 +242,9 @@ const Drilldown = {
     this._seq += 1; // drop every in-flight /data response
     this._currentId = null;
     this._clearCurrent();
-    document.getElementById('drilldown-body').innerHTML = '';
+    const body = document.getElementById('drilldown-body');
+    body.removeAttribute('aria-busy');
+    body.innerHTML = '';
   },
 };
 
