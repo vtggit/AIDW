@@ -25,6 +25,16 @@ class SequenceRunStepPostgresRepository:
             row = cur.fetchone()
             return _row_to_dict(row) if row else None
 
+    def list_by_run_id(self, run_id: str) -> list[dict]:
+        """The step rows of one run, in the order they were recorded."""
+        with get_cursor() as cur:
+            cur.execute(
+                "SELECT * FROM sequence_run_steps "
+                "WHERE run_id = %s ORDER BY created_at ASC, id ASC",
+                (run_id,),
+            )
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
     def create(self, data: dict) -> dict:
         new_id = data.get("id", _generate_id())
         now = datetime.now(timezone.utc)
