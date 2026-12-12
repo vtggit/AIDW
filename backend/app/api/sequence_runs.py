@@ -12,7 +12,11 @@ from app.config import ENABLE_INAPI_EGRESS, INGEST_EXECUTOR
 from app.db.connection import get_cursor
 from app.models.sequence_runs import (
     SequenceRunCreate,
+    SequenceRunDetailResponse,
     SequenceRunResponse,
+)
+from app.repositories.sequence_run_steps_postgres_repository import (
+    SequenceRunStepPostgresRepository,
 )
 from app.repositories.sequence_runs_postgres_repository import (
     SequenceRunPostgresRepository,
@@ -23,11 +27,19 @@ from app.services.sequence_runs_service import SequenceRunService
 router = APIRouter(prefix="/api/sequence-runs", tags=["sequence-runs"])
 
 _repository = SequenceRunPostgresRepository()
+_step_repository = SequenceRunStepPostgresRepository()
 _service = SequenceRunService(repository=_repository)
 
 
 def get_service() -> SequenceRunService:
     return _service
+
+
+def _run_with_steps(entity: dict) -> SequenceRunDetailResponse:
+    """A run body plus its own step records, in the order they were recorded."""
+    return SequenceRunDetailResponse.model_validate(
+        {**entity, "steps": _step_repository.list_by_run_id(entity["id"])}
+    )
 
 
 @router.get("", response_model=list[SequenceRunResponse])
@@ -89,19 +101,28 @@ def create_sequence_run(
     return service.create_sequence_run(payload)
 
 
-@router.get("/{entity_id}", response_model=SequenceRunResponse)
+@router.get("/{entity_id}", response_model=SequenceRunDetailResponse)
 def get_sequence_run(
     entity_id: str,
     _user: AuthUser = Depends(require_authenticated_user),
     service: SequenceRunService = Depends(get_service),
 ):
+    """A sequence run and the step records it owns."""
+    # Postgres text cannot store NUL, so an id containing NUL bytes can never
+    # match a row — but psycopg2 refuses to quote such a parameter (ValueError,
+    # which would surface as a 500). Answer 404 like any other unknown id.
+    if "\x00" in entity_id:
+        raise HTTPException(
+            status_code=404,
+            detail=f"SequenceRun '{entity_id}' not found.",
+        )
     entity = service.get_sequence_run(entity_id)
     if entity is None:
         raise HTTPException(
             status_code=404,
             detail=f"SequenceRun '{entity_id}' not found.",
         )
-    return entity
+    return _run_with_steps(entity)
 
 
 @router.post("/{run_id}/execute")
@@ -114,8 +135,9 @@ def execute_run(
 
     INGEST_EXECUTOR=worker: nothing executes in the API — a pending,
     unclaimed run gets execute_requested_at stamped (kept when already
-    set) and answers 202 with the run, as GET /api/sequence-runs/{id}
-    returns it; the connector worker claims and executes it.
+    set) and answers 202 with the run and its steps — empty until the
+    worker claims it — as GET /api/sequence-runs/{id} returns them; the
+    connector worker claims and executes it.
     INGEST_EXECUTOR=inline: the run executes in the API, but only with
     ENABLE_INAPI_EGRESS true (503 naming both settings when off);
     processes steps in order, recording per-step state, and returns 200
@@ -191,8 +213,8 @@ def execute_run(
             )
         response.status_code = 202
         # The run body, serialized exactly as GET /api/sequence-runs/{id}
-        # returns it.
-        return SequenceRunResponse.model_validate(row)
+        # returns it — including the steps recorded so far.
+        return _run_with_steps(row)
 
     if not ENABLE_INAPI_EGRESS:
         raise HTTPException(

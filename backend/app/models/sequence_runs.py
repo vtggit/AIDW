@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field
 
+from app.models.sequence_run_steps import SequenceRunStepResponse
 from app.models.timestamps import AwareTimestamp
 
 
@@ -42,3 +43,13 @@ class SequenceRunResponse(BaseModel):
     finished_at: str | None = None
     created_at: str
     updated_at: str
+
+
+class SequenceRunDetailResponse(SequenceRunResponse):
+    """Response model for one sequence_run record together with its own steps.
+
+    ``steps`` carries the run's sequence_run_steps rows in the order they were
+    recorded, each serialized as GET /api/sequence-run-steps/{id} returns it.
+    """
+
+    steps: list[SequenceRunStepResponse] = Field(default_factory=list)

@@ -8871,6 +8871,7 @@
           "sequence-runs"
         ],
         "summary": "Get Sequence Run",
+        "description": "A sequence run and the step records it owns.",
         "operationId": "get_sequence_run_api_sequence_runs__entity_id__get",
         "parameters": [
           {
@@ -8905,7 +8906,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SequenceRunResponse"
+                  "$ref": "#/components/schemas/SequenceRunDetailResponse"
                 }
               }
             }
@@ -8929,7 +8930,7 @@
           "sequence-runs"
         ],
         "summary": "Execute Run",
-        "description": "Execute a pending sequence run.\n\nINGEST_EXECUTOR=worker: nothing executes in the API \u2014 a pending,\nunclaimed run gets execute_requested_at stamped (kept when already\nset) and answers 202 with the run, as GET /api/sequence-runs/{id}\nreturns it; the connector worker claims and executes it.\nINGEST_EXECUTOR=inline: the run executes in the API, but only with\nENABLE_INAPI_EGRESS true (503 naming both settings when off);\nprocesses steps in order, recording per-step state, and returns 200\nwith the final run state even if steps failed.\nReturns 409 for a run that is not pending or already claimed, 404 for\nan unknown run.",
+        "description": "Execute a pending sequence run.\n\nINGEST_EXECUTOR=worker: nothing executes in the API \u2014 a pending,\nunclaimed run gets execute_requested_at stamped (kept when already\nset) and answers 202 with the run and its steps \u2014 empty until the\nworker claims it \u2014 as GET /api/sequence-runs/{id} returns them; the\nconnector worker claims and executes it.\nINGEST_EXECUTOR=inline: the run executes in the API, but only with\nENABLE_INAPI_EGRESS true (503 naming both settings when off);\nprocesses steps in order, recording per-step state, and returns 200\nwith the final run state even if steps failed.\nReturns 409 for a run that is not pending or already claimed, 404 for\nan unknown run.",
         "operationId": "execute_run_api_sequence_runs__run_id__execute_post",
         "parameters": [
           {
@@ -14908,6 +14909,97 @@
         ],
         "title": "SequenceRunCreate",
         "description": "Request model for creating a sequence_run."
+      },
+      "SequenceRunDetailResponse": {
+        "properties": {
+          "triggered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered By"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sequence_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceRunStepResponse"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SequenceRunDetailResponse",
+        "description": "Response model for one sequence_run record together with its own steps.\n\n``steps`` carries the run's sequence_run_steps rows in the order they were\nrecorded, each serialized as GET /api/sequence-run-steps/{id} returns it."
       },
       "SequenceRunResponse": {
         "properties": {
