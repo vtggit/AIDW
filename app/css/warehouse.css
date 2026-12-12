@@ -55,6 +55,14 @@
     color: var(--accent);
 }
 
+/* A count with no number in it — while its list's read is out, and after a
+   failed read — shows nothing, so the badge and the chip never paint an
+   empty pill. */
+.wh-count:empty,
+.wh-filter-count:empty {
+    display: none;
+}
+
 .wh-cards {
     display: flex;
     flex-direction: column;
@@ -222,6 +230,59 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow);
+}
+
+/* The bars a skeleton row carries, one per grid column, filling the cell
+   instead of keeping the standalone bar's own margins. */
+.wh-skel-row,
+.wh-skel-pii-row {
+    display: grid;
+    gap: var(--space-3);
+    align-items: center;
+    min-height: var(--row-min);
+    padding: var(--space-2) var(--space-5);
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.wh-skel-row {
+    grid-template-columns: var(--sug-cols);
+}
+
+.wh-skel-pii-row {
+    grid-template-columns: var(--pii-cols);
+}
+
+/* A skeleton dataset group: its header bar, then its rows of bars. */
+.wh-skel-group {
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.wh-skel-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: var(--touch-min);
+    padding: var(--space-2) var(--space-5);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.wh-skel-row .wh-skel,
+.wh-skel-pii-row .wh-skel,
+.wh-skel-group-head .wh-skel {
+    width: 100%;
+    margin: 0;
+}
+
+/* The shell a list's rows of bars sit in, stacked in the region's own
+   column. */
+.wh-skel-rows,
+.wh-skel-groups {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
 }
 
 @keyframes wh-skel-pulse {

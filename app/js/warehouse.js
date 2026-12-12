@@ -21,6 +21,16 @@
  * list's.  A read that answers replaces the note.  A failed
  * /dashboard-item-layouts read is not one of the dashboards list's reads
  * and never fills its note.
+ *
+ * While a list's reads are out its region carries aria-busy="true", which
+ * every answer removes whatever it is.  With no row of the list on screen
+ * — nothing yet, its empty state or its error note — the region holds
+ * skeleton bars instead (one aria-hidden element, data-testid
+ * "<name>-loading", no text) in the list's layout, and the list's counts —
+ * its badge and its chips' own counts — hold no number then, nor after a
+ * failed read, whose PII category chips go with them.  Rows already on
+ * screen (a re-read after a PII confirm or dismiss) stay, and with them the
+ * region's scroll position, until the answer replaces them.
  */
 const Warehouse = {
     async init() {
@@ -78,8 +88,15 @@ const Warehouse = {
     async loadInbox() {
         const el = document.getElementById('inbox');
         if (!el) return;
+        el.setAttribute('aria-busy', 'true');
+        if (!el.querySelector('[data-testid="suggestion"]')) {
+            this._clearSuggestionCounts();
+            el.innerHTML = Warehouse._suggestionsSkeleton();
+        }
         const res = await ApiClient.get('/suggestions');
+        el.removeAttribute('aria-busy');
         if (!res.ok) {
+            this._clearSuggestionCounts();
             el.replaceChildren(this._buildListErrorNote(
                 'suggestions',
                 'Could not load suggestions.',
@@ -101,11 +118,16 @@ const Warehouse = {
     async loadDashboards() {
         const el = document.getElementById('dashboards');
         if (!el) return;
+        el.setAttribute('aria-busy', 'true');
+        if (!el.querySelector('[data-testid="dashboard"]')) {
+            el.innerHTML = Warehouse._dashboardsSkeleton();
+        }
         const [dRes, iRes, lRes] = await Promise.all([
             ApiClient.get('/dashboards'),
             ApiClient.get('/dashboard-items'),
             ApiClient.get('/dashboard-item-layouts'),
         ]);
+        el.removeAttribute('aria-busy');
         if (!dRes.ok || !iRes.ok) {
             // A layouts failure is not one of the list's reads: the note
             // reflects only the dashboards and dashboard items reads, in
@@ -127,8 +149,9 @@ const Warehouse = {
     },
 
     /**
-     * Fetch each item's chart series and fill its placeholder, item by item. Runs
-     * after EVERY dashboards render (innerHTML replaces the nodes), so it must
+     * Fetch each item's chart series and fill its placeholder, item by item.
+     * Runs after every render that leaves a placeholder behind (a layout edit
+     * carries the drawn charts over — see _renderLayoutGrid), so it must
      * tolerate re-entry and nodes that were re-rendered underneath a slow
      * response — a stale fill is simply dropped.
      */
@@ -222,6 +245,48 @@ const Warehouse = {
             + '</div>';
     },
 
+    /** The one element a list's skeleton sits in: bars only, so it carries
+     * no text, and aria-hidden while it stands in for the list. */
+    _skeletonShell(name, cls, bars) {
+        return '<div class="' + cls + '" data-testid="' + name + '-loading" aria-hidden="true">'
+            + bars + '</div>';
+    },
+
+    /** The dashboards skeleton: one card of bars, the shape the grid fills
+     * with dashboard cards. */
+    _dashboardsSkeleton() {
+        return Warehouse._skeletonShell('dashboards', 'wh-skel-card',
+            '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-wide"></div>');
+    },
+
+    /** The suggestions skeleton: the inbox's column header over three rows
+     * of bars, a bar per column, in the row layout. The header stands
+     * beside the skeleton element, which holds bars only. */
+    _suggestionsSkeleton() {
+        const bar = '<div class="wh-skel"></div>';
+        const row = '<div class="wh-skel-row">' + bar + bar + bar + bar + bar + '</div>';
+        return Warehouse._inboxHead()
+            + Warehouse._skeletonShell('suggestions', 'wh-skel-rows', row + row + row);
+    },
+
+    /** The PII skeleton: two dataset groups of bars, each a group header
+     * bar with two rows of bars under it. */
+    _piiSkeleton() {
+        const head = '<div class="wh-skel-group-head">'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '</div>';
+        const row = '<div class="wh-skel-pii-row">'
+            + '<div class="wh-skel"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '<div class="wh-skel wh-skel-short"></div>'
+            + '</div>';
+        const group = '<div class="wh-skel-group">' + head + row + row + '</div>';
+        return Warehouse._skeletonShell('pii', 'wh-skel-groups', group + group);
+    },
+
     /**
      * Render #inbox from the cached suggestions: the sticky column header,
      * then the rows for the active confidence filter (highest confidence
@@ -251,6 +316,18 @@ const Warehouse = {
                 ? '<div class="wh-sug-empty" data-testid="inbox-empty-filter"><p class="wh-sug-empty-copy">No suggestions at this confidence.</p></div>'
                 : Warehouse._inboxEmpty());
         el.innerHTML = Warehouse._inboxHead() + body;
+    },
+
+    /** The suggestions' counts — the #inbox-count badge and the four
+     * confidence chips' own counts — hold no number while the list is not on
+     * screen; _renderInbox() refills them when it shows. */
+    _clearSuggestionCounts() {
+        const ids = ['inbox-count', 'filter-all-count', 'filter-high-count',
+            'filter-medium-count', 'filter-low-count'];
+        for (const id of ids) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = '';
+        }
     },
 
     /** A confidence chip narrows the list client-side: no request is sent. */
@@ -381,9 +458,13 @@ const Warehouse = {
 
     // ---- chart rendering (pure; SVG built in-house, values escaped/coerced) --
 
-    /** Dispatch a /data payload to the item_type's renderer. */
+    /** Dispatch a /data payload to the item_type's renderer. A sampled series
+     * can hold holes — a null entry where a sampled row carried neither a
+     * label nor a value — and a hole is no point to draw: it is dropped and
+     * the rest of the series renders. */
     renderChart(d) {
-        const series = Array.isArray(d.series) ? d.series : [];
+        const series = (Array.isArray(d.series) ? d.series : [])
+            .filter((p) => p !== null && typeof p === 'object');
         if (!series.length) return Warehouse._chartNote('No data in the sample.');
         const meta = Warehouse._chartMeta(d, series);
         // v2 (#259): bar-shaped items delegate to the labeled full-size renderer when
@@ -489,6 +570,29 @@ const Warehouse = {
         return str.length > n ? `${str.slice(0, n - 1)}…` : str;
     },
 
+    /** Draw the grid again for a layout edit, carrying over the chart already
+     * drawn in every tile that survives the redraw: opening the editor takes
+     * a tile's series with it rather than sending the tile back to its loading
+     * placeholder. A tile whose chart is not drawn — still loading, or on a
+     * note — reads its own /data again. */
+    _renderLayoutGrid(container, dashboards, items, layouts, editingId) {
+        const drawn = new Map();
+        for (const holder of container.querySelectorAll('[data-testid="chart"]')) {
+            if (holder.firstElementChild && !holder.querySelector('[data-testid="chart-note"]')) {
+                drawn.set(holder.getAttribute('data-id'), holder.innerHTML);
+            }
+        }
+        container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, editingId);
+        const undrawn = [];
+        for (const holder of container.querySelectorAll('[data-testid="chart"]')) {
+            const kept = drawn.get(holder.getAttribute('data-id'));
+            if (kept) holder.innerHTML = kept;
+            else undrawn.push(holder.getAttribute('data-id'));
+        }
+        return Warehouse._fillCharts(container,
+            items.filter((i) => undrawn.includes(String(i.id))));
+    },
+
     bindLayoutEditor(container, dashboards, items, layouts) {
         if (container._boundLayoutEditor) return;
         container._boundLayoutEditor = true;
@@ -500,10 +604,9 @@ const Warehouse = {
                 if (['edit-layout', 'save-layout', 'cancel-layout'].includes(action)) {
                     e.stopPropagation();
                     if (action === 'edit-layout') {
-                        container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, btn.closest('.wh-item').dataset.id);
+                        await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, btn.closest('.wh-item').dataset.id);
                     } else if (action === 'cancel-layout') {
-                        container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, null);
-                        await Warehouse._fillCharts(container, items);
+                        await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
                     } else if (action === 'save-layout') {
                         const tileEl = btn.closest('.wh-item');
                         const itemId = tileEl.dataset.id;
@@ -520,11 +623,9 @@ const Warehouse = {
                                 layouts[existingIdx].grid_col_start = res.data.grid_col_start;
                                 layouts[existingIdx].grid_col_span = res.data.grid_col_span;
                                 layouts[existingIdx].grid_row_span = res.data.grid_row_span;
-                                container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, null);
-                                await Warehouse._fillCharts(container, items);
+                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
                             } else {
-                                container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, itemId);
-                                await Warehouse._fillCharts(container, items);
+                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, itemId);
                             }
                         } else {
                             const itemObj = items.find(i => i.id === itemId);
@@ -533,11 +634,9 @@ const Warehouse = {
                             res = await ApiClient.post('/dashboard-item-layouts', body);
                             if (res.ok) {
                                 layouts.unshift(res.data);
-                                container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, null);
-                                await Warehouse._fillCharts(container, items);
+                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
                             } else {
-                                container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, itemId);
-                                await Warehouse._fillCharts(container, items);
+                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, itemId);
                             }
                         }
                     }
@@ -596,6 +695,16 @@ const Warehouse = {
 
     // ---- PII flags review ---------------------------------------------------
 
+    /** The PII counts — the #pii-count badge and the category chips — hold no
+     * number while the list is not on screen; _renderPii() refills them, the
+     * chips included, when it shows. */
+    _clearPiiCounts() {
+        const badge = document.getElementById('pii-count');
+        if (badge) badge.textContent = '';
+        const chips = document.querySelector('[data-testid="pii-filters"]');
+        if (chips) chips.innerHTML = '';
+    },
+
     /**
      * Fetch pending PII flags (plus the dataset and field name maps) and render
      * the panel. Only 'flagged' rows are pending — confirmed/dismissed/stale
@@ -605,12 +714,19 @@ const Warehouse = {
     async loadPiiFlags() {
         const el = document.getElementById('pii-inbox');
         if (!el) return;
+        el.setAttribute('aria-busy', 'true');
+        if (!el.querySelector('[data-testid="pii-flag"]')) {
+            this._clearPiiCounts();
+            el.innerHTML = Warehouse._piiSkeleton();
+        }
         const [fRes, dRes, dfRes] = await Promise.all([
             ApiClient.get('/pii-flags'),
             ApiClient.get('/datasets'),
             ApiClient.get('/discovered-fields'),
         ]);
+        el.removeAttribute('aria-busy');
         if (!fRes.ok || !dRes.ok || !dfRes.ok) {
+            this._clearPiiCounts();
             el.replaceChildren(this._buildListErrorNote(
                 'pii',
                 'Could not load PII flags.',
