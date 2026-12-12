@@ -156,6 +156,21 @@ const SequenceRuns = {
     return note;
   },
 
+  /**
+   * The block's skeleton rows while a runs read is out and no runs of
+   * the read's sequence are on screen: one .wh-skel-list element (the
+   * given test id, aria-hidden) holding three .wh-skel bars and no
+   * text, so the block never empties and refills.  It carries no
+   * control.
+   */
+  _skeletonRows(testId) {
+    return '<div class="wh-skel-list" data-testid="' + testId + '" aria-hidden="true">'
+      + '<div class="wh-skel"></div>'
+      + '<div class="wh-skel wh-skel-short"></div>'
+      + '<div class="wh-skel wh-skel-wide"></div>'
+      + '</div>';
+  },
+
   async init() {
     const container = document.querySelector('[data-panel="sequence-runs"]');
     if (!container) return;
@@ -170,6 +185,14 @@ const SequenceRuns = {
     // response from an earlier click must not overwrite the runs of a
     // row chosen afterwards.
     let selectionToken = 0;
+
+    // The id of the sequence whose run rows are on screen, or null
+    // (the pre-selection prompt, the skeleton rows, the "No runs yet"
+    // line or the failed read's note): a read of that same sequence's
+    // runs keeps the rows — with their Execute button — on screen
+    // until the answer; any other read goes to the heading and the
+    // skeleton rows.
+    let runsOnScreenId = null;
 
     // The runs block's one error line: the message is set as text (the
     // server's message is untrusted) and an earlier press's line is
@@ -213,19 +236,44 @@ const SequenceRuns = {
     // the heading, the history and the Execute button for an admin —
     // or, when the read fails, the heading and the failed read's note
     // after it, whose Retry reads this same sequence's runs again, and
-    // not its flow.  The read on a choice and the read its note's
-    // Retry re-sent are both owned by `token`, the choice that started
-    // them, so a later choice still supersedes an earlier read's
-    // answer.
+    // not its flow.  While a read is out the block carries
+    // aria-busy="true", set only for the latest selection token; with
+    // no runs of the read's sequence on screen — the prompt, another
+    // sequence's runs, the empty line or the note — it holds the
+    // heading and the skeleton rows, and the same sequence's runs
+    // stay, with their Execute button, until the answer.  The answer
+    // to the latest read removes the busy mark whatever it is; the
+    // read on a choice and the read its note's Retry re-sent are both
+    // owned by `token`, the choice that started them, so a later
+    // choice still supersedes an earlier read's answer.
     const loadRuns = async (id, token) => {
+      // The block's loading state: the busy mark goes on only for the
+      // latest selection token, and the heading with the skeleton
+      // rows replace everything that is not the read's sequence's
+      // runs already on screen, which stay until the answer.
+      if (token === selectionToken) {
+        container.setAttribute('aria-busy', 'true');
+        const sameRunsOnScreen =
+          runsOnScreenId !== null &&
+          runsOnScreenId === id &&
+          container.querySelector('[data-testid="run-row"]') !== null;
+        if (!sameRunsOnScreen) {
+          container.innerHTML = runsHeading + this._skeletonRows('runs-loading');
+        }
+      }
       // Ask the server for this sequence's runs (its sequence_id,
       // URL-encoded); the client-side filter below stays as a guard.
       const res = await ApiClient.get(
         '/sequence-runs?sequence_id=' + encodeURIComponent(id)
       );
-      // A later row selection superseded this response: drop it.
+      // A later row selection superseded this response: drop it — it
+      // neither fills the block nor clears its busy mark.
       if (token !== selectionToken) return;
+      // The answer to the latest read removes the busy mark, whatever
+      // the answer is.
+      container.removeAttribute('aria-busy');
       if (!res.ok) {
+        runsOnScreenId = null;
         container.innerHTML = runsHeading;
         container.appendChild(this._buildLoadNote(res.error, () => loadRuns(id, token)));
         return;
@@ -242,6 +290,9 @@ const SequenceRuns = {
         html += `<button data-testid="sequence-execute" data-requires-role="admin">Execute</button>`;
       }
       container.innerHTML = html;
+      // The "No runs yet" line is not the sequence's runs on screen:
+      // a re-read of it goes to the skeleton rows.
+      runsOnScreenId = filteredRuns.length > 0 ? id : null;
 
       // Bind execute click
       const executeBtn = container.querySelector('[data-testid="sequence-execute"]');
@@ -308,6 +359,7 @@ const SequenceRuns = {
 
         // Render heading + steps + re-render history
         redrawContent(this.renderRunSteps(finalRun.steps || []), history.concat([finalRun]));
+        runsOnScreenId = id;
 
         // Poll until terminal
         const effectiveStatus = this._effectiveStatus(finalRun.status);
@@ -352,6 +404,7 @@ const SequenceRuns = {
           // The finished run stays listed, with its new status, after
           // the runs read before the press.
           redrawContent(this.renderRunSteps(polledRun.steps || []), history.concat([polledRun]));
+          runsOnScreenId = id;
           return 'done';
         };
 
