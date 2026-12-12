@@ -474,6 +474,20 @@
     overflow-wrap: anywhere;
 }
 
+/* The card's marks: it is chosen with the pointer or the keyboard, so it
+   shows the pointer cursor, and the chosen one carries a light accent
+   tint (the accent token mixed into the surface token, as the chosen
+   pipeline row has) with the design system's 3 px accent bar at its
+   start edge, so the mark never rests on the tint alone. */
+.wizard-card {
+    cursor: pointer;
+}
+
+.wizard-card[aria-current="true"] {
+    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface) 88%);
+    box-shadow: inset 3px 0 0 0 var(--color-accent);
+}
+
 /* A step's or a flow's name (and key) sits in the row's spans. */
 .wizard-row span {
     overflow-wrap: anywhere;
