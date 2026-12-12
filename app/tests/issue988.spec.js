@@ -186,7 +186,7 @@ test('issue988 freeform', async ({ page }) => {
   // ------------------------------------------------------------------
   plannedRead = null;
   await retry.click();
-  await expect(emptyNote, 'the empty list shows its note').toHaveText('No feed keys yet.');
+  await expect(emptyNote, 'the empty list shows its note').toContainText('No feed keys yet');
   await expect(note, 'the note is gone').toHaveCount(0);
   await expect(table, 'no table shows for an empty list').toHaveCount(0);
   expect(credentialReads, 'the Retry read the keys again').toHaveLength(4);

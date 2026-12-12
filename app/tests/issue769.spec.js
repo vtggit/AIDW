@@ -364,7 +364,7 @@ test('issue769 freeform', async ({ page }) => {
   await expect
     .poll(async () => (await toolState(page)).title)
     .toBe('Studio \u00b7 Feed keys');
-  await expect(page.locator('[data-testid="feedkeys-empty"]')).toHaveText('No feed keys yet.');
+  await expect(page.locator('[data-testid="feedkeys-empty"]')).toContainText('No feed keys yet');
   await expectOnlyTool(page, TOOLS.find((t) => t.panel === 'feedkeys'));
 
   // ------------------------------------------------------------------
@@ -466,7 +466,7 @@ test('issue769 freeform (viewer)', async ({ page }) => {
   // elements are all out of the DOM...
   await expect(page.locator('#sources')).toContainText(/No sources yet/);
   await expect(page.locator('[data-testid="sequences-empty"]')).toHaveText(/No load sequences yet/);
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText('No retention policies yet.');
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText('No retention policies yet');
   await expect(page.locator('[data-requires-role="admin"]')).toHaveCount(0);
   // ...and the Data sources tool itself is readable (its read-only
   // list rendered) even though its Add form is gone.

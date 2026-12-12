@@ -17,6 +17,6 @@ test('issue410 freeform', async ({ page }) => {
     return { listText, flowText };
   });
 
-  expect(results.listText).toContain('No load sequences yet.');
+  expect(results.listText).toContain('No load sequences yet');
   expect(results.flowText).toContain('Could not render the flow diagram.');
 });

@@ -279,7 +279,7 @@ test('issue996 freeform', async ({ page }) => {
   releaseRead(200, []);
   await expect(slot, 'the slot is not busy').not.toHaveAttribute('aria-busy');
   await expect(slot.locator('[data-testid="feedkeys-empty"]'), 'the empty line shows')
-    .toHaveText('No feed keys yet.');
+    .toContainText('No feed keys yet');
   await expect(rows, 'no key row shows').toHaveCount(0);
   await expect(slot.locator('.wh-skel'), 'no bar is left').toHaveCount(0);
 

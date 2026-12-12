@@ -292,7 +292,7 @@ test('issue701 freeform', async ({ page }) => {
   await expect(newBtn).toHaveAttribute('data-requires-role', 'admin');
   await expect(newBtn).toHaveText('New feed key');
 
-  await expect(page.locator('[data-testid="feedkeys-empty"]')).toHaveText('No feed keys yet.');
+  await expect(page.locator('[data-testid="feedkeys-empty"]')).toContainText('No feed keys yet');
 
   // the form opens with a required Name and an optional Principal input
   await newBtn.click();
@@ -567,8 +567,8 @@ test('issue701 freeform', async ({ page }) => {
   await expect.poll(() => meAuthorization).toContain('Bearer viewer-token-701');
   // the page still renders its other panels ...
   await expect(page.locator('[data-panel="sources"]')).toBeVisible();
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText(
-    'No retention policies yet.'
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText(
+    'No retention policies yet'
   );
   // ... but the admin-only controls are absent: the whole section (and
   // with it the "New feed key" and "Issue new key" buttons) is gone

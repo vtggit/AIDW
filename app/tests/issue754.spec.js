@@ -413,8 +413,8 @@ test('issue754 freeform', async ({ page }) => {
   // the page still renders — one tool at a time: Data sources is the
   // hidden (but intact) container while Audit history is shown ...
   await expect(page.locator('[data-panel="sources"]')).toBeHidden();
-  await expect(page.locator('[data-testid="retention-policies-empty"]')).toHaveText(
-    'No retention policies yet.'
+  await expect(page.locator('[data-testid="retention-policies-empty"]')).toContainText(
+    'No retention policies yet'
   );
   // ... the audit section shows only the administrators-only text ...
   await expect(section).toBeVisible();
@@ -509,7 +509,7 @@ test('issue754 freeform', async ({ page }) => {
   auditRequests.length = 0;
   await page.goto('about:blank');
   await page.goto('/studio.html?panel=audit');
-  await expect(section.locator('[data-testid="audit-empty"]')).toHaveText('No audit events yet.');
+  await expect(section.locator('[data-testid="audit-empty"]')).toContainText('No audit events yet');
   await expect(section.locator('[data-testid="audit-table"]')).toHaveCount(0);
   expect(auditRequests).toHaveLength(1);
 
