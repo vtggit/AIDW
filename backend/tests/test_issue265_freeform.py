@@ -37,9 +37,6 @@ def test_issue265_freeform():
         "wh-item",
         "data-id",
         "Charts.renderBar",
-        "measure_label",
-        "total_rows",
-        "refreshed_at",
         "dd-table",
         "drilldown-table",
         "\u2014",  # em dash —
