@@ -55,10 +55,13 @@ const Wizard = {
 
   _applyAdminGating() {
     if (Auth.isAdmin()) return;
-    ['wizard-create-def-btn', 'wizard-create-step-btn', 'wizard-create-flow-btn'].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.remove();
-    });
+    // The admin-only controls (each block's authoring form, the
+    // Generate block, a row's Delete button) carry the mark, so the
+    // gate takes every marked element out of the panel — removed,
+    // never hidden — and no marked element is left bound or visible.
+    const panel = document.querySelector('[data-panel="wizard"]');
+    if (!panel) return;
+    panel.querySelectorAll('[data-requires-role="admin"]').forEach((el) => el.remove());
   },
 
   _bindEvents() {
@@ -318,7 +321,7 @@ const Wizard = {
         <span>${this._esc(step.name)}</span>
         <span>${this._esc(step.step_key)}</span>
         <span>${this._esc(step.step_type)}</span>
-        <button class="delete-step-btn" data-id="${this._esc(step.id)}">Delete</button>
+        <button class="delete-step-btn" data-requires-role="admin" data-id="${this._esc(step.id)}">Delete</button>
       </div>
     `;
   },
@@ -340,6 +343,9 @@ const Wizard = {
       html += this._renderStepRow(step);
     }
     container.innerHTML = html;
+    // A row's Delete button is admin-only: for a user without the
+    // role it leaves the panel before any handler is bound to it.
+    this._applyAdminGating();
     container.querySelectorAll('.delete-step-btn').forEach((btn) => {
       btn.addEventListener('click', () => this.deleteStep(btn.dataset.id));
     });
@@ -406,7 +412,7 @@ const Wizard = {
         <span>${this._esc(flow.flow_key)}</span>
         <span>${this._esc(flow.source_step)} → ${this._esc(flow.target_step)}</span>
         <span>${defaultMarker}</span>
-        <button class="delete-flow-btn" data-id="${this._esc(flow.id)}">Delete</button>
+        <button class="delete-flow-btn" data-requires-role="admin" data-id="${this._esc(flow.id)}">Delete</button>
       </div>
     `;
   },
@@ -426,6 +432,9 @@ const Wizard = {
       html += this._renderFlowRow(flow);
     }
     container.innerHTML = html;
+    // A row's Delete button is admin-only: for a user without the
+    // role it leaves the panel before any handler is bound to it.
+    this._applyAdminGating();
     container.querySelectorAll('.delete-flow-btn').forEach((btn) => {
       btn.addEventListener('click', () => this.deleteFlow(btn.dataset.id));
     });

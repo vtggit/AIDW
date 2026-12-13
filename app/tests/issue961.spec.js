@@ -22,8 +22,8 @@
 // page the production way for a role 'user' non-admin after a full
 // reload: the token in the URL hash (#access_token=...&state=ca-boot, the
 // state stored first by an init script), /api/auth/config and
-// /api/auth/me mocked for that user — the page still renders its labeled
-// fields while the wizard's admin-only create buttons are absent.
+// /api/auth/me mocked for that user — the page still renders, with the
+// wizard's labeled forms and its admin-only create buttons absent.
 
 const { test, expect } = require('@playwright/test');
 
@@ -217,10 +217,11 @@ test('issue961 freeform', async ({ page }) => {
   expect(await page.evaluate(() => sessionStorage.getItem('aicrm_token'))).toBe(VIEWER_TOKEN);
   expect(await page.evaluate(() => sessionStorage.getItem('aicrm_oidc_state'))).toBeNull();
 
-  // The page still renders: the wizard's labeled fields are visible, and
-  // the admin-only create buttons left the DOM with the role gate.
-  await expect(page.locator('label[for="wizard-def-name"]')).toBeVisible();
-  await expect(page.locator('label:has(#wizard-flow-default)')).toBeVisible();
+  // The page still renders: the wizard's admin-only controls — the
+  // labeled forms and the create buttons — left the DOM with the
+  // role gate.
+  await expect(page.locator('label[for="wizard-def-name"]')).toHaveCount(0);
+  await expect(page.locator('label:has(#wizard-flow-default)')).toHaveCount(0);
   for (const id of ADMIN_ONLY_IDS) {
     await expect(page.locator(`#${id}`)).toHaveCount(0);
   }

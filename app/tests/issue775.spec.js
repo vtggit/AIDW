@@ -397,10 +397,10 @@ test('issue775 freeform (viewer)', async ({ page }) => {
     await expect(page.locator('[data-panel="feedkeys"]')).toHaveCount(0);
     await expect(page.locator('#source-form')).toHaveCount(0);
 
-    // ...and the rest of the wizard still renders: the definition card and the controls
-    // a non-admin may use.
+    // ...and the rest of the wizard still renders: the definition card, while the
+    // admin-only Generate button is gone.
     await expect(page.locator('#wizard-definitions .wizard-card', { hasText: 'Onboarding' })).toBeVisible();
-    await expect(page.locator('[data-testid="wizard-generate"]')).toBeVisible();
+    await expect(page.locator('[data-testid="wizard-generate"]')).toHaveCount(0);
 
     // A full reload, booted the production way again: the PII panel still renders for the
     // non-admin, and its reads carry the hash-migrated token as Bearer.
