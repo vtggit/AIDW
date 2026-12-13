@@ -1,0 +1,310 @@
+/* Process wizard (Studio) — the definitions list and, for the chosen
+ * definition, its steps, flows and generated diagram in two panes, on
+ * the design tokens (app/css/tokens.css):
+ *
+ *   • at 901 px and up, while the wizard is the tool shown (the
+ *     section's hidden attribute, the shell's visibility mechanism,
+ *     read with :has() as the sibling tools do, css/sources.css), the
+ *     tool fits the window: the document and the main .aidw-scroll
+ *     region do not scroll — the new-definition form stays at the top
+ *     of the list pane and the definitions scroll below it, and the
+ *     detail pane, the wider of the two, scrolls on its own
+ *   • at 900 px and below the panes stack and the page may scroll
+ *     vertically but never sideways
+ *   • at every width a form's fields are label-over-control, as many
+ *     to a line as fit; a field and a button are at least --touch-min
+ *     tall and a step's or a flow's row at least --row-min
+ *
+ * Colours, radii and spacing come from tokens.css only — no raw colour
+ * values.
+ */
+
+/* The wizard's touch and row minima resolve on the split: with the
+ * tokens they carry their values, and a build without the tokens still
+ * gives the wizard's fields, buttons, step rows and flow rows their
+ * 44 px / 52 px floors. */
+.wz-split {
+    --touch-min: 44px;
+    --row-min: 52px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+}
+
+/* The panes: bordered, rounded surfaces — side by side from 901 px up
+ * (the desktop fit below), stacked below it. */
+.wz-list-pane,
+.wz-detail-pane {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.wz-split .wz-block {
+    min-width: 0;
+    margin: 0;
+}
+
+/* --- The forms: label-over-control fields, as many to a line as fit
+ * -------------------------------------------------------------- */
+
+.wz-split .wz-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: var(--space-2) var(--space-3);
+    margin: 0;
+}
+
+.wz-split .wz-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.wz-split .wz-field > label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--color-ink-secondary);
+}
+
+.wz-split .wz-form input[type="text"],
+.wz-split .wz-form input[type="number"],
+.wz-split .wz-form select {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+}
+
+.wz-split .wz-form input::placeholder {
+    color: var(--color-ink-secondary);
+}
+
+/* The Default flow's label wraps its checkbox, so it reads as a field
+ * label of its own: full height, ink text. */
+.wz-split .wz-field > label.wz-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-min);
+    font-size: 0.875rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--color-ink);
+    cursor: pointer;
+}
+
+.wz-split .wz-check input[type="checkbox"] {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--color-accent);
+}
+
+/* A form's create button spans its line, at its start. */
+.wz-split .wz-form > .btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+
+/* --- The buttons: the wizard's create and Delete buttons, the
+ * downloads and the retries — styled once, scoped to the split ---- */
+
+.wz-split .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--touch-min);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.wz-split .btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.wz-split .btn-secondary {
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-ink);
+}
+
+.wz-split .btn-secondary:hover:not(:disabled) {
+    border-color: var(--color-accent);
+    background: var(--color-accent-pale);
+    color: var(--color-accent);
+}
+
+/* A shared .btn-sm's small padding and type may shrink a control; the
+ * min-height this button takes from .btn keeps the 44 px floor. */
+.wz-split .btn-sm {
+    padding: 0 var(--space-3);
+    font-size: 0.8125rem;
+}
+
+.wz-split .btn-primary {
+    border: 1px solid var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-contrast);
+}
+
+.wz-split .btn-primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-accent) 88%, var(--color-ink) 12%);
+}
+
+/* --- The rows: a step's and a flow's row, at least --row-min tall
+ * -------------------------------------------------------------- */
+
+.wz-split .wizard-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    min-height: var(--row-min);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    margin-bottom: var(--space-2);
+    min-width: 0;
+}
+
+.wz-split .wizard-row > span {
+    min-width: 0;
+    font-size: 0.875rem;
+    color: var(--color-ink);
+}
+
+/* A row's Delete button sits at the row's end edge. */
+.wz-split .wizard-row .btn {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+/* --- The definition cards --------------------------------------- */
+
+.wz-split .wizard-card {
+    min-width: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    margin-bottom: var(--space-2);
+}
+
+.wz-split .wizard-card h3 {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.wz-split .wizard-card p {
+    margin: var(--space-1) 0 0;
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
+}
+
+/* --- Desktop fit: the tool fills the window ----------------------
+ *
+ * Only while the shell shows the wizard section (its container carries
+ * no hidden attribute) does the main region lock to the viewport
+ * height, so the document and the main region cannot scroll — the
+ * definitions scroll under the new-definition form in the list pane,
+ * and the detail pane scrolls on its own. */
+@media (min-width: 901px) {
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden])) {
+        height: 100%;
+        padding: 0;
+        gap: 0;
+        overflow: hidden;
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-card);
+        overflow: hidden;
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wh-panel-head {
+        flex: 0 0 auto;
+        padding: var(--space-4) var(--space-5) var(--space-3);
+        border-bottom: 1px solid var(--color-border-subtle);
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split {
+        flex: 1 1 auto;
+        min-height: 0;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        padding: var(--space-4);
+    }
+
+    /* The list pane: its block fills the pane, the form holds the
+     * top, the definitions scroll below it. */
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split > .wz-list-pane {
+        min-height: 0;
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split > .wz-list-pane > .wz-block {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split > .wz-list-pane > .wz-block > .wz-form {
+        flex: 0 0 auto;
+    }
+
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split > .wz-list-pane > .wz-block > #wizard-definitions {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        margin-top: var(--space-3);
+    }
+
+    /* The detail pane: the wider one; it scrolls on its own. */
+    main.wh-main:has(> section.wh-panel[data-panel="wizard"]:not([hidden]))
+        > section.wh-panel[data-panel="wizard"] > .wz-split > .wz-detail-pane {
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+}
