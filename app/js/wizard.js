@@ -62,7 +62,13 @@ const Wizard = {
   },
 
   _bindEvents() {
-    document.getElementById('wizard-create-def-btn')?.addEventListener('click', () => this.createDefinition());
+    // The create-definition control comes on with its handler: the
+    // page's initial HTML leaves it off until then.
+    const defBtn = document.getElementById('wizard-create-def-btn');
+    if (defBtn) {
+      defBtn.addEventListener('click', () => this.createDefinition());
+      defBtn.disabled = false;
+    }
     document.getElementById('wizard-create-step-btn')?.addEventListener('click', () => this.createStep());
     document.getElementById('wizard-create-flow-btn')?.addEventListener('click', () => this.createFlow());
     document.getElementById('wizard-generate')?.addEventListener('click', () => this.generate());
@@ -267,6 +273,12 @@ const Wizard = {
     // refresh would treat it as unchosen and re-read the definitions,
     // leaving the detail regions to hold their skeletons.
     if (!id) return;
+    // The step, flow and generate controls belong to a chosen
+    // definition: they come on with the choice, off until then.
+    ['wizard-create-step-btn', 'wizard-create-flow-btn', 'wizard-generate'].forEach((btnId) => {
+      const btn = document.getElementById(btnId);
+      if (btn) btn.disabled = false;
+    });
     const changed = !this._sameId(id, this._selectedDefinitionId);
     this._selectedDefinitionId = id;
     document.querySelectorAll('.wizard-card').forEach((card) => {

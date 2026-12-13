@@ -95,6 +95,10 @@ test('issue597 surgical', async ({ page }) => {
   const stepBtn = page.locator('#wizard-create-step-btn');
   const flowBtn = page.locator('#wizard-create-flow-btn');
 
+  // The step and flow controls come on with a chosen definition:
+  // press the definition's card first.
+  await page.click('#wizard-definitions .wizard-card');
+
   await expect(defBtn).toHaveCount(1);
   await expect(stepBtn).toHaveCount(1);
   await expect(flowBtn).toHaveCount(1);

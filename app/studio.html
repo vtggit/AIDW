@@ -57,7 +57,7 @@
                 <option value="v4">v4</option>
                 <option value="v2">v2</option>
             </select>
-            <button type="submit" id="src-submit" data-requires-role="admin">Add source</button>
+            <button type="submit" id="src-submit" data-requires-role="admin" disabled>Add source</button>
         </form>
         <div id="sources" class="src-list" data-testid="sources"></div>
     </section>
@@ -97,7 +97,7 @@
             <input type="text" id="wizard-def-name" placeholder="Definition name">
             <label for="wizard-def-key">Definition key</label>
             <input type="text" id="wizard-def-key" placeholder="Definition key">
-            <button type="button" id="wizard-create-def-btn">Create definition</button>
+            <button type="button" id="wizard-create-def-btn" disabled>Create definition</button>
             <div id="wizard-definitions" data-testid="wizard-definitions"></div>
         </fieldset>
 
@@ -123,7 +123,7 @@
             <input type="text" id="wizard-step-groups" placeholder="Groups">
             <label for="wizard-step-form-key">Form key</label>
             <input type="text" id="wizard-step-form-key" placeholder="Form key">
-            <button type="button" id="wizard-create-step-btn">Create step</button>
+            <button type="button" id="wizard-create-step-btn" disabled>Create step</button>
             <div id="wizard-steps" data-testid="wizard-steps"></div>
         </fieldset>
 
@@ -140,13 +140,13 @@
             <label for="wizard-flow-condition">Condition</label>
             <input type="text" id="wizard-flow-condition" placeholder="Condition">
             <label><input type="checkbox" id="wizard-flow-default"> Default flow</label>
-            <button type="button" id="wizard-create-flow-btn">Create flow</button>
+            <button type="button" id="wizard-create-flow-btn" disabled>Create flow</button>
             <div id="wizard-flows" data-testid="wizard-flows"></div>
         </fieldset>
 
         <fieldset class="wz-block">
             <legend>Generate</legend>
-            <button id="wizard-generate" type="button" class="btn btn-primary" data-testid="wizard-generate">Generate diagram</button>
+            <button id="wizard-generate" type="button" class="btn btn-primary" data-testid="wizard-generate" disabled>Generate diagram</button>
             <button type="button" id="wizard-download-xml" class="btn btn-secondary" disabled>Download XML</button>
             <button type="button" id="wizard-download-svg" class="btn btn-secondary" disabled>Download SVG</button>
             <div id="wizard-svg" data-testid="wizard-svg"></div>
@@ -253,7 +253,8 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         Shell.roleGate();
-        Warehouse.init().then(function () { Sources.init(); });
+        Warehouse.init();
+        Sources.init();
         Wizard.init();
         Sequences.init();
         SequenceRuns.init();
