@@ -9,6 +9,13 @@
  * client-side pipeline_id filter stays as a guard, newest started_at
  * first, runs without a started_at last).
  *
+ * An empty list shows the shared empty state in place of the line: one
+ * .wh-empty-state element (data-testid "<name>-empty") with a
+ * h3.wh-empty-state-title and a p.wh-empty-state-copy whose one
+ * sentence is role-aware — an admin is told how the rows are created,
+ * anyone else that an admin does — and nothing to press; the shared
+ * style alone styles it.
+ *
  * A read that fails fills its region with a note (a .wh-empty.wh-err
  * element, data-testid "<name>-load-error") that holds the sentence in
  * its own element (the region's existing "<name>-error" test id and
@@ -252,6 +259,17 @@ const Ingestion = {
             + '<div class="wh-skel"></div>'
             + '<div class="wh-skel wh-skel-short"></div>'
             + '<div class="wh-skel wh-skel-wide"></div>'
+            + '</div>';
+    },
+
+    /** The empty list's state: one .wh-empty-state element (the given
+     *  data-testid) holding an h3.wh-empty-state-title and a
+     *  p.wh-empty-state-copy, styled by the shared empty state alone,
+     *  and nothing to press. */
+    _emptyState(testid, title, copy) {
+        return '<div class="wh-empty-state" data-testid="' + testid + '">'
+            + '<h3 class="wh-empty-state-title">' + this._esc(title) + '</h3>'
+            + '<p class="wh-empty-state-copy">' + this._esc(copy) + '</p>'
             + '</div>';
     },
 
@@ -562,7 +580,13 @@ const Ingestion = {
             );
             runsHost.innerHTML = runs.length
                 ? this._renderRunRows(runs)
-                : '<div data-testid="ingestion-runs-empty">No runs for this pipeline yet.</div>';
+                : this._emptyState(
+                    'ingestion-runs-empty',
+                    'No runs for this pipeline yet',
+                    this._isAdmin()
+                        ? "Each run appears here, started by Run now in the pipeline's row or by a load sequence."
+                        : 'Each run appears here, started by an admin or by a load sequence.'
+                );
             if (runs.length) runsForPipelineId = pipelineId;
         };
 
@@ -595,7 +619,13 @@ const Ingestion = {
             }
             const pipelines = Array.isArray(pipelinesRes.data) ? pipelinesRes.data : [];
             if (pipelines.length === 0) {
-                tableHost.innerHTML = '<div data-testid="ingestion-pipelines-empty">No pipelines yet.</div>';
+                tableHost.innerHTML = this._emptyState(
+                    'ingestion-pipelines-empty',
+                    'No pipelines yet',
+                    this._isAdmin()
+                        ? 'Pipelines appear here once you create them through the API (POST /api/pipelines).'
+                        : 'Pipelines appear here once an admin creates one.'
+                );
                 return;
             }
             const datasets =
