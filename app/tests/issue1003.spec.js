@@ -299,16 +299,16 @@ test('issue1003 freeform', async ({ page }) => {
 
   // The layout editor keeps that chart data: with the editor open every tile
   // still holds its drawn chart, not its loading placeholder.
-  await tiles.first().locator('[data-action="edit-layout"]').click();
-  await expect(tiles.first().locator('[data-testid="layout-col-start"]')).toBeVisible();
+  await dashboards.locator('[data-action="edit-layout"]').first().click();
+  await expect(dashboards.locator('[data-action="save-layout"]')).toBeVisible();
   await expect(dashboards.locator('[data-testid="chart"] svg'), 'the charts stand with the editor open')
     .toHaveCount(ITEMS.length);
   await expect(dashboards.locator('[data-testid="chart"] [data-testid="chart-note"]'),
     'no tile is left on a note while editing').toHaveCount(0);
 
   // Cancel closes the editor, charts and all.
-  await tiles.first().locator('[data-action="cancel-layout"]').click();
-  await expect(dashboards.locator('[data-testid="layout-col-start"]')).toHaveCount(0);
+  await dashboards.locator('[data-action="cancel-layout"]').click();
+  await expect(dashboards.locator('[data-action="save-layout"]')).toHaveCount(0);
   await expect(dashboards.locator('[data-testid="chart"] svg')).toHaveCount(ITEMS.length);
 
   // ------------------------------------------------------------------
