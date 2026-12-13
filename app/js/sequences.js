@@ -8,10 +8,10 @@ const Sequences = {
   renderList(sequences) {
     const createBtn = Auth.isAdmin() ? '<button data-testid="sequence-create" data-requires-role="admin">Create sequence</button>' : '';
     const input = '<input data-testid="sequence-name-input" aria-label="Sequence name" placeholder="Sequence name">';
-    const emptyNote = '<div data-testid="sequences-empty">No load sequences yet.</div>';
+    const emptyState = this._emptyState();
     const items = Array.isArray(sequences) ? sequences : [];
     if (items.length === 0) {
-      return input + createBtn + emptyNote;
+      return input + createBtn + emptyState;
     }
     let html = '';
     for (let i = 0; i < items.length; i++) {
@@ -22,10 +22,34 @@ const Sequences = {
       html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0">${this._esc(seq.name)}</div>`;
     }
     if (html === '') {
-      // Every element was null: the terminal state is the empty note.
-      return input + createBtn + emptyNote;
+      // Every element was null: the terminal state is the empty state.
+      return input + createBtn + emptyState;
     }
     return input + createBtn + html;
+  },
+
+  /**
+   * The list's empty state: one .wh-empty-state element (data-testid
+   * "sequences-empty") holding the h3.wh-empty-state-title "No load
+   * sequences yet" and the p.wh-empty-state-copy's one sentence, role-
+   * aware — an admin is told the sequences appear as they create them,
+   * anyone else that an admin creates one — and, for an admin only,
+   * the "Create a sequence" button (data-testid "sequences-start");
+   * nothing else in it is to press.  Styled by the shared empty state
+   * alone.
+   */
+  _emptyState() {
+    const copy = Auth.isAdmin()
+      ? 'Sequences appear here as you create them above; each runs its pipelines in step order.'
+      : 'Sequences appear here once an admin creates one; each runs its pipelines in step order.';
+    const start = Auth.isAdmin()
+      ? ' <button type="button" class="btn btn-secondary" data-testid="sequences-start" data-requires-role="admin">Create a sequence</button>'
+      : '';
+    return '<div class="wh-empty-state" data-testid="sequences-empty">'
+      + '<h3 class="wh-empty-state-title">No load sequences yet</h3>'
+      + '<p class="wh-empty-state-copy">' + copy + '</p>'
+      + start
+      + '</div>';
   },
 
   renderFlow(bpmnXml) {
@@ -57,13 +81,17 @@ const Sequences = {
       return '<div data-testid="flow-error">Could not render the flow diagram.</div>';
     }
 
-    // Find serviceTask elements in document order
-    let tasks = doc.getElementsByTagNameNS(bpmnNs, 'serviceTask');
+    // The diagram is the first process's: a document holding several
+    // processes renders the first one's steps only, never the others'.
+    const process = processes[0];
+
+    // Find that process's serviceTask elements in document order
+    let tasks = process.getElementsByTagNameNS(bpmnNs, 'serviceTask');
     if (tasks.length === 0) {
-      tasks = doc.getElementsByTagName('bpmn:serviceTask');
+      tasks = process.getElementsByTagName('bpmn:serviceTask');
     }
     if (tasks.length === 0) {
-      tasks = doc.getElementsByTagNameNS('*', 'serviceTask');
+      tasks = process.getElementsByTagNameNS('*', 'serviceTask');
     }
 
     // Build vertical flow layout: start → [arrow + step]* → arrow → end
@@ -127,6 +155,20 @@ const Sequences = {
       if (child.matches('[data-testid="sequence-name-input"], [data-testid="sequence-create"]')) return;
       rowsEl.appendChild(child);
     });
+    // The empty state's start control is bound when the state is
+    // rendered, so every re-render — a repeated empty state among
+    // them — hands out a working control: the press moves the focus
+    // to the Sequence name field in the list's head.
+    const startBtn = rowsEl.querySelector('[data-testid="sequences-start"]');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        const nameInput = (headEl
+          ? headEl.querySelector('[data-testid="sequence-name-input"]')
+          : null)
+          || document.querySelector('[data-testid="sequence-name-input"]');
+        if (nameInput) nameInput.focus();
+      });
+    }
   },
 
   /** The chosen row carries aria-current="true"; the others lose it. */
