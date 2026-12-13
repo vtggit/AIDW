@@ -30,7 +30,11 @@ import urllib.request
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
-from app.ingest.landing import aggregate_series, aggregate_time_series
+from app.ingest.landing import (
+    aggregate_series,
+    aggregate_time_series,
+    aggregate_total,
+)
 from app.ingest.mapper import business_key, parse_rows
 
 logger = logging.getLogger(__name__)
@@ -55,12 +59,16 @@ def _fetch_rows(url: str) -> bytes:
 
 
 def _numeric(v):
-    """float(value) or None — charts skip missing/unparseable measure values."""
+    """float(value) or None — charts skip missing/unparseable measure values.
+
+    A JSON integer beyond float's range overflows the conversion with
+    OverflowError; it skips the row like any other unparseable value.
+    """
     if v is None:
         return None
     try:
         return float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -171,6 +179,12 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
         )
         conn = cur.fetchone()
 
+        cur.execute(
+            "SELECT EXISTS(SELECT 1 FROM ingested_payloads WHERE dataset_id = %s) AS has_rows",
+            (dataset_id,),
+        )
+        has_landed = cur.fetchone()["has_rows"]
+
         # withhold outright when ANY referenced field carries an active PII flag
         cur.execute(
             "SELECT DISTINCT discovered_field_id FROM pii_flags WHERE dataset_id = %s "
@@ -198,20 +212,33 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
 
     # LANDED path (#258): when the warehouse HOLDS this dataset's payloads, aggregate the
     # FULL landed data in SQL — no live sample, no fetch. Suppression exclusion happens
-    # inside aggregate_series (same key_hash + dataset_id rule, same fail-closed pepper).
-    # KPI items (no dimension) stay on the live-sample path for now; datasets never
-    # ingested (no landed rows) fall through to it unchanged. A temporal axis goes to
-    # aggregate_time_series, which charts every calendar period in the span instead of the
-    # biggest labels, and reports its grain plus the rows that name no date.
-    if dimension is not None:
+    # inside the aggregate_* functions (same key_hash + dataset_id rule, same fail-closed
+    # pepper). A temporal axis goes to aggregate_time_series, which charts every calendar
+    # period in the span instead of the biggest labels, and reports its grain plus the
+    # rows that name no date. An axis-less item goes to aggregate_total — one figure over
+    # the same row set an adjacent series aggregates, so the two cannot diverge. Datasets
+    # never ingested (no landed rows) fall through to the live-sample path unchanged.
+    if has_landed:
         with get_cursor() as cur:
-            cur.execute(
-                "SELECT EXISTS(SELECT 1 FROM ingested_payloads WHERE dataset_id = %s) AS has_rows",
-                (dataset_id,),
-            )
-            has_landed = cur.fetchone()["has_rows"]
-            if has_landed:
-                temporal = dimension["field_role"] == "temporal"
+            temporal = dimension is not None and dimension["field_role"] == "temporal"
+            if dimension is None:
+                agg_result = aggregate_total(
+                    cur, dataset_id, agg, measure["name"] if measure else None
+                )
+                value = agg_result["value"]
+                # a mean over no number has no honest single point, as on the sample path
+                series = (
+                    [
+                        {
+                            "label": item.get("title") or item.get("name") or agg,
+                            "value": value,
+                        }
+                    ]
+                    if value is not None
+                    else []
+                )
+                buckets_total = len(series)
+            else:
                 measure_name = measure["name"] if measure else None
                 if temporal:
                     agg_result = aggregate_time_series(
@@ -229,28 +256,29 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
                 series = [
                     {"label": lbl, "value": val} for lbl, val in agg_result["series"]
                 ]
-                landed = {
-                    "item_id": item["id"],
-                    "title": item.get("title"),
-                    "item_type": item.get("item_type"),
-                    "aggregation": agg,
-                    "dimension": dimension["name"],
-                    "measure": measure["name"] if measure else None,
-                    # post-suppression by design (same no-telegraph rule as the sample path)
-                    "sample_size": agg_result["total_rows"],
-                    "series": series,
-                    "buckets_total": agg_result["buckets_total"],
-                    "truncated": agg_result["buckets_total"] > len(series),
-                    "total_rows": agg_result["total_rows"],
-                    "refreshed_at": agg_result["refreshed_at"],
-                    "source": "landed",
-                    "grid_col_span": item.get("grid_col_span"),
-                    "grid_row_span": item.get("grid_row_span"),
-                }
-                if temporal:
-                    landed["grain"] = agg_result["grain"]
-                    landed["undated_rows"] = agg_result["undated_rows"]
-                return landed
+                buckets_total = agg_result["buckets_total"]
+            landed = {
+                "item_id": item["id"],
+                "title": item.get("title"),
+                "item_type": item.get("item_type"),
+                "aggregation": agg,
+                "dimension": dimension["name"] if dimension else None,
+                "measure": measure["name"] if measure else None,
+                # post-suppression by design (same no-telegraph rule as the sample path)
+                "sample_size": agg_result["total_rows"],
+                "series": series,
+                "buckets_total": buckets_total,
+                "truncated": buckets_total > len(series),
+                "total_rows": agg_result["total_rows"],
+                "refreshed_at": agg_result["refreshed_at"],
+                "source": "landed",
+                "grid_col_span": item.get("grid_col_span"),
+                "grid_row_span": item.get("grid_row_span"),
+            }
+            if temporal:
+                landed["grain"] = agg_result["grain"]
+                landed["undated_rows"] = agg_result["undated_rows"]
+        return landed
 
     if not allow_live_fetch:
         raise LiveFetchDisabled(

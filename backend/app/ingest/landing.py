@@ -146,7 +146,8 @@ def aggregate_series(
         Maximum number of explicit buckets; remaining tail becomes [Other, …].
 
     Returns a dict with keys:
-        series      – list of [label, value] pairs (value-desc, label-asc tiebreak)
+        series      – list of [label, value] pairs (value-desc, label-asc tiebreak);
+                      an avg bucket holding no number carries a None value
         total_rows  – COUNT of landed rows after suppression exclusion
         buckets_total – pre-cap distinct-label count
         refreshed_at – MAX(ingested_at) as ISO-8601 string or None
@@ -183,11 +184,13 @@ def aggregate_series(
         agg_expr = "COUNT(*) AS val"
     else:
         fn = "SUM" if agg == "sum" else "AVG"
-        agg_expr = (
-            f"COALESCE({fn}(CASE WHEN (ip.payload->>%s) IS NOT NULL "
+        inner = (
+            f"{fn}(CASE WHEN (ip.payload->>%s) IS NOT NULL "
             f"AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
-            f"THEN (ip.payload->>%s)::numeric END), 0) AS val"
+            f"THEN (ip.payload->>%s)::numeric END)"
         )
+        # a sum of no number is 0; a mean of no number has no value, so it stays None
+        agg_expr = f"COALESCE({inner}, 0) AS val" if agg == "sum" else f"{inner} AS val"
         measure_params = [measure, measure, measure]
 
     bucket_query = f"""
@@ -219,26 +222,105 @@ def aggregate_series(
     if len(buckets) > top_n:
         for i, b in enumerate(buckets):
             label = b["label"]
-            val = float(b["val"]) if b["val"] is not None else 0.0
             if i < top_n:
-                series.append([label, val])
+                series.append(
+                    [label, float(b["val"]) if b["val"] is not None else None]
+                )
             else:
-                tail_sum += val
+                tail_sum += float(b["val"]) if b["val"] is not None else 0.0
                 has_tail = True
 
         if has_tail:
             series.append(["Other", tail_sum])
     else:
         for b in buckets:
-            label = b["label"]
-            val = float(b["val"]) if b["val"] is not None else 0.0
-            series.append([label, val])
+            series.append(
+                [b["label"], float(b["val"]) if b["val"] is not None else None]
+            )
 
     return {
         "series": series,
         "total_rows": total_rows,
         "buckets_total": len(buckets),
         "refreshed_at": refreshed_at,
+    }
+
+
+def aggregate_total(
+    cur: Any,
+    dataset_id: str,
+    agg: str,
+    measure: str | None = None,
+) -> dict[str, object]:
+    """One figure over the FULL landed payloads of *dataset_id*.
+
+    The axis-less sibling of ``aggregate_series``: instead of a point per label it
+    answers the whole row set with a single value — the row count for ``count``,
+    the sum or the mean of the numbers in *measure* for ``sum`` and ``avg``.  It
+    uses the same numeric extraction expression and the same suppression-filtered
+    row set as ``aggregate_series``, so an axis-less total cannot diverge from a
+    series over the same data on numeric parsing.  A sum over no number is 0; a
+    mean over no number is None.
+
+    Returns a dict with keys:
+        value        – the figure (None only for a mean over no number)
+        total_rows   – COUNT of landed rows after suppression exclusion
+        refreshed_at – MAX(ingested_at) as ISO-8601 string or None
+    """
+    if agg not in ("count", "sum", "avg"):
+        raise ValueError(f"Unsupported aggregation: {agg}")
+    if agg in ("sum", "avg") and measure is None:
+        raise ValueError("measure is required for sum/avg aggregations")
+
+    ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
+
+    where_clauses: list[str] = ["ip.dataset_id = %s"]
+    where_params: list[object] = [dataset_id]
+
+    if ids_filter is not None:
+        if len(ids_filter) == 0:
+            return {
+                "value": 0 if agg == "count" else (0.0 if agg == "sum" else None),
+                "total_rows": 0,
+                "refreshed_at": None,
+            }
+        where_clauses.append("ip.id IN %s")
+        where_params.append(ids_filter)
+
+    where_sql = " AND ".join(where_clauses)
+
+    measure_params: list[object] = []
+    if agg == "count":
+        agg_expr = "COUNT(*)"
+    else:
+        fn = "SUM" if agg == "sum" else "AVG"
+        agg_expr = (
+            f"{fn}(CASE WHEN (ip.payload->>%s) IS NOT NULL "
+            f"AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
+            f"THEN (ip.payload->>%s)::numeric END)"
+        )
+        measure_params = [measure, measure, measure]
+
+    cur.execute(
+        f"SELECT {agg_expr} AS val, COUNT(*) AS n, MAX(ip.ingested_at) AS max_ingested "
+        f"FROM ingested_payloads ip WHERE {where_sql}",
+        measure_params + where_params,
+    )
+    row = cur.fetchone()
+
+    if agg == "count":
+        value: float | int | None = int(row["n"])
+    elif agg == "sum":
+        value = float(row["val"]) if row["val"] is not None else 0.0
+    else:
+        value = float(row["val"]) if row["val"] is not None else None
+
+    return {
+        "value": value,
+        "total_rows": int(row["n"]),
+        "refreshed_at": (
+            row["max_ingested"].isoformat() if row["max_ingested"] else None
+        ),
     }
 
 
