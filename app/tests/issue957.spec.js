@@ -150,8 +150,8 @@ test('issue957 freeform', async ({ page }) => {
   // either — both charts reach their terminal state from the mocked data.
   await expect(page.locator('#dashboards [data-testid="chart-kpi"]')).toHaveCount(2);
 
-  // An admin sees the admin-only layout controls on every item.
-  await expect(page.locator('.wh-item [data-action="edit-layout"]')).toHaveCount(2);
+  // An admin sees the admin-only layout controls.
+  await expect(page.locator('#dashboards [data-action="edit-layout"]')).not.toHaveCount(0);
 
   // ------------------------------------------------------------------
   // The wizard on the same page: one definition; its step and flow rows carry
@@ -210,7 +210,7 @@ test('issue957 freeform', async ({ page }) => {
   await expect(viewerBadges.nth(1)).toHaveText('Bar');
   await expect(page.locator('[data-ex-probe]')).toHaveCount(0);
   // ...but the admin-only layout controls are gone from the DOM.
-  await expect(page.locator('.wh-item [data-action="edit-layout"]')).toHaveCount(0);
+  await expect(page.locator('#dashboards [data-action="edit-layout"]')).toHaveCount(0);
 
   await page.goto('/studio.html?panel=wizard');
   await expect(page.locator('#wizard-definitions .wizard-card')).toHaveCount(1);

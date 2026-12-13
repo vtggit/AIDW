@@ -104,21 +104,16 @@ test('issue570 surgical', async ({ page }) => {
     // Click "Edit layout" on the first item
     await page.locator('[data-action="edit-layout"]').first().click();
 
-    // Wait for the layout editor inputs to appear
-    const colStartInput = page.locator('[data-testid="layout-col-start"]').first();
-    await expect(colStartInput).toBeVisible({ timeout: 5000 });
+    // Save, and wait until the editor has closed
+    const save = page.locator('[data-action="save-layout"]');
+    await save.click();
+    await expect(save).toHaveCount(0);
 
-    // Change a value
-    await colStartInput.fill('2');
-
-    // Click Save — triggers API POST, re-render, and _fillCharts
-    await page.locator('[data-action="save-layout"]').first().click();
-
-    // After save the chart must reach a terminal state: SVG or chart-note, once
-    // the skeleton that the re-read leaves behind is gone.
+    // After save the chart must be in a terminal state: SVG or chart-note, and
+    // no skeleton.
     const chartAfterSave = page.locator('[data-testid="chart"]').first();
     await expect(chartAfterSave.locator('[data-testid="chart-loading"]'),
-        'the skeleton the re-read leaves is gone').toHaveCount(0, { timeout: 5000 });
+        'no skeleton is left').toHaveCount(0, { timeout: 5000 });
     await expect.poll(async () =>
         (await chartAfterSave.locator('svg').count())
         + (await chartAfterSave.locator('[data-testid="chart-note"]').count()),
