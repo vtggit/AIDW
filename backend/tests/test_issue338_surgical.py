@@ -21,8 +21,8 @@ def test_issue338_surgical():
 
     cur = MagicMock()
     # Call order: fetchone(item), fetchall(fields), fetchone(ds), fetchone(conn),
-    # fetchall(flagged), fetchall(key_fields), fetchall(suppressed)
-    cur.fetchone.side_effect = [item, ds, conn]
+    # fetchone(has_rows), fetchall(flagged), fetchall(key_fields), fetchall(suppressed)
+    cur.fetchone.side_effect = [item, ds, conn, {"has_rows": False}]
     cur.fetchall.side_effect = [fields, [], [], []]
 
     mock_ctx = MagicMock()
