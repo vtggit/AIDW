@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.db.connection import get_cursor
+from app.repositories.dashboard_items_postgres_repository import (
+    delete_with_dependents as _delete_item_with_dependents,
+)
 
 _COLUMNS = ("name", "description")
 
@@ -68,6 +71,26 @@ class DashboardPostgresRepository:
         return self.get_by_id(entity_id)
 
     def delete(self, entity_id: str) -> bool:
+        """Delete a dashboard together with the items it holds, in one transaction.
+
+        The dashboard row is locked and re-read before anything of it is given up, so
+        a dashboard another transaction has already removed takes no items, no
+        dependent rows and no suggestion status with it. Each of its items goes the way
+        a standalone item delete takes it — fields, layouts, and the suggestion it was
+        made from included. Items of other dashboards are not looked at.
+        """
         with get_cursor() as cur:
+            cur.execute(
+                "SELECT id FROM dashboards WHERE id = %s FOR UPDATE", (entity_id,)
+            )
+            if cur.fetchone() is None:
+                return False
+            cur.execute(
+                "SELECT id FROM dashboard_items WHERE dashboard_id = %s "
+                "ORDER BY position ASC NULLS LAST, created_at",
+                (entity_id,),
+            )
+            for item in cur.fetchall():
+                _delete_item_with_dependents(cur, item["id"])
             cur.execute("DELETE FROM dashboards WHERE id = %s", (entity_id,))
             return cur.rowcount > 0
