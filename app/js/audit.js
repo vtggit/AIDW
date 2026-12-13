@@ -61,8 +61,17 @@
  *     Auth.init() (which never reaches this init) leaves the note in
  *     place as well.  In every fail-closed case no request to
  *     /api/audit is made.
- *   • With no events the section shows "No audit events yet."; a failed
- *     read shows a note (data-testid "audit-load-error") holding the
+ *   • With no events the section shows, in place of the line, the
+ *     shared empty state: one .wh-empty-state element (data-testid
+ *     "audit-empty") holding the h3.wh-empty-state-title "No audit
+ *     events yet" and the p.wh-empty-state-copy's one sentence; for a
+ *     chosen type whose answer is empty, the table's place instead
+ *     holds that type's shared empty state (data-testid
+ *     "audit-empty-choice"), the h3 "No events of this type" and the
+ *     p.wh-empty-state-copy's one sentence, the filter row staying
+ *     with its choice and the count line reading "0 events"; neither
+ *     empty state holds anything to press.  A failed read shows a note
+ *     (data-testid "audit-load-error") holding the
  *     sentence "Could not load audit history." in its own audit-note
  *     paragraph (data-testid "audit-error"), the server's message — the
  *     ApiClient's error, nothing when there is none — as text in a
@@ -83,8 +92,17 @@
 const AuditView = {
     /** Fail-closed notice for non-admins and failed auth (AC-1). */
     ADMIN_ONLY_NOTE: 'Audit history is available to administrators.',
-    EMPTY_NOTE: 'No audit events yet.',
     ERROR_NOTE: 'Could not load audit history.',
+    /** The shared empty state's heading and one sentence, for a list
+     *  with no events at all. */
+    EMPTY_STATE_TITLE: 'No audit events yet',
+    EMPTY_STATE_COPY:
+        'Changes to sources, pipelines, PII flags, retention policies and other settings appear here as people make them.',
+    /** The shared empty state's heading and one sentence, for a chosen
+     *  entity type whose answer is empty. */
+    EMPTY_CHOICE_STATE_TITLE: 'No events of this type',
+    EMPTY_CHOICE_STATE_COPY:
+        'Choose another entity type above, or All entity types, to see other events.',
     ALL_TYPES_LABEL: 'All entity types',
     /** The page size every audit request asks for. */
     PAGE_SIZE: 100,
@@ -344,13 +362,24 @@ const AuditView = {
         select.value = selected;
     },
 
-    /** Show one answer: the table (re)renders the events newest first,
-     *  the count line reads what is shown, and the select keeps its
-     *  choices with the answer's choice selected. */
+    /** Show one answer: for events the table (re)renders them newest
+     *  first, for an empty answer the region's shared empty state
+     *  takes the table's place — the "no events at all" state when the
+     *  choice is "All entity types", the "no events of this type"
+     *  state otherwise — the count line reads what is shown, and the
+     *  select keeps its choices with the answer's choice selected. */
     _showEvents(selected, events) {
         this._rebuildChoices(this._knownTypes, selected);
         this._countEl.textContent = this._countText(events);
         this._tableWrap.textContent = '';
+        if (events.length === 0) {
+            this._tableWrap.appendChild(
+                selected === ''
+                    ? this._emptyState('audit-empty', this.EMPTY_STATE_TITLE, this.EMPTY_STATE_COPY)
+                    : this._emptyState('audit-empty-choice', this.EMPTY_CHOICE_STATE_TITLE, this.EMPTY_CHOICE_STATE_COPY)
+            );
+            return;
+        }
         this._tableWrap.appendChild(this._renderTable(events));
     },
 
@@ -365,6 +394,29 @@ const AuditView = {
         this._tableWrap.appendChild(
             this._buildLoadErrorNote(message, () => this._loadEvents(selected))
         );
+    },
+
+    /** One shared empty state: a .wh-empty-state element (the given
+     *  data-testid) holding an h3.wh-empty-state-title and a
+     *  p.wh-empty-state-copy, styled by the shared empty state alone
+     *  (css/warehouse.css) and centred in its region.  It holds
+     *  nothing to press.  Built with createElement like the rest of
+     *  the module. */
+    _emptyState(testid, title, copy) {
+        const empty = document.createElement('div');
+        empty.className = 'wh-empty-state';
+        empty.setAttribute('data-testid', testid);
+
+        const heading = document.createElement('h3');
+        heading.className = 'wh-empty-state-title';
+        heading.textContent = title;
+        empty.appendChild(heading);
+
+        const sentence = document.createElement('p');
+        sentence.className = 'wh-empty-state-copy';
+        sentence.textContent = copy;
+        empty.appendChild(sentence);
+        return empty;
     },
 
     /** The skeleton rows while a read is out: one .wh-skel-list
@@ -543,12 +595,12 @@ const AuditView = {
      * while the load is out the section's body is busy, holds only the
      * skeleton rows with no history on screen, and keeps the history,
      * its filter usable, with it on screen — and then renders the
-     * filter row + events table, "No audit events yet." for an empty
-     * list, or — on failure — the failed read's note filling the
-     * section's body: the sentence, the server's message when the read
-     * carries one, and a Retry that loads the panel again.  Whatever
-     * the answer, the newest request's answer removes both busy
-     * marks, and a superseded one clears none.
+     * filter row + events table, the shared empty state in place of
+     * the line for an empty list, or — on failure — the failed read's
+     * note filling the section's body: the sentence, the server's
+     * message when the read carries one, and a Retry that loads the
+     * panel again.  Whatever the answer, the newest request's answer
+     * removes both busy marks, and a superseded one clears none.
      */
     async init() {
         const section = this._section();
@@ -591,7 +643,10 @@ const AuditView = {
 
         if (res && res.ok && Array.isArray(res.data)) {
             if (res.data.length === 0) {
-                this._setNote(host, 'audit-empty', this.EMPTY_NOTE);
+                // In place of the line: the shared empty state, which
+                // holds nothing to press.
+                host.textContent = '';
+                host.appendChild(this._emptyState('audit-empty', this.EMPTY_STATE_TITLE, this.EMPTY_STATE_COPY));
                 return;
             }
             const events = this._sortedNewestFirst(res.data);
