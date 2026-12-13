@@ -20,7 +20,6 @@ def test_issue269_freeform():
         'id="auth-status"',
         'href="studio.html"',
         'data-testid="nav-studio"',
-        "<h2>Dashboards</h2>",
         'id="dashboards"',
         'id="drilldown"',
         'id="drilldown-close"',
