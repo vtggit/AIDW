@@ -1,7 +1,7 @@
 """Pure cursor-based functions for payload upsert and aggregation.
 
-Both functions operate on a passed psycopg2 cursor — no connection management,
-no HTTP, stdlib + psycopg2 only.  Suppression exclusion mirrors the logic in
+Each one operates on a passed psycopg2 cursor — no connection management, no
+HTTP, stdlib + psycopg2 only.  Suppression exclusion mirrors the logic in
 ``app.dashboard.data_service``: a row is excluded when
 ``app.governance.hashing.subject_key_hash`` of its ``business_key`` matches an
 active ``suppression_entries`` entry for that dataset.
@@ -9,10 +9,13 @@ active ``suppression_entries`` entry for that dataset.
 
 from __future__ import annotations
 
+import math
 import uuid
 from typing import Any
 
 from psycopg2.extras import Json, execute_values
+
+from app.ingest import time_grain
 
 # The most rows one INSERT writes: ingest sends a page's op-log rows and their payloads
 # in batches of up to this many.
@@ -63,6 +66,60 @@ def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) ->
     return len(rows)
 
 
+def _suppressed_hashes(cur: Any, dataset_id: str) -> set[str]:
+    """The active suppression key hashes on file for *dataset_id*."""
+    cur.execute(
+        "SELECT key_hash FROM suppression_entries WHERE dataset_id = %s",
+        (dataset_id,),
+    )
+    return {row["key_hash"] for row in cur.fetchall()}
+
+
+def _kept_row_ids(
+    cur: Any, dataset_id: str, suppressed_hashes: set[str]
+) -> tuple[str, ...] | None:
+    """Ids of this dataset's landed rows whose subject is NOT suppressed.
+
+    ``None`` when the dataset has no suppression entries, so a caller adds no id filter and
+    hashing never runs (no pepper needed).  With entries the pepper is required and a
+    missing one raises — fail closed rather than serve an erased subject.
+    """
+    if not suppressed_hashes:
+        return None
+
+    from app.governance.hashing import subject_key_hash
+
+    cur.execute(
+        "SELECT id, business_key FROM ingested_payloads WHERE dataset_id = %s",
+        (dataset_id,),
+    )
+    return tuple(
+        r["id"]
+        for r in cur.fetchall()
+        if subject_key_hash(dataset_id, r["business_key"]) not in suppressed_hashes
+    )
+
+
+def _payload_field(payload: object, key: str) -> object:
+    """payload[key]; a payload that is not a JSON object has no fields."""
+    return payload.get(key) if isinstance(payload, dict) else None
+
+
+def _number(value: object) -> float | None:
+    """The measure value as a float, or None when it is not a finite number.
+
+    A source writes measures as numbers or as text; anything else — and an IEEE special
+    that would poison a whole aggregate — joins no sum, average or denominator.
+    """
+    if not isinstance(value, (int, float, str)) or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def aggregate_series(
     cur: Any,
     dataset_id: str,
@@ -99,29 +156,7 @@ def aggregate_series(
     if agg in ("sum", "avg") and measure is None:
         raise ValueError("measure is required for sum/avg aggregations")
 
-    # Fetch active suppressions for this dataset (key_hash values)
-    cur.execute(
-        "SELECT key_hash FROM suppression_entries WHERE dataset_id = %s",
-        (dataset_id,),
-    )
-    suppressed_hashes: set[str] = {row["key_hash"] for row in cur.fetchall()}
-
-    ids_filter: tuple[str, ...] | None = None
-    if suppressed_hashes:
-        from app.governance.hashing import subject_key_hash
-
-        # Fetch all payloads to filter out suppressed subjects locally
-        cur.execute(
-            "SELECT id, business_key FROM ingested_payloads WHERE dataset_id = %s",
-            (dataset_id,),
-        )
-        all_rows = cur.fetchall()
-        valid_ids = tuple(
-            r["id"]
-            for r in all_rows
-            if subject_key_hash(dataset_id, r["business_key"]) not in suppressed_hashes
-        )
-        ids_filter = valid_ids
+    ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
 
     # Placeholder order is TEXTUAL in psycopg2: the bucket query binds
     # label(dimension) -> agg(measure x3) -> where(dataset_id, ids), so the
@@ -204,4 +239,67 @@ def aggregate_series(
         "total_rows": total_rows,
         "buckets_total": len(buckets),
         "refreshed_at": refreshed_at,
+    }
+
+
+def aggregate_time_series(
+    cur: Any,
+    dataset_id: str,
+    dimension: str,
+    agg: str,
+    measure: str | None = None,
+) -> dict[str, object]:
+    """Aggregate the FULL landed payloads into a chronological series over one date field.
+
+    Where ``aggregate_series`` answers with the biggest labels, this answers with every
+    calendar period between the earliest and the latest date the rows name — empty periods
+    included — so the chart's X axis is a real axis.  The date a payload value names is
+    ``app.ingest.time_grain.named_date`` of it; a row naming no date is counted, never charted.
+
+    Returns the keys of ``aggregate_series`` — ``series`` (chronological ``[label, value]``
+    pairs), ``total_rows``, ``buckets_total`` (the number of points) and ``refreshed_at`` —
+    plus the axis: ``grain`` (None when no row names a date) and ``undated_rows``.
+    Suppressed subjects are in no figure at all, as in ``aggregate_series``.
+    """
+    if agg not in ("count", "sum", "avg"):
+        raise ValueError(f"Unsupported aggregation: {agg}")
+    if agg in ("sum", "avg") and measure is None:
+        raise ValueError("measure is required for sum/avg aggregations")
+
+    kept = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
+    if kept is not None and not kept:
+        return {
+            "series": [],
+            "total_rows": 0,
+            "buckets_total": 0,
+            "refreshed_at": None,
+            "grain": None,
+            "undated_rows": 0,
+        }
+
+    query = "SELECT payload, ingested_at FROM ingested_payloads WHERE dataset_id = %s"
+    params: list[object] = [dataset_id]
+    if kept is not None:
+        query += " AND id IN %s"
+        params.append(kept)
+    cur.execute(query, tuple(params))
+    rows = cur.fetchall()
+
+    samples = [
+        (
+            time_grain.named_date(_payload_field(row["payload"], dimension)),
+            _number(_payload_field(row["payload"], measure)) if measure else None,
+        )
+        for row in rows
+    ]
+    series, grain, undated_rows = time_grain.points(samples, agg)
+    refreshed = max((r["ingested_at"] for r in rows if r["ingested_at"]), default=None)
+
+    return {
+        "series": series,
+        "total_rows": len(rows),
+        "buckets_total": len(series),
+        "refreshed_at": refreshed.isoformat() if refreshed else None,
+        "grain": grain,
+        "undated_rows": undated_rows,
     }
