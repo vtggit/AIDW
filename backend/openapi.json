@@ -3320,6 +3320,79 @@
         }
       }
     },
+    "/api/dashboards/{entity_id}/arrangement": {
+      "put": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Arrange Dashboard",
+        "description": "Put the dashboard's tiles in the order the caller chose, for everyone.\n\nThe list must hold the dashboard's tiles exactly once each; each tile's\nplace in the list becomes its position, the sizes sent (or an automatic\none) become its sizes, and the caller's own layouts of these tiles are\ndeleted. Refused with 409 when the tile list no longer matches.",
+        "operationId": "arrange_dashboard_api_dashboards__entity_id__arrangement_put",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardArrangement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DashboardItemResponse"
+                  },
+                  "title": "Response Arrange Dashboard Api Dashboards  Entity Id  Arrangement Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard-items": {
       "get": {
         "tags": [
@@ -9968,6 +10041,63 @@
         "title": "ConnectionTestUpdate",
         "description": "Request model for updating a connection_test (all fields optional)."
       },
+      "DashboardArrangement": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardArrangementItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "DashboardArrangement",
+        "description": "Request model for arranging a dashboard's tiles, each exactly once."
+      },
+      "DashboardArrangementItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "grid_col_span": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 12.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Col Span"
+          },
+          "grid_row_span": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 6.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grid Row Span"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "DashboardArrangementItem",
+        "description": "One tile of a dashboard arrangement.\n\nThe tile's place is its order in the request's list; a size left out or\nsent as null stays automatic (stored as NULL), a given size must fit the\ngrid: 1 to 12 columns, 1 to 6 rows."
+      },
       "DashboardCreate": {
         "properties": {
           "grid_columns": {
@@ -10827,20 +10957,14 @@
             "title": "Description"
           },
           "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "minLength": 1,
             "title": "Name"
           }
         },
         "type": "object",
         "title": "DashboardUpdate",
-        "description": "Request model for updating a dashboard (all fields optional)."
+        "description": "Request model for updating a dashboard (all fields optional).\n\nA ``name`` left out stays as it is; one that is sent must stay a real\nname, because the dashboard's name cannot be null."
       },
       "DatasetCreate": {
         "properties": {

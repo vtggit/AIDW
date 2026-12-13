@@ -13,11 +13,27 @@ _COLUMNS = (
     "item_type",
     "aggregation",
     "position",
+    "grid_col_start",
+    "grid_col_span",
+    "grid_row_span",
 )
 
 
 def _generate_id() -> str:
     return str(uuid4())
+
+
+def _lock_dashboard_rows(cur, dashboard_ids) -> None:
+    """Lock the dashboards whose tile sets a transaction is about to change.
+
+    Taken on the open cursor, in sorted id order, before the change: an
+    arrangement locks the very same rows first, so a tile never joins or
+    leaves a dashboard's tiles while an arrangement is being stored.
+    """
+    for dashboard_id in sorted({d for d in dashboard_ids if d is not None}):
+        cur.execute(
+            "SELECT 1 FROM dashboards WHERE id = %s FOR UPDATE", (dashboard_id,)
+        )
 
 
 def _row_to_dict(row) -> dict:
@@ -79,13 +95,19 @@ def delete_with_dependents(cur, entity_id: str) -> bool:
     ``dashboard_item_layouts`` rows for it — nothing else keeps those rows from
     outliving the tile as orphans — and the suggestion it was made from is released.
     Returns False, changing nothing, when the item does not exist.
+
+    The item's dashboard row is locked first, so the tile never leaves the
+    dashboard's tiles while an arrangement of it is being stored.
     """
     cur.execute(
-        "SELECT source_suggestion_id FROM dashboard_items WHERE id = %s", (entity_id,)
+        "SELECT source_suggestion_id, dashboard_id "
+        "FROM dashboard_items WHERE id = %s",
+        (entity_id,),
     )
     row = cur.fetchone()
     if row is None:
         return False
+    _lock_dashboard_rows(cur, [row["dashboard_id"]])
     cur.execute(
         "DELETE FROM dashboard_item_fields WHERE dashboard_item_id = %s", (entity_id,)
     )
@@ -121,6 +143,7 @@ class DashboardItemPostgresRepository:
         new_id = data.get("id", _generate_id())
         now = datetime.now(timezone.utc)
         with get_cursor() as cur:
+            _lock_dashboard_rows(cur, [data.get("dashboard_id")])
             cur.execute(
                 "INSERT INTO dashboard_items (id, name, dashboard_id, source_suggestion_id, "
                 "title, item_type, aggregation, position, grid_col_span, grid_col_start, grid_row_span, created_at, updated_at) "
@@ -152,6 +175,15 @@ class DashboardItemPostgresRepository:
         values = [data[f] for f in fields]
         values.append(datetime.now(timezone.utc))
         with get_cursor() as cur:
+            if "dashboard_id" in data:
+                cur.execute(
+                    "SELECT dashboard_id FROM dashboard_items WHERE id = %s",
+                    (entity_id,),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                _lock_dashboard_rows(cur, [row["dashboard_id"], data["dashboard_id"]])
             cur.execute(
                 f"UPDATE dashboard_items SET {', '.join(set_clauses)} WHERE id = %s",
                 values + [entity_id],
