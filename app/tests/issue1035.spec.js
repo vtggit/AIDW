@@ -310,8 +310,13 @@ test('issue1035 freeform', async ({ page }) => {
   const sequenceRow = page.locator('[data-testid="sequence-row"][data-id="' + SEQUENCE_ID + '"]');
   await expect(sequenceRow, 'the sequence shows').toHaveCount(1);
   await sequenceRow.click();
+  // The empty line is now the shared empty state: the class on the
+  // element and its "No runs yet" title.
   await expect(runsBlock.locator('[data-testid="runs-empty"]'), 'its history is empty')
-    .toHaveText('No runs yet');
+    .toHaveClass('wh-empty-state');
+  await expect(
+    runsBlock.locator('[data-testid="runs-empty"] h3.wh-empty-state-title')
+  ).toHaveText('No runs yet');
   await expect(executeBtn, 'Execute shows').toBeVisible();
 
   // ------------------------------------------------------------------

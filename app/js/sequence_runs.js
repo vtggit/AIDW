@@ -74,9 +74,18 @@ const SequenceRuns = {
     return times;
   },
 
+  /**
+   * The history's empty state: one .wh-empty-state element (data-testid
+   * "runs-empty") holding the h3.wh-empty-state-title "No runs yet" and
+   * the p.wh-empty-state-copy's one sentence, with nothing in it to
+   * press.  Styled by the shared empty state alone.
+   */
   renderRuns(runs) {
     if (!runs || runs.length === 0) {
-      return '<div data-testid="runs-empty">No runs yet</div>';
+      return '<div class="wh-empty-state" data-testid="runs-empty">'
+        + '<h3 class="wh-empty-state-title">No runs yet</h3>'
+        + '<p class="wh-empty-state-copy">Each run of this sequence appears here, whether an admin presses Execute or its schedule starts it.</p>'
+        + '</div>';
     }
     const now = new Date();
     let html = '';
@@ -102,18 +111,21 @@ const SequenceRuns = {
    * `data-status`.  With none recorded the line depends on the run
    * `runStatus` describes: a run that has not finished waits for its
    * first step, a finished one has nothing to show.
+   * A steps payload that is not a list is no steps — iterating it
+   * would draw a row per character of it.
    */
   renderRunSteps(steps, runStatus) {
-    if (!steps || steps.length === 0) {
+    const list = Array.isArray(steps) ? steps : [];
+    if (list.length === 0) {
       return this.isTerminal(this._effectiveStatus(runStatus))
         ? '<div data-testid="run-steps-empty">No steps recorded</div>'
         : '<div data-testid="run-steps-waiting">Waiting for the first step to start.</div>';
     }
     let html = '';
-    for (let i = 0; i < steps.length; i++) {
+    for (let i = 0; i < list.length; i++) {
       // The list may carry a null entry: it draws a row of no label and
       // no recorded status, the row `_drawnShape` counts for it.
-      const step = steps[i] || {};
+      const step = list[i] || {};
       const effectiveStatus = this._effectiveStatus(step.status);
       const label = step.label || step.name || '';
 
@@ -216,7 +228,7 @@ const SequenceRuns = {
 
     // The id of the sequence whose run rows are on screen, or null
     // (the pre-selection prompt, the skeleton rows, the "No runs yet"
-    // line or the failed read's note): a read of that same sequence's
+    // empty state or the failed read's note): a read of that same sequence's
     // runs keeps the rows — with their Execute button — on screen
     // until the answer; any other read goes to the heading and the
     // skeleton rows.
@@ -240,7 +252,8 @@ const SequenceRuns = {
     // choice and a press that takes the block over both move it on, so
     // the answer of an earlier run's poll, still in flight, draws
     // nothing and stops the current run's polling no more than the
-    // other way round.
+    // other way round, and a runs read that went out before the press
+    // drops its answer rather than overwriting the run the press drew.
     let pollGeneration = 0;
 
     // The runs block's one error line: the message is set as text (the
@@ -288,7 +301,7 @@ const SequenceRuns = {
     // not its flow.  While a read is out the block carries
     // aria-busy="true", set only for the latest selection token; with
     // no runs of the read's sequence on screen — the prompt, another
-    // sequence's runs, the empty line or the note — it holds the
+    // sequence's runs, the empty state or the note — it holds the
     // heading and the skeleton rows, and the same sequence's runs
     // stay, with their Execute button, until the answer.  The answer
     // to the latest read removes the busy mark whatever it is; the
@@ -312,12 +325,17 @@ const SequenceRuns = {
       }
       // Ask the server for this sequence's runs (its sequence_id,
       // URL-encoded); the client-side filter below stays as a guard.
+      const generationAtSend = pollGeneration;
       const res = await ApiClient.get(
         '/sequence-runs?sequence_id=' + encodeURIComponent(id)
       );
       // A later row selection superseded this response: drop it — it
       // neither fills the block nor clears its busy mark.
       if (token !== selectionToken) return;
+      // A press of this block's Execute button took the block over
+      // while the read was out: its answer's list predates the run the
+      // press drew, so it must not overwrite it.
+      if (generationAtSend !== pollGeneration) return;
       // The answer to the latest read removes the busy mark, whatever
       // the answer is.
       container.removeAttribute('aria-busy');
@@ -339,7 +357,7 @@ const SequenceRuns = {
         html += `<button data-testid="sequence-execute" data-requires-role="admin">Execute</button>`;
       }
       container.innerHTML = html;
-      // The "No runs yet" line is not the sequence's runs on screen:
+      // The "No runs yet" empty state is not the sequence's runs on screen:
       // a re-read of it goes to the skeleton rows.
       runsOnScreenId = filteredRuns.length > 0 ? id : null;
 
@@ -380,7 +398,18 @@ const SequenceRuns = {
           return;
         }
 
+        // The create may answer with no run: nothing to execute, so
+        // the press stops with the failed-press line and the button on
+        // again, and the block keeps what it shows.
         const run = createRes.data;
+        if (run == null || run.id == null || run.id === '') {
+          if (activeSequenceId === id) {
+            showRunsError('Could not start a run. '
+              + (createRes.error || 'The server did not return a run.'));
+          }
+          executeBtn.disabled = false;
+          return;
+        }
         const runId = run.id;
 
         // Execute run
@@ -411,6 +440,9 @@ const SequenceRuns = {
         // an earlier press's poll, still in flight, finds its
         // generation superseded and draws nothing.
         const generation = ++pollGeneration;
+        // The block is drawn, not loading: the busy mark the re-read
+        // that is still out set for it goes off with the draw.
+        container.removeAttribute('aria-busy');
 
         // Render heading + steps + re-render history
         drawnShape = this._drawnShape(finalRun);
