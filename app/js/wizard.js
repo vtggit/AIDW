@@ -321,7 +321,7 @@ const Wizard = {
         <span>${this._esc(step.name)}</span>
         <span>${this._esc(step.step_key)}</span>
         <span>${this._esc(step.step_type)}</span>
-        <button class="delete-step-btn" data-requires-role="admin" data-id="${this._esc(step.id)}">Delete</button>
+        <button type="button" class="btn btn-secondary btn-sm delete-step-btn" data-requires-role="admin" data-id="${this._esc(step.id)}">Delete</button>
       </div>
     `;
   },
@@ -412,7 +412,7 @@ const Wizard = {
         <span>${this._esc(flow.flow_key)}</span>
         <span>${this._esc(flow.source_step)} → ${this._esc(flow.target_step)}</span>
         <span>${defaultMarker}</span>
-        <button class="delete-flow-btn" data-requires-role="admin" data-id="${this._esc(flow.id)}">Delete</button>
+        <button type="button" class="btn btn-secondary btn-sm delete-flow-btn" data-requires-role="admin" data-id="${this._esc(flow.id)}">Delete</button>
       </div>
     `;
   },

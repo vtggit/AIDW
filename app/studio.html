@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="css/ingestion.css">
     <link rel="stylesheet" href="css/audit.css">
     <link rel="stylesheet" href="css/sources.css">
+    <link rel="stylesheet" href="css/wizard.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -23,6 +24,7 @@
         /* Ingestion panel: styles live in css/ingestion.css (issue #808). */
         /* Audit history panel: styles live in css/audit.css (issue #816). */
         /* Data sources panel: styles live in css/sources.css (issue #826). */
+        /* Process wizard panel: styles live in css/wizard.css. */
         /* Feed keys panel (issue #740) */
         .feedkeys-meta { margin: 0 0 0.25rem; font-size: 0.875rem; }
         .feedkeys-note { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--text-secondary); }
@@ -91,72 +93,107 @@
         <div id="wizard-notice" hidden></div>
         <div id="wizard-toast" hidden></div>
 
-        <fieldset class="wz-block">
-            <legend>Definitions</legend>
-            <div class="wz-form" data-requires-role="admin">
-                <label for="wizard-def-name">Definition name</label>
-                <input type="text" id="wizard-def-name" placeholder="Definition name">
-                <label for="wizard-def-key">Definition key</label>
-                <input type="text" id="wizard-def-key" placeholder="Definition key">
-                <button type="button" id="wizard-create-def-btn" disabled>Create definition</button>
+        <div class="wz-split">
+            <div class="wz-list-pane">
+                <fieldset class="wz-block">
+                    <legend>Definitions</legend>
+                    <div class="wz-form" data-requires-role="admin">
+                        <div class="wz-field">
+                            <label for="wizard-def-name">Definition name</label>
+                            <input type="text" id="wizard-def-name" placeholder="Definition name">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-def-key">Definition key</label>
+                            <input type="text" id="wizard-def-key" placeholder="Definition key">
+                        </div>
+                        <button type="button" id="wizard-create-def-btn" class="btn btn-secondary" disabled>Create definition</button>
+                    </div>
+                    <div id="wizard-definitions" data-testid="wizard-definitions"></div>
+                </fieldset>
             </div>
-            <div id="wizard-definitions" data-testid="wizard-definitions"></div>
-        </fieldset>
+            <div class="wz-detail-pane">
+                <fieldset class="wz-block">
+                    <legend>Steps</legend>
+                    <div class="wz-form" data-requires-role="admin">
+                        <div class="wz-field">
+                            <label for="wizard-step-name">Step name</label>
+                            <input type="text" id="wizard-step-name" placeholder="Step name">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-key">Step key</label>
+                            <input type="text" id="wizard-step-key" placeholder="Step key">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-ordinal">Ordinal</label>
+                            <input type="number" id="wizard-step-ordinal" placeholder="Ordinal">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-type">Step type</label>
+                            <select id="wizard-step-type">
+                                <option value="start">Start</option>
+                                <option value="end">End</option>
+                                <option value="user">User</option>
+                                <option value="service">Service</option>
+                                <option value="gateway">Gateway</option>
+                            </select>
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-service-impl">Service implementation</label>
+                            <input type="text" id="wizard-step-service-impl" placeholder="Service implementation">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-groups">Groups</label>
+                            <input type="text" id="wizard-step-groups" placeholder="Groups">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-step-form-key">Form key</label>
+                            <input type="text" id="wizard-step-form-key" placeholder="Form key">
+                        </div>
+                        <button type="button" id="wizard-create-step-btn" class="btn btn-secondary" disabled>Create step</button>
+                    </div>
+                    <div id="wizard-steps" data-testid="wizard-steps"></div>
+                </fieldset>
 
-        <fieldset class="wz-block">
-            <legend>Steps</legend>
-            <div class="wz-form" data-requires-role="admin">
-                <label for="wizard-step-name">Step name</label>
-                <input type="text" id="wizard-step-name" placeholder="Step name">
-                <label for="wizard-step-key">Step key</label>
-                <input type="text" id="wizard-step-key" placeholder="Step key">
-                <label for="wizard-step-ordinal">Ordinal</label>
-                <input type="number" id="wizard-step-ordinal" placeholder="Ordinal">
-                <label for="wizard-step-type">Step type</label>
-                <select id="wizard-step-type">
-                    <option value="start">Start</option>
-                    <option value="end">End</option>
-                    <option value="user">User</option>
-                    <option value="service">Service</option>
-                    <option value="gateway">Gateway</option>
-                </select>
-                <label for="wizard-step-service-impl">Service implementation</label>
-                <input type="text" id="wizard-step-service-impl" placeholder="Service implementation">
-                <label for="wizard-step-groups">Groups</label>
-                <input type="text" id="wizard-step-groups" placeholder="Groups">
-                <label for="wizard-step-form-key">Form key</label>
-                <input type="text" id="wizard-step-form-key" placeholder="Form key">
-                <button type="button" id="wizard-create-step-btn" disabled>Create step</button>
+                <fieldset class="wz-block">
+                    <legend>Flows</legend>
+                    <div class="wz-form" data-requires-role="admin">
+                        <div class="wz-field">
+                            <label for="wizard-flow-name">Flow name</label>
+                            <input type="text" id="wizard-flow-name" placeholder="Flow name">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-flow-key">Flow key</label>
+                            <input type="text" id="wizard-flow-key" placeholder="Flow key">
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-flow-source">Source step</label>
+                            <select id="wizard-flow-source"><option value="">Source step</option></select>
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-flow-target">Target step</label>
+                            <select id="wizard-flow-target"><option value="">Target step</option></select>
+                        </div>
+                        <div class="wz-field">
+                            <label for="wizard-flow-condition">Condition</label>
+                            <input type="text" id="wizard-flow-condition" placeholder="Condition">
+                        </div>
+                        <div class="wz-field">
+                            <label class="wz-check"><input type="checkbox" id="wizard-flow-default"> Default flow</label>
+                        </div>
+                        <button type="button" id="wizard-create-flow-btn" class="btn btn-secondary" disabled>Create flow</button>
+                    </div>
+                    <div id="wizard-flows" data-testid="wizard-flows"></div>
+                </fieldset>
+
+                <fieldset class="wz-block" data-requires-role="admin">
+                    <legend>Generate</legend>
+                    <button id="wizard-generate" type="button" class="btn btn-primary" data-testid="wizard-generate" disabled>Generate diagram</button>
+                    <button type="button" id="wizard-download-xml" class="btn btn-secondary" disabled>Download XML</button>
+                    <button type="button" id="wizard-download-svg" class="btn btn-secondary" disabled>Download SVG</button>
+                    <div id="wizard-svg" data-testid="wizard-svg"></div>
+                </fieldset>
             </div>
-            <div id="wizard-steps" data-testid="wizard-steps"></div>
-        </fieldset>
-
-        <fieldset class="wz-block">
-            <legend>Flows</legend>
-            <div class="wz-form" data-requires-role="admin">
-                <label for="wizard-flow-name">Flow name</label>
-                <input type="text" id="wizard-flow-name" placeholder="Flow name">
-                <label for="wizard-flow-key">Flow key</label>
-                <input type="text" id="wizard-flow-key" placeholder="Flow key">
-                <label for="wizard-flow-source">Source step</label>
-                <select id="wizard-flow-source"><option value="">Source step</option></select>
-                <label for="wizard-flow-target">Target step</label>
-                <select id="wizard-flow-target"><option value="">Target step</option></select>
-                <label for="wizard-flow-condition">Condition</label>
-                <input type="text" id="wizard-flow-condition" placeholder="Condition">
-                <label><input type="checkbox" id="wizard-flow-default"> Default flow</label>
-                <button type="button" id="wizard-create-flow-btn" disabled>Create flow</button>
-            </div>
-            <div id="wizard-flows" data-testid="wizard-flows"></div>
-        </fieldset>
-
-        <fieldset class="wz-block" data-requires-role="admin">
-            <legend>Generate</legend>
-            <button id="wizard-generate" type="button" class="btn btn-primary" data-testid="wizard-generate" disabled>Generate diagram</button>
-            <button type="button" id="wizard-download-xml" class="btn btn-secondary" disabled>Download XML</button>
-            <button type="button" id="wizard-download-svg" class="btn btn-secondary" disabled>Download SVG</button>
-            <div id="wizard-svg" data-testid="wizard-svg"></div>
-        </fieldset>
+        </div>
     </section>
 
     <section class="wh-panel seq-tool">
