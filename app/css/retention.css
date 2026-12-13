@@ -198,11 +198,11 @@
     font-size: 0.8125rem;
 }
 
-/* --- Empty and error states: centred in their region ----------------------- */
+/* --- The error notes: the empty lists take the shared .wh-empty-state
+ * style alone (centred in their region), so the tool's stylesheet
+ * names only the error notes -------------------------------------------- */
 
-[data-testid="retention-policies-empty"],
 [data-testid="retention-policies-error"],
-[data-testid="retention-runs-empty"],
 [data-testid="retention-runs-error"] {
     padding: var(--space-5) var(--space-4);
     font-size: 0.875rem;

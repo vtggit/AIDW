@@ -5,6 +5,19 @@
  * when a policy row is selected, that policy's sweep runs
  * (GET /api/retention-runs, filtered by policy_id, newest created_at first).
  *
+ * An empty list shows the shared empty state in place of the line: one
+ * .wh-empty-state element (data-testid "<name>-empty") with a
+ * h3.wh-empty-state-title ("No retention policies yet" or "No runs for
+ * this policy yet") and a p.wh-empty-state-copy whose one sentence is
+ * role-aware — an admin is told the policies appear as they add them,
+ * anyone else that an admin adds one — and nothing to press; in the
+ * policies' state an admin only also gets an "Add a policy" button
+ * (data-testid "retention-policies-start") that opens the form as Add
+ * policy does, the Add policy toolbar staying above the state.  When
+ * the form opens — from the empty state's button, Add policy or a
+ * policy's Edit — the focus moves to its first field, the policy's
+ * name.
+ *
  * While a read is out, its region is busy (aria-busy="true") and,
  * with no rows of its own on screen — nothing yet, the empty line,
  * the error note or the form — holds a skeleton instead (a
@@ -251,6 +264,15 @@ const Retention = {
             + '<button type="button" data-action="add-policy"'
             + ' data-testid="retention-add-policy" data-requires-role="admin">Add policy</button>'
             + '</div>';
+    },
+
+    /** The policies' empty state's "Add a policy" button (admin only,
+     *  rendered with the empty state): opens the form exactly as the
+     *  toolbar's Add policy does. */
+    _renderPoliciesStartButton() {
+        return ' <button type="button" class="btn btn-secondary"'
+            + ' data-action="add-policy" data-testid="retention-policies-start"'
+            + ' data-requires-role="admin">Add a policy</button>';
     },
 
     /** The row's "Delete" button (admin only). */
@@ -668,6 +690,19 @@ const Retention = {
             + '</div>';
     },
 
+    /** The empty list's state: one .wh-empty-state element (the given
+     *  data-testid) holding an h3.wh-empty-state-title and a
+     *  p.wh-empty-state-copy, styled by the shared empty state alone;
+     *  `startHtml` (the policies' admin-only "Add a policy" button) is
+     *  appended when given, so there is nothing else to press. */
+    _emptyState(testid, title, copy, startHtml) {
+        return '<div class="wh-empty-state" data-testid="' + testid + '">'
+            + '<h3 class="wh-empty-state-title">' + this._esc(title) + '</h3>'
+            + '<p class="wh-empty-state-copy">' + this._esc(copy) + '</p>'
+            + (startHtml || '')
+            + '</div>';
+    },
+
     // ---- init ----------------------------------------------------------------
 
     /**
@@ -713,8 +748,14 @@ const Retention = {
             }
             const toolbar = isAdmin ? this._renderAddButton() : '';
             if (policies.length === 0) {
-                tableHost.innerHTML = toolbar
-                    + '<div data-testid="retention-policies-empty">No retention policies yet.</div>';
+                tableHost.innerHTML = toolbar + this._emptyState(
+                    'retention-policies-empty',
+                    'No retention policies yet',
+                    isAdmin
+                        ? 'Policies appear here as you add them; each says how long one class of records is kept.'
+                        : 'Policies appear here once an admin adds one; each says how long one class of records is kept.',
+                    isAdmin ? this._renderPoliciesStartButton() : ''
+                );
                 return;
             }
             tableHost.innerHTML = toolbar + this._renderPolicyTable(policies, isAdmin);
@@ -804,7 +845,11 @@ const Retention = {
             );
             runsHost.innerHTML = runs.length
                 ? this._renderRunRows(runs)
-                : '<div data-testid="retention-runs-empty">No runs for this policy yet.</div>';
+                : this._emptyState(
+                    'retention-runs-empty',
+                    'No runs for this policy yet',
+                    'Each sweep of this policy appears here; an enabled policy is swept on schedule, or when an admin presses Run sweep now.'
+                );
             if (runs.length) runsForPolicyId = policyId;
         };
 
@@ -837,6 +882,11 @@ const Retention = {
                         : null;
                 this._savePolicy(form, errEl, datasetsFailed, reloadTable, policyId);
             });
+            // Whichever control opened the form (the empty state's
+            // button, Add policy, a policy's Edit), the focus moves to
+            // its first field, the policy's name.
+            const nameInput = form.querySelector('[data-testid="retention-form-name"]');
+            if (nameInput) nameInput.focus();
         };
 
         const actionsCellOf = (row) =>
