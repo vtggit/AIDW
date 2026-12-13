@@ -1,6 +1,10 @@
 """Business logic for dashboards."""
 
-from app.models.dashboards import DashboardCreate, DashboardUpdate
+from app.models.dashboards import (
+    DashboardArrangement,
+    DashboardCreate,
+    DashboardUpdate,
+)
 from app.repositories.dashboards_postgres_repository import DashboardPostgresRepository
 
 
@@ -21,6 +25,15 @@ class DashboardService:
 
     def update_dashboard(self, entity_id: str, payload: DashboardUpdate) -> dict | None:
         return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+
+    def arrange_dashboard(
+        self, entity_id: str, payload: DashboardArrangement, caller_user_id: str
+    ) -> list[dict] | None:
+        return self.repository.arrange(
+            entity_id,
+            [item.model_dump() for item in payload.items],
+            caller_user_id,
+        )
 
     def delete_dashboard(self, entity_id: str) -> bool:
         return self.repository.delete(entity_id)
