@@ -30,7 +30,7 @@ import urllib.request
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
-from app.ingest.landing import aggregate_series
+from app.ingest.landing import aggregate_series, aggregate_time_series
 from app.ingest.mapper import business_key, parse_rows
 
 logger = logging.getLogger(__name__)
@@ -200,7 +200,9 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
     # FULL landed data in SQL — no live sample, no fetch. Suppression exclusion happens
     # inside aggregate_series (same key_hash + dataset_id rule, same fail-closed pepper).
     # KPI items (no dimension) stay on the live-sample path for now; datasets never
-    # ingested (no landed rows) fall through to it unchanged.
+    # ingested (no landed rows) fall through to it unchanged. A temporal axis goes to
+    # aggregate_time_series, which charts every calendar period in the span instead of the
+    # biggest labels, and reports its grain plus the rows that name no date.
     if dimension is not None:
         with get_cursor() as cur:
             cur.execute(
@@ -209,18 +211,25 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             )
             has_landed = cur.fetchone()["has_rows"]
             if has_landed:
-                agg_result = aggregate_series(
-                    cur,
-                    dataset_id,
-                    dimension["name"],
-                    agg,
-                    measure["name"] if measure else None,
-                    top_n=_MAX_BUCKETS,
-                )
+                temporal = dimension["field_role"] == "temporal"
+                measure_name = measure["name"] if measure else None
+                if temporal:
+                    agg_result = aggregate_time_series(
+                        cur, dataset_id, dimension["name"], agg, measure_name
+                    )
+                else:
+                    agg_result = aggregate_series(
+                        cur,
+                        dataset_id,
+                        dimension["name"],
+                        agg,
+                        measure_name,
+                        top_n=_MAX_BUCKETS,
+                    )
                 series = [
                     {"label": lbl, "value": val} for lbl, val in agg_result["series"]
                 ]
-                return {
+                landed = {
                     "item_id": item["id"],
                     "title": item.get("title"),
                     "item_type": item.get("item_type"),
@@ -238,6 +247,10 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
                     "grid_col_span": item.get("grid_col_span"),
                     "grid_row_span": item.get("grid_row_span"),
                 }
+                if temporal:
+                    landed["grain"] = agg_result["grain"]
+                    landed["undated_rows"] = agg_result["undated_rows"]
+                return landed
 
     if not allow_live_fetch:
         raise LiveFetchDisabled(
