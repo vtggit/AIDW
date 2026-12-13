@@ -20,7 +20,7 @@
  *     has text.  At desktop width the list scrolls in its own region under the
  *     form (css/sources.css) — the document and the main region do not scroll.
  *     While its reads are out the list is busy (aria-busy="true") and, with no
- *     source row on screen — nothing yet, the empty notice or the error note —
+ *     source row on screen — nothing yet, the empty state or the error note —
  *     stands in for itself with skeleton rows: one aria-hidden element
  *     (data-testid "sources-loading", no text) of three .wh-skel bars, never a
  *     .src-row, which marks a source.  Rows already on screen (a re-read after
@@ -110,7 +110,7 @@ const Sources = {
         this._setCount(String(sources.length));
         el.innerHTML = sources.length
             ? sources.map((s) => this._sourceRow(s, conns, datasets, runs)).join('')
-            : this._notice('No sources yet — register your first server above.');
+            : this._emptyState();
     },
 
     _sourceRow(s, conns, datasets, runs) {
@@ -243,6 +243,14 @@ const Sources = {
     },
 
     async _onListClick(e) {
+        // The empty state's start control: move the focus to the form's
+        // name field, where the admin adds the first source.
+        const start = e.target.closest('[data-testid="sources-start"]');
+        if (start) {
+            const name = document.getElementById('src-name');
+            if (name) name.focus();
+            return;
+        }
         // The failed read's note: re-run the list's own reads — the
         // Studio's other lists keep what they show.
         const retry = e.target.closest('[data-testid="sources-retry"]');
@@ -285,7 +293,30 @@ const Sources = {
     },
 
     /**
-     * The empty / error notices.  The error colour is the risk token from
+     * The list's empty state, in place of the line: one .wh-empty-state
+     * element (data-testid "sources-empty") holding the heading, the
+     * role-aware sentence (an admin is told adding a source also finds
+     * its datasets) and, for an admin only, the "Add a source" button
+     * (data-testid "sources-start"), whose press moves the focus to the
+     * form's name field.  The shared .wh-empty-state style centres it in
+     * the region alone.
+     */
+    _emptyState() {
+        const copy = this._isAdmin()
+            ? 'Sources appear here as you add them above; adding one also finds its datasets.'
+            : 'Sources appear here once an admin adds one.';
+        const start = this._isAdmin()
+            ? ' <button type="button" class="btn btn-secondary" data-testid="sources-start" data-requires-role="admin">Add a source</button>'
+            : '';
+        return '<div class="wh-empty-state" data-testid="sources-empty">'
+            + '<h3 class="wh-empty-state-title">No sources yet</h3>'
+            + '<p class="wh-empty-state-copy">' + copy + '</p>'
+            + start
+            + '</div>';
+    },
+
+    /**
+     * The error notice.  The error colour is the risk token from
      * css/tokens.css applied through a class (css/sources.css) — never an
      * inline style.
      */
