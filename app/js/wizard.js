@@ -267,6 +267,7 @@ const Wizard = {
     // refresh would treat it as unchosen and re-read the definitions,
     // leaving the detail regions to hold their skeletons.
     if (!id) return;
+    const changed = !this._sameId(id, this._selectedDefinitionId);
     this._selectedDefinitionId = id;
     document.querySelectorAll('.wizard-card').forEach((card) => {
       const chosen = this._sameId(card.dataset.id, id);
@@ -274,6 +275,18 @@ const Wizard = {
       if (chosen) card.setAttribute('aria-current', 'true');
       else card.removeAttribute('aria-current');
     });
+    // A diagram on screen is the last chosen definition's, not the
+    // chosen one's: the region is emptied, the downloads turn off, and
+    // the staged artifacts are dropped so a later press cannot save
+    // the last definition's bytes.
+    if (changed) {
+      this._generatedXml = null;
+      this._generatedSvg = null;
+      this._processKey = null;
+      const region = document.getElementById('wizard-svg');
+      if (region) region.innerHTML = '';
+      this._syncDownloadButtons();
+    }
     // The last definition's rows are not the chosen one's: both detail
     // regions go to their skeletons at once, before either read is out.
     ['steps', 'flows'].forEach((list) => {
@@ -447,42 +460,59 @@ const Wizard = {
     }
   },
 
+  // The press belongs to the definition chosen at the moment of the
+  // press: the read goes to that definition, and an answer arriving
+  // after another definition was chosen changes nothing — the diagram
+  // region and the downloads belong to the chosen definition now.
   async generate() {
-    const res = await ApiClient.post(`/process-definitions/${this._selectedDefinitionId}/generate`);
-    if (res.ok) {
-      this._generatedXml = res.data.bpmn_xml;
-      this._generatedSvg = res.data.svg;
-      this._processKey = res.data.process_key;
-      document.getElementById('wizard-svg').innerHTML = this._generatedSvg;
-      const xmlBtn = document.getElementById('wizard-download-xml');
-      const svgBtn = document.getElementById('wizard-download-svg');
-      if (xmlBtn) xmlBtn.disabled = false;
-      if (svgBtn) svgBtn.disabled = false;
-    } else {
+    const definitionId = this._selectedDefinitionId;
+    const res = await ApiClient.post(`/process-definitions/${definitionId}/generate`);
+    if (!this._sameId(definitionId, this._selectedDefinitionId)) return;
+    if (!res.ok) {
       this._toast(res.error || 'Generation failed', true);
+      return;
     }
+    this._generatedXml = res.data.bpmn_xml;
+    this._generatedSvg = res.data.svg;
+    this._processKey = res.data.process_key;
+    document.getElementById('wizard-svg').innerHTML = this._generatedSvg;
+    this._syncDownloadButtons();
   },
 
+  // The downloads save the diagram on screen, so they are on exactly
+  // while the diagram region holds one and off while it does not.
+  _syncDownloadButtons() {
+    const region = document.getElementById('wizard-svg');
+    const on = !!region && region.innerHTML.trim() !== '';
+    const xmlBtn = document.getElementById('wizard-download-xml');
+    const svgBtn = document.getElementById('wizard-download-svg');
+    if (xmlBtn) xmlBtn.disabled = !on;
+    if (svgBtn) svgBtn.disabled = !on;
+  },
+
+  // A press saves the diagram on screen as one file named after its
+  // process key: the key is captured with the bytes at the press, so a
+  // later generate for another definition cannot rename the artifact.
   downloadXml() {
-    if (!this._generatedXml || !this._processKey) return;
-    const blob = new Blob([this._generatedXml], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${this._processKey}.bpmn`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const xml = this._generatedXml;
+    const processKey = this._processKey;
+    if (!xml || !processKey) return;
+    this._saveFile(`${processKey}.bpmn`, xml, 'application/xml');
   },
 
   downloadSvg() {
-    if (!this._generatedSvg || !this._processKey) return;
-    const blob = new Blob([this._generatedSvg], { type: 'image/svg+xml' });
+    const svg = this._generatedSvg;
+    const processKey = this._processKey;
+    if (!svg || !processKey) return;
+    this._saveFile(`${processKey}.svg`, svg, 'image/svg+xml');
+  },
+
+  _saveFile(filename, content, type) {
+    const blob = new Blob([content], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${this._processKey}.svg`;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
