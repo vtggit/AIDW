@@ -96,13 +96,24 @@ const SequenceRuns = {
     return html;
   },
 
-  renderRunSteps(steps) {
+  /**
+   * The run's steps: one row per step, carrying the step status the
+   * API sent (`running`, `success`, `failed`, `skipped`) in
+   * `data-status`.  With none recorded the line depends on the run
+   * `runStatus` describes: a run that has not finished waits for its
+   * first step, a finished one has nothing to show.
+   */
+  renderRunSteps(steps, runStatus) {
     if (!steps || steps.length === 0) {
-      return '<div data-testid="run-steps-empty">No steps recorded</div>';
+      return this.isTerminal(this._effectiveStatus(runStatus))
+        ? '<div data-testid="run-steps-empty">No steps recorded</div>'
+        : '<div data-testid="run-steps-waiting">Waiting for the first step to start.</div>';
     }
     let html = '';
     for (let i = 0; i < steps.length; i++) {
-      const step = steps[i];
+      // The list may carry a null entry: it draws a row of no label and
+      // no recorded status, the row `_drawnShape` counts for it.
+      const step = steps[i] || {};
       const effectiveStatus = this._effectiveStatus(step.status);
       const label = step.label || step.name || '';
 
@@ -111,6 +122,23 @@ const SequenceRuns = {
       html += `</div>`;
     }
     return html;
+  },
+
+  /**
+   * What the block shows for one run: its effective status and, per
+   * step, its effective status and label.  Two runs with the same
+   * shape draw the same rows, so an answer whose shape is the one
+   * already on screen needs no redraw.
+   */
+  _drawnShape(run) {
+    const steps = Array.isArray(run.steps) ? run.steps : [];
+    return JSON.stringify([
+      this._effectiveStatus(run.status),
+      steps.map(step => [
+        this._effectiveStatus(step ? step.status : null),
+        step ? (step.label || step.name || '') : '',
+      ]),
+    ]);
   },
 
   _clearPolling() {
@@ -193,6 +221,27 @@ const SequenceRuns = {
     // until the answer; any other read goes to the heading and the
     // skeleton rows.
     let runsOnScreenId = null;
+
+    // The shape the block shows for the run whose poll is active — see
+    // `_drawnShape` — or null while no run of a press is being polled.
+    // A row choice and a new press both set it, so a poll's answer is
+    // never compared against a shape drawn for another sequence or
+    // another run.
+    let drawnShape = null;
+
+    // The sequence the latest row choice selected, or null before any
+    // choice.  A press of an Execute button belongs to the sequence
+    // whose runs drew that button: what it starts is drawn while that
+    // sequence is still chosen — a re-choice of its row keeps the block
+    // — and not at all after another row took the block over.
+    let activeSequenceId = null;
+
+    // Identifies the poll whose answers may draw the block: a row
+    // choice and a press that takes the block over both move it on, so
+    // the answer of an earlier run's poll, still in flight, draws
+    // nothing and stops the current run's polling no more than the
+    // other way round.
+    let pollGeneration = 0;
 
     // The runs block's one error line: the message is set as text (the
     // server's message is untrusted) and an earlier press's line is
@@ -303,7 +352,6 @@ const SequenceRuns = {
         // button sits under — the row whose choice drew it — not the
         // row chosen last: another row may be chosen while the press
         // is carried out.
-        const pressToken = token;
         const history = filteredRuns;
 
         this._clearPolling();
@@ -325,7 +373,7 @@ const SequenceRuns = {
         });
 
         if (!createRes.ok) {
-          if (pressToken === selectionToken) {
+          if (activeSequenceId === id) {
             showRunsError('Could not start a run. ' + createRes.error);
           }
           executeBtn.disabled = false;
@@ -339,7 +387,7 @@ const SequenceRuns = {
         const execRes = await ApiClient.post(`/sequence-runs/${runId}/execute`);
 
         if (!execRes.ok) {
-          if (pressToken === selectionToken) {
+          if (activeSequenceId === id) {
             showRunsError('Could not start a run. ' + execRes.error);
           }
           executeBtn.disabled = false;
@@ -351,14 +399,25 @@ const SequenceRuns = {
         // The run is created and started: the button is on again.
         executeBtn.disabled = false;
 
-        // The selection moved while the press was carried out: the
+        // Another row was chosen while the press was carried out: the
         // run was created and started, but neither the run nor a
         // refused start's line is drawn into the runs of the row
-        // chosen afterwards, and the run is not polled.
-        if (pressToken !== selectionToken) return;
+        // chosen afterwards, and the run is not polled.  Choosing the
+        // sequence whose button was pressed again keeps this block, so
+        // its run is drawn and polled like any other press.
+        if (activeSequenceId !== id) return;
+
+        // The block shows this press's run from here on: the answer of
+        // an earlier press's poll, still in flight, finds its
+        // generation superseded and draws nothing.
+        const generation = ++pollGeneration;
 
         // Render heading + steps + re-render history
-        redrawContent(this.renderRunSteps(finalRun.steps || []), history.concat([finalRun]));
+        drawnShape = this._drawnShape(finalRun);
+        redrawContent(
+          this.renderRunSteps(finalRun.steps || [], finalRun.status),
+          history.concat([finalRun])
+        );
         runsOnScreenId = id;
 
         // Poll until terminal
@@ -371,19 +430,20 @@ const SequenceRuns = {
         // adds the failed read's note after the run's steps and
         // history, which stay — the block is not re-parsed — and the
         // note's Retry removes it and polls the run again, at once
-        // and then on the same 2 s interval until the run finishes;
-        // an answer with the run still running changes nothing; a
-        // finished run redraws the block with the run listed at its
-        // new status.  A later row selection may have superseded the
-        // poll while it was in flight: its answer describes the
-        // executed run of the earlier selection and must not
-        // overwrite the runs of the row chosen afterwards.  Only the
-        // answer is dropped: the selection already stopped this
-        // press's interval, and a later press's run may be polling
-        // now — its interval must keep running.
+        // and then on the same 2 s interval until the run finishes; an
+        // answer that shows the run and its steps as the block already
+        // shows them leaves every element in place, and any other
+        // answer redraws the block with them — a finished run with the
+        // run listed at its new status.  A later row selection may
+        // have superseded the poll while it was in flight: its answer
+        // describes the executed run of the earlier selection and must
+        // not overwrite the runs of the row chosen afterwards.  The
+        // same holds for a newer press of this block's own Execute
+        // button, which took the block over: only the answer is
+        // dropped, and the run the block shows now keeps polling.
         const pollOnce = async () => {
           const pollRes = await ApiClient.get(`/sequence-runs/${runId}`);
-          if (pressToken !== selectionToken) return 'stale';
+          if (generation !== pollGeneration) return 'stale';
           if (!pollRes.ok) {
             this._clearPolling();
             const note = this._buildLoadNote(pollRes.error, async () => {
@@ -398,14 +458,23 @@ const SequenceRuns = {
 
           const polledRun = pollRes.data;
           const polledStatus = this._effectiveStatus(polledRun.status);
-          if (!this.isTerminal(polledStatus)) return 'running';
+          const terminal = this.isTerminal(polledStatus);
+          const shape = this._drawnShape(polledRun);
+          // Nothing new to show: the steps and the run's row already
+          // on screen are what the answer describes, so they stay —
+          // no element is replaced — and the polling goes on.
+          if (shape === drawnShape && !terminal) return 'running';
 
-          this._clearPolling();
+          if (terminal) this._clearPolling();
+          drawnShape = shape;
           // The finished run stays listed, with its new status, after
           // the runs read before the press.
-          redrawContent(this.renderRunSteps(polledRun.steps || []), history.concat([polledRun]));
+          redrawContent(
+            this.renderRunSteps(polledRun.steps || [], polledRun.status),
+            history.concat([polledRun])
+          );
           runsOnScreenId = id;
-          return 'done';
+          return terminal ? 'done' : 'running';
         };
 
         // The run's polling: the first poll goes out 2 s after the
@@ -429,6 +498,13 @@ const SequenceRuns = {
 
       const id = row.dataset.id;
       const token = ++selectionToken;
+      activeSequenceId = id;
+      // The choice ends the poll of an earlier press: what its own poll
+      // may later be compared against starts fresh, and its answer no
+      // longer draws anything — a press of this sequence's Execute
+      // button takes ownership of the block again.
+      drawnShape = null;
+      pollGeneration += 1;
       this._clearPolling();
       loadRuns(id, token);
     });

@@ -296,9 +296,17 @@
     font-size: 0.8125rem;
 }
 
-[data-testid="run-step-row"][data-status="completed"] {
+/* The step statuses are the ones the API records for a step: running,
+ * success, failed, skipped. */
+[data-testid="run-step-row"][data-status="success"] {
     border-left-color: var(--color-accent);
     color: var(--color-ink);
+}
+
+[data-testid="run-step-row"][data-status="running"] {
+    border-left-color: var(--color-accent);
+    color: var(--color-ink);
+    font-weight: 600;
 }
 
 [data-testid="run-step-row"][data-status="failed"] {
@@ -306,7 +314,10 @@
     color: var(--color-risk);
 }
 
-[data-testid="run-steps-empty"] {
+/* A run that has not finished and has no step yet waits for its first
+ * one; the line reads like the finished run's "No steps recorded". */
+[data-testid="run-steps-empty"],
+[data-testid="run-steps-waiting"] {
     padding: var(--space-2) 0;
     font-size: 0.8125rem;
     color: var(--color-ink-secondary);
