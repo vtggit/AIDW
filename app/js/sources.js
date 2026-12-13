@@ -41,15 +41,28 @@
  */
 const Sources = {
     async init() {
-        await Auth.init();
+        // The page signs itself in the way the Warehouse does (Auth.init
+        // plus the development token in development mode); only then is
+        // the role read, and it is read once: an admin gets the submit
+        // handler and its button on, a non-admin leaves the form to the
+        // DOM.  The button comes on with the handler — it does not wait
+        // for any other tool's reads.
+        if (typeof Warehouse !== 'undefined' && typeof Warehouse._ensureAuth === 'function') {
+            await Warehouse._ensureAuth();
+        } else {
+            await Auth.init();
+        }
+        const isAdmin = this._isAdmin();
         const form = document.getElementById('source-form');
         if (form) {
-            if (!this._isAdmin()) {
+            if (!isAdmin) {
                 form.remove();
                 const submit = document.getElementById('src-submit');
                 if (submit) submit.remove();
             } else {
                 form.addEventListener('submit', (e) => this._onSubmit(e));
+                const submit = document.getElementById('src-submit');
+                if (submit) submit.disabled = false;
             }
         }
         const list = document.getElementById('sources');
