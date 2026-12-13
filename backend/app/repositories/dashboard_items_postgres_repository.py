@@ -28,6 +28,77 @@ def _row_to_dict(row) -> dict:
     return d
 
 
+def _release_source_suggestion(
+    cur, source_suggestion_id: str | None, now: datetime
+) -> None:
+    """Return the suggestion an item was made from to the inbox, on an open cursor.
+
+    Only an ``accepted`` suggestion comes back, and the write is guarded by that same
+    status, so a decision taken elsewhere while the item was being deleted — a
+    dismissal especially — is never overwritten; any other status is a standing user
+    decision and is left alone. A released suggestion is ``suggested`` — ready to be
+    accepted again — unless its source has since lost what the suggestion needs, namely
+    its dataset or one of the discovered fields behind its ``suggestion_fields`` rows;
+    then it goes ``stale`` and stays out of the inbox until discovery finds that schema
+    back.
+    """
+    if source_suggestion_id is None:
+        return
+    cur.execute(
+        "SELECT status, dataset_id FROM suggestions WHERE id = %s",
+        (source_suggestion_id,),
+    )
+    suggestion = cur.fetchone()
+    if suggestion is None or suggestion["status"] != "accepted":
+        return
+
+    cur.execute(
+        "SELECT 1 AS found FROM datasets WHERE id = %s", (suggestion["dataset_id"],)
+    )
+    dataset_gone = cur.fetchone() is None
+    cur.execute(
+        "SELECT 1 AS found FROM suggestion_fields "
+        "WHERE suggestion_id = %s AND discovered_field_id IS NULL",
+        (source_suggestion_id,),
+    )
+    field_lost = cur.fetchone() is not None
+
+    status = "stale" if dataset_gone or field_lost else "suggested"
+    cur.execute(
+        "UPDATE suggestions SET status = %s, updated_at = %s "
+        "WHERE id = %s AND status = 'accepted'",
+        (status, now, source_suggestion_id),
+    )
+
+
+def delete_with_dependents(cur, entity_id: str) -> bool:
+    """Delete one item through an open cursor, so the caller decides where the
+    transaction ends.
+
+    Gone with it are the item's ``dashboard_item_fields`` rows and every user's
+    ``dashboard_item_layouts`` rows for it — nothing else keeps those rows from
+    outliving the tile as orphans — and the suggestion it was made from is released.
+    Returns False, changing nothing, when the item does not exist.
+    """
+    cur.execute(
+        "SELECT source_suggestion_id FROM dashboard_items WHERE id = %s", (entity_id,)
+    )
+    row = cur.fetchone()
+    if row is None:
+        return False
+    cur.execute(
+        "DELETE FROM dashboard_item_fields WHERE dashboard_item_id = %s", (entity_id,)
+    )
+    cur.execute(
+        "DELETE FROM dashboard_item_layouts WHERE dashboard_item_id = %s", (entity_id,)
+    )
+    cur.execute("DELETE FROM dashboard_items WHERE id = %s", (entity_id,))
+    _release_source_suggestion(
+        cur, row["source_suggestion_id"], datetime.now(timezone.utc)
+    )
+    return True
+
+
 class DashboardItemPostgresRepository:
     """PostgreSQL repository for the dashboard_items table."""
 
@@ -88,6 +159,6 @@ class DashboardItemPostgresRepository:
         return self.get_by_id(entity_id)
 
     def delete(self, entity_id: str) -> bool:
+        """Delete one item and everything hanging off it, in one transaction."""
         with get_cursor() as cur:
-            cur.execute("DELETE FROM dashboard_items WHERE id = %s", (entity_id,))
-            return cur.rowcount > 0
+            return delete_with_dependents(cur, entity_id)
