@@ -138,7 +138,7 @@ def test_issue1054_freeform(client, admin_headers, monkeypatch):
     # number carries None, not 0, over the same 250 rows.
     with get_cursor() as cur:
         ghost_series = aggregate_series(cur, ds, "ShipCountry", "avg", measure="Ghost")
-    assert ghost_series["series"] == [["(blank)", None]]
+    assert ghost_series["series"] == []
     assert ghost_series["total_rows"] == 250
 
     # ------------------------------------------------------ one subject suppressed

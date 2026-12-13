@@ -147,9 +147,11 @@ def aggregate_series(
 
     Returns a dict with keys:
         series      – list of [label, value] pairs (value-desc, label-asc tiebreak);
-                      an avg bucket holding no number carries a None value
+                      for avg, a category whose rows hold no number draws no point,
+                      so it is in neither the series nor the bucket count
         total_rows  – COUNT of landed rows after suppression exclusion
-        buckets_total – pre-cap distinct-label count
+        buckets_total – pre-cap distinct-label count (for avg, only the labels
+                      holding a number count)
         refreshed_at – MAX(ingested_at) as ISO-8601 string or None
     """
     if agg not in ("count", "sum", "avg"):
@@ -160,7 +162,7 @@ def aggregate_series(
     ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
 
     # Placeholder order is TEXTUAL in psycopg2: the bucket query binds
-    # label(dimension) -> agg(measure x3) -> where(dataset_id, ids), so the
+    # label(dimension) -> agg(measure x3, x6 for avg) -> where(dataset_id, ids), so the
     # measure params must sit between dimension and the where params — binding
     # them onto a shared list in build order was run 9's TypeError.
     where_clauses: list[str] = ["ip.dataset_id = %s"]
@@ -179,19 +181,23 @@ def aggregate_series(
 
     where_sql = " AND ".join(where_clauses)
 
+    case_expr = (
+        "CASE WHEN (ip.payload->>%s) IS NOT NULL "
+        "AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
+        "THEN (ip.payload->>%s)::numeric END"
+    )
     measure_params: list[object] = []
     if agg == "count":
         agg_expr = "COUNT(*) AS val"
-    else:
-        fn = "SUM" if agg == "sum" else "AVG"
-        inner = (
-            f"{fn}(CASE WHEN (ip.payload->>%s) IS NOT NULL "
-            f"AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
-            f"THEN (ip.payload->>%s)::numeric END)"
-        )
-        # a sum of no number is 0; a mean of no number has no value, so it stays None
-        agg_expr = f"COALESCE({inner}, 0) AS val" if agg == "sum" else f"{inner} AS val"
+    elif agg == "sum":
+        # a sum of no number is 0
+        agg_expr = f"COALESCE(SUM({case_expr}), 0) AS val"
         measure_params = [measure, measure, measure]
+    else:
+        # the mean of a bucket is its numbers summed over how many there are, so
+        # the bucket query carries both; a bucket holding no number has no average
+        agg_expr = f"SUM({case_expr}) AS val, COUNT({case_expr}) AS n"
+        measure_params = [measure] * 6
 
     bucket_query = f"""
         SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
@@ -202,6 +208,19 @@ def aggregate_series(
     """
     cur.execute(bucket_query, [dimension] + measure_params + where_params)
     buckets = cur.fetchall()
+    if agg == "avg":
+        # a bucket whose rows hold no number has no average: it leaves the series
+        # and the bucket count, its rows staying in total_rows
+        buckets = [
+            {
+                "label": b["label"],
+                "val": float(b["val"]) / b["n"],
+                "sum": b["val"],
+                "n": b["n"],
+            }
+            for b in buckets
+            if b["n"]
+        ]
     buckets.sort(
         key=lambda b: (-float(b["val"]) if b["val"] is not None else 0.0, b["label"])
     )
@@ -216,27 +235,25 @@ def aggregate_series(
     refreshed_at = row["max_ingested"].isoformat() if row["max_ingested"] else None
 
     series: list[list[object]] = []
-    tail_sum = 0.0
-    has_tail = False
-
     if len(buckets) > top_n:
-        for i, b in enumerate(buckets):
-            label = b["label"]
-            if i < top_n:
-                series.append(
-                    [label, float(b["val"]) if b["val"] is not None else None]
-                )
-            else:
-                tail_sum += float(b["val"]) if b["val"] is not None else 0.0
-                has_tail = True
-
-        if has_tail:
-            series.append(["Other", tail_sum])
+        head, tail = buckets[:top_n], buckets[top_n:]
+        for b in head:
+            series.append([b["label"], float(b["val"])])
+        if agg == "avg":
+            # Other is the mean of the rows its tail stands for: their numbers
+            # summed, over how many numbers there are
+            tail_n = sum(b["n"] for b in tail)
+            other: float | None = (
+                float(sum(b["sum"] for b in tail)) / tail_n if tail_n else None
+            )
+        else:
+            # a count or a sum: Other is the total of the buckets it stands for
+            other = sum(float(b["val"]) for b in tail)
+        if other is not None:
+            series.append(["Other", other])
     else:
         for b in buckets:
-            series.append(
-                [b["label"], float(b["val"]) if b["val"] is not None else None]
-            )
+            series.append([b["label"], float(b["val"])])
 
     return {
         "series": series,
