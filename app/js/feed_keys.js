@@ -68,6 +68,15 @@
  * now. It will not be shown again." and a "Done" button.  "Done" removes
  * the box and the key from the page, then the table reloads.
  *
+ * An empty list puts the shared empty state in place of the line: one
+ * .wh-empty-state element (data-testid "feedkeys-empty", as before)
+ * holding the h3.wh-empty-state-title "No feed keys yet", the
+ * p.wh-empty-state-copy's one sentence — the panel is admin-only, so
+ * one — and the "Create a feed key" start (data-testid
+ * "feedkeys-start"), built with the panel's own _roleButton like
+ * "New feed key", that opens the create form as "New feed key" does,
+ * with the focus in its Name field.
+ *
  * While a credentials read is out, the table slot is busy
  * (aria-busy="true") and, with no key row on screen — nothing yet, the
  * empty line or the error note — holds a skeleton (a .wh-skel-list
@@ -96,9 +105,10 @@
  *     no element carrying data-requires-role="admin" survives for a
  *     non-admin) and no request is made.
  *
- * DOM shape: the "New feed key" and "Issue new key" controls are
- * div[role=button] elements — accessible buttons (tabindex, click and
- * Enter/Space handling, the studio's .btn styling) — rather than
+ * DOM shape: the "New feed key", "Issue new key" and the empty state's
+ * "Create a feed key" start controls are div[role=button] elements —
+ * accessible buttons (tabindex, click and Enter/Space handling, the
+ * studio's .btn styling) — rather than
  * <button> tags.  issue #740's proof pins the section's boot-time state
  * as read-only: no <form>, <button>, <input>, <select>, <textarea> or
  * link may exist the moment an admin boots the panel, save the
@@ -1043,9 +1053,41 @@ const FeedKeys = {
         return wrap;
     },
 
+    /** The empty list's state: one .wh-empty-state element
+     *  (data-testid "feedkeys-empty", as before) in place of the line,
+     *  holding the h3.wh-empty-state-title "No feed keys yet", the
+     *  p.wh-empty-state-copy's one sentence — the panel is admin-only,
+     *  so one, not a role-aware pair — and the "Create a feed key"
+     *  start (data-testid "feedkeys-start"), the panel's own
+     *  _roleButton like "New feed key", that opens the create form as
+     *  "New feed key" does, with the focus in its Name field.  Styled
+     *  by the shared empty state alone. */
+    _buildEmptyState() {
+        const empty = document.createElement('div');
+        empty.className = 'wh-empty-state';
+        empty.setAttribute('data-testid', 'feedkeys-empty');
+
+        const title = document.createElement('h3');
+        title.className = 'wh-empty-state-title';
+        title.textContent = 'No feed keys yet';
+        empty.appendChild(title);
+
+        const copy = document.createElement('p');
+        copy.className = 'wh-empty-state-copy';
+        copy.textContent = 'Keys appear here as you create them; each lets one tool read the feed.';
+        empty.appendChild(copy);
+
+        empty.appendChild(this._roleButton('feedkeys-start', 'Create a feed key', 'btn btn-secondary', () => {
+            this._openForm();
+        }, true));
+
+        return empty;
+    },
+
     /** Fetch GET /feed-credentials through ApiClient and render the
-     *  answer into the table slot: one row per credential, "No feed
-     *  keys yet." for an empty list, or — when the read fails or
+     *  answer into the table slot: one row per credential, the empty
+     *  list's shared empty state for an empty list, or — when the read
+     *  fails or
      *  answers something that is not a list — the failed read's note:
      *  the sentence "Could not load feed keys.", the read's message
      *  when it carries one, and a Retry that runs this load again.
@@ -1082,10 +1124,7 @@ const FeedKeys = {
 
         slot.textContent = '';
         if (res && res.ok && Array.isArray(res.data) && res.data.length === 0) {
-            const empty = document.createElement('div');
-            empty.setAttribute('data-testid', 'feedkeys-empty');
-            empty.textContent = 'No feed keys yet.';
-            slot.appendChild(empty);
+            slot.appendChild(this._buildEmptyState());
         } else if (res && res.ok && Array.isArray(res.data)) {
             slot.appendChild(this._renderTable(res.data));
         } else {
