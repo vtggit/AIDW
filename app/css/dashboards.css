@@ -204,7 +204,7 @@
         min-height: 0;
     }
 
-    /* Tile grid pane: fixed head, the grid scrolls on its own. */
+    /* Tile grid pane: the grid scrolls on its own. */
     .dd-grid-panel {
         flex: 1 1 auto;
         min-width: 0;
@@ -214,14 +214,9 @@
         overflow: hidden;
     }
 
-    .dd-grid-panel > .wh-panel-head {
-        flex: 0 0 auto;
-    }
-
     .dd-grid-panel #dashboards {
         flex: 1 1 auto;
         min-height: 0;
-        margin-top: var(--space-3);
         overflow-y: auto;
         overflow-x: hidden;
         padding: var(--space-1) var(--space-2) var(--space-2) 0;
