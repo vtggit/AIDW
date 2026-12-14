@@ -76,56 +76,28 @@ test('issue355 surgical', async ({ page }) => {
         const layouts = [{ id: 'L1', dashboard_item_id: 'i1', grid_col_span: 4 }];
 
         host.innerHTML = Warehouse.renderDashboards([d1], items, layouts);
-        Warehouse.bindLayoutEditor(host, [d1], items, layouts);
 
-        await new Promise(r => setTimeout(r, 0));
-
-        const tile1 = host.querySelector('[data-id="i1"]');
-        const preWidth = tile1.getBoundingClientRect().width;
-
-        // Edit then cancel — no API write expected for cancel.
-        tile1.querySelector('[data-action="edit-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await new Promise(r => setTimeout(r, 0));
 
         const inputsCount = host.querySelectorAll('input[data-testid^="layout-"]').length;
-        const colSpanVal = host.querySelector('input[data-testid="layout-col-span"]').value;
-
-        host.querySelector('[data-action="cancel-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
-
-        const postCancelInputsCount = host.querySelectorAll('input[data-testid^="layout-"]').length;
-        const postCancelWidth = host.querySelector('[data-id="i1"]').getBoundingClientRect().width;
-
-        // Edit then save — an API write (PUT for existing layout) IS expected.
-        host.querySelector('[data-action="edit-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
-        host.querySelector('[data-action="save-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
-
-        const postSaveInputsCount = host.querySelectorAll('input[data-testid^="layout-"]').length;
+        const tileEditBtns = host.querySelectorAll('[data-testid="dashboard-item"] [data-action="edit-layout"]').length;
 
         const drilldown = document.getElementById('drilldown');
         const drillVisible = !!(drilldown && !drilldown.hidden);
 
         ApiClient.post = origPost; ApiClient.put = origPut; document.body.removeChild(host);
 
-        return { inputsCount, colSpanVal, postCancelInputsCount, widthDiff: Math.abs(postCancelWidth - preWidth), postSaveInputsCount, captures, drillVisible };
+        return { inputsCount, tileEditBtns, captures, drillVisible };
     });
 
-    // Editor appears with 3 layout inputs on edit.
-    expect(result.inputsCount).toBe(3);
-    expect(result.colSpanVal).toBe('4');
+    // The tile stands without the per-tile layout editor: no fields, no
+    // control in the tile.
+    expect(result.inputsCount).toBe(0);
+    expect(result.tileEditBtns).toBe(0);
 
-    // Cancel hides the editor and restores width.
-    expect(result.postCancelInputsCount).toBe(0);
-    expect(result.widthDiff).toBeLessThanOrEqual(20);
+    // Nothing is sent: the arrange mode is not on.
+    expect(result.captures.length).toBe(0);
 
-    // Save persists via ApiClient.put (existing layout L1) and closes the editor.
-    expect(result.captures.length).toBe(1);
-    expect(result.captures[0].method).toBe('put');
-    expect(result.captures[0].args[0]).toBe('/dashboard-item-layouts/L1');
-    expect(result.postSaveInputsCount).toBe(0);
-
-    // Drilldown panel is not triggered by layout editing.
+    // Drilldown panel is not triggered.
     expect(result.drillVisible).toBe(false);
 });

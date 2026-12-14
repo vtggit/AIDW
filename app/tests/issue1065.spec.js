@@ -2,9 +2,8 @@
 // the drill-down. Every /api/** endpoint the page needs is mocked through
 // one page.route before page.goto — the auth config, an admin, one
 // dashboard with six bar items, and each item's data — so the spec drives
-// only the DOM: the tile titles (the buttons that open the details), the
-// drill-down pane, and the layout editor's controls — at 1440x900 and at
-// 390x844. Proven behaviours:
+// only the DOM: the tile titles (the buttons that open the details) and
+// the drill-down pane — at 1440x900 and at 390x844. Proven behaviours:
 //   • Tab reaches the first tile's title; Enter opens its details with the
 //     focus inside the pane; Escape closes them and the focus is on that
 //     title again;
@@ -16,8 +15,7 @@
 //     upper 140 px of the screen and not above it; on a desktop screen the
 //     document does not move; after Escape the tile's title is in view;
 //   • with the focus on another tile's title, Escape leaves the pane open;
-//   • Enter on "Edit layout" opens the layout editor and the pane stays
-//     closed, the focus not going to a title; no page error is raised.
+//   • no page error is raised.
 const { test, expect } = require('@playwright/test');
 
 // CodeAgent terminal-state hook (frontend_recipe.build_terminal_state_hook)
@@ -248,29 +246,6 @@ test('issue1065 freeform', async ({ page }) => {
     await page.keyboard.press('Escape');
     await expect(pane, 'Escape elsewhere leaves the pane open').toBeVisible();
 
-    // Enter on "Edit layout" opens the layout editor; the pane — open —
-    // is closed by it and stays closed, and the focus does not go to a
-    // title then.
-    await tile(1).locator('[data-action="edit-layout"]').focus();
-    await page.keyboard.press('Enter');
-    await expect(
-      page.locator('[data-testid="layout-col-start"]'),
-      'the layout editor is open',
-    ).toBeVisible();
-    await expect(pane, 'the pane is closed by the layout editor').toBeHidden();
-    await page.waitForTimeout(400);
-    await expect(pane, 'the pane stays closed').toBeHidden();
-    const onTitle = await page.evaluate(() => {
-      const a = document.activeElement;
-      return !!a && a.matches('.wh-title');
-    });
-    expect(onTitle, 'the focus does not go to a title').toBe(false);
-
-    // The re-rendered grid's charts settle before the pass ends.
-    await expect
-      .poll(() => page.locator('[data-testid="chart"] [data-testid="chart-loading"]').count(),
-        { timeout: 15000 })
-      .toBe(0);
   }
 
   expect(pageErrors, 'no page error was raised').toEqual([]);

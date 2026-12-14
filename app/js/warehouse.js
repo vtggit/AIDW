@@ -150,14 +150,13 @@ const Warehouse = {
         const items = iRes.data || [];
         const layouts = (lRes && lRes.ok ? (lRes.data || []) : []);
         el.innerHTML = this.renderDashboards(dashboards, items, layouts);
-        Warehouse.bindLayoutEditor(el, dashboards, items, layouts);
         await this._fillCharts(el, items);
     },
 
     /**
-     * Read every tile's chart series and fill its placeholder, item by item.
-     * Runs after every render of the grid, layout redraws included, so a tile
-     * never sits on a placeholder whose read the page no longer holds.
+     * Read every tile's chart series and fill its placeholder, item by
+     * item. Runs after every render of the grid, so a tile never sits on a
+     * placeholder whose read the page no longer holds.
      */
     async _fillCharts(root, items) {
         await Promise.all(items.map((i) => this._fillChart(root, i)));
@@ -443,7 +442,7 @@ const Warehouse = {
             + '</div>';
     },
 
-    renderDashboards(dashboards, items, layouts = [], editingId = null) {
+    renderDashboards(dashboards, items, layouts = []) {
         if (!dashboards.length) {
             return Warehouse._dashboardsEmpty();
         }
@@ -473,17 +472,25 @@ const Warehouse = {
                             }
                         });
                     }
-                    return Warehouse.renderDashboardItem(merged, C, editingId);
+                    return Warehouse.renderDashboardItem(merged, C);
                 }).join('')
                 : '<div class="wh-empty">Empty</div>';
+            // The header's layout control stands with the dashboard, for an
+            // admin only, and only where there are tiles to arrange.
+            const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+            const arrangeBtn = (isAdmin && its.length)
+                ? '<button type="button" class="btn btn-secondary wh-arrange-entry" data-action="edit-layout" data-requires-role="admin" data-testid="arrange-tiles">Arrange tiles</button>'
+                : '';
             return `<div class="dashboard-card" data-testid="dashboard" data-id="${Warehouse._attr(d.id)}">
-        <h3>${Warehouse._esc(d.name || '')}</h3>
+        <div class="dash-head">
+          <h3>${Warehouse._esc(d.name || '')}</h3>${arrangeBtn}
+        </div>
         <div class="wh-items" style="--wh-cols: ${C}">${body}</div>
       </div>`;
         }).join('');
     },
 
-    renderDashboardItem(i, C, editingId = null) {
+    renderDashboardItem(i, C) {
         const isPosInt = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1;
         // A width the tile was given stays; one it was not, a single figure
         // takes a quarter of the columns, any other type half — floored, at
@@ -503,24 +510,12 @@ const Warehouse = {
         const style = `--wh-span: ${W}`
             + (S === 'auto' ? '' : `; --wh-start: ${S}`)
             + (R === 1 ? '' : `; --wh-rows: ${R}`);
-        const effStart = (S === 'auto') ? 1 : S;
-        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
-        const editorHtml = (isAdmin && String(i.id) === String(editingId))
-            ? `<div class="wh-layout-editor" data-requires-role="admin">
-      <input type="number" data-testid="layout-col-start" min="1" max="${C}" value="${effStart}">
-      <input type="number" data-testid="layout-col-span" min="1" max="${C}" value="${W}">
-      <input type="number" data-testid="layout-row-span" min="1" max="6" value="${R}">
-      <button type="button" class="btn btn-sm" data-action="save-layout">Save</button>
-      <button type="button" class="btn btn-sm" data-action="cancel-layout">Cancel</button>
-    </div>`
-            : '';
-        const editBtn = isAdmin ? `<button type="button" class="btn btn-sm" data-action="edit-layout" data-requires-role="admin">Edit layout</button>` : '';
-        return `<div class="wh-item" data-testid="dashboard-item" data-id="${Warehouse._attr(i.id)}" style="${style}">
+        // The tile says which of its sizes were chosen: a number where one
+        // was, empty where it is automatic.
+        return `<div class="wh-item" data-testid="dashboard-item" data-id="${Warehouse._attr(i.id)}" data-width="${isPosInt(i.grid_col_span) ? String(W) : ''}" data-height="${isPosInt(i.grid_row_span) ? String(R) : ''}" style="${style}">
       <span class="badge wh-chart">${Warehouse._esc(Warehouse._chartLabel(i.item_type))}</span>
       <button type="button" class="wh-title">${Warehouse._esc(i.title || i.name || '')}</button>
       <div class="wh-item-chart" data-testid="chart" data-id="${Warehouse._attr(i.id)}">${Warehouse._chartSkeleton()}</div>
-      ${editorHtml}
-      ${editBtn}
     </div>`;
     },
 
@@ -618,75 +613,6 @@ const Warehouse = {
     _trim(s, n) {
         const str = String(s == null ? '' : s);
         return str.length > n ? `${str.slice(0, n - 1)}…` : str;
-    },
-
-    /** Draw the grid again for a layout edit — opening the editor, canceling
-     * it, saving it or failing to — with every tile back on its skeleton, and
-     * read every tile's series again, so a redraw never leaves a tile holding
-     * a chart or a busy mark that no read of its own answers. */
-    _renderLayoutGrid(container, dashboards, items, layouts, editingId) {
-        container.innerHTML = Warehouse.renderDashboards(dashboards, items, layouts, editingId);
-        return Warehouse._fillCharts(container, items);
-    },
-
-    bindLayoutEditor(container, dashboards, items, layouts) {
-        // A refresh re-reads the grid's data and re-renders it without
-        // re-binding; the one bound handler must always redraw from the
-        // latest read, never the arrays it first closed over.
-        container._layoutData = { dashboards, items, layouts };
-        if (container._boundLayoutEditor) return;
-        container._boundLayoutEditor = true;
-        const handler = async (e) => {
-            const { dashboards, items, layouts } = container._layoutData;
-            const btn = e.target.closest('[data-action]');
-            const inEditor = e.target.closest('.wh-layout-editor');
-            if (btn) {
-                const action = btn.getAttribute('data-action');
-                if (['edit-layout', 'save-layout', 'cancel-layout'].includes(action)) {
-                    e.stopPropagation();
-                    if (action === 'edit-layout') {
-                        await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, btn.closest('.wh-item').dataset.id);
-                    } else if (action === 'cancel-layout') {
-                        await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
-                    } else if (action === 'save-layout') {
-                        const tileEl = btn.closest('.wh-item');
-                        const itemId = tileEl.dataset.id;
-                        const colStart = parseInt(tileEl.querySelector('[data-testid="layout-col-start"]').value, 10);
-                        const colSpan = parseInt(tileEl.querySelector('[data-testid="layout-col-span"]').value, 10);
-                        const rowSpan = parseInt(tileEl.querySelector('[data-testid="layout-row-span"]').value, 10);
-
-                        const existingIdx = layouts.findIndex(l => l.dashboard_item_id === itemId);
-                        let res;
-                        if (existingIdx !== -1) {
-                            const body = { grid_col_start: colStart, grid_col_span: colSpan, grid_row_span: rowSpan };
-                            res = await ApiClient.put('/dashboard-item-layouts/' + layouts[existingIdx].id, body);
-                            if (res.ok) {
-                                layouts[existingIdx].grid_col_start = res.data.grid_col_start;
-                                layouts[existingIdx].grid_col_span = res.data.grid_col_span;
-                                layouts[existingIdx].grid_row_span = res.data.grid_row_span;
-                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
-                            } else {
-                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, itemId);
-                            }
-                        } else {
-                            const itemObj = items.find(i => i.id === itemId);
-                            const name = (itemObj && itemObj.title) || 'layout';
-                            const body = { dashboard_item_id: itemId, name, grid_col_start: colStart, grid_col_span: colSpan, grid_row_span: rowSpan };
-                            res = await ApiClient.post('/dashboard-item-layouts', body);
-                            if (res.ok) {
-                                layouts.unshift(res.data);
-                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, null);
-                            } else {
-                                await Warehouse._renderLayoutGrid(container, dashboards, items, layouts, itemId);
-                            }
-                        }
-                    }
-                }
-            } else if (inEditor) {
-                e.stopPropagation();
-            }
-        };
-        container.addEventListener('click', handler, true);
     },
 
     // ---- actions ------------------------------------------------------------

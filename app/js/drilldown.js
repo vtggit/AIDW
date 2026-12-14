@@ -231,30 +231,20 @@ const Drilldown = {
     const grid = document.getElementById('dashboards');
     // A click anywhere in a tile opens it — the tile's title button
     // (Enter and Space among the rest, as the click they fire) and the
-    // chart. The layout editor's controls stop their own clicks
-    // (warehouse.js), so none of them reaches here.
+    // chart. While the arrange mode holds the tile's dashboard (js/arrange.js)
+    // a tile opens nothing: the mode owns the grid then, and its own
+    // controls stop their clicks before they reach here.
     grid.addEventListener('click', (e) => {
       const item = e.target.closest('.wh-item');
       if (!item) return;
+      if (typeof Arrange !== 'undefined' && Arrange.modeHolds(item)) return;
       const id = item.getAttribute('data-id');
       this.open(id);
     });
 
-    // Layout editing re-renders the grid: close the pane first so the grid
-    // keeps the full width while editing — without the focus going back to a
-    // title, which the editor takes over. The editor's own handler
-    // (warehouse.js) is a capture listener on #dashboards that stops
-    // propagation, so this one listens on document capture — the first node
-    // in the path, before any grid handler.
-    document.addEventListener('click', (e) => {
-      if (e.target instanceof Element && e.target.closest('[data-action="edit-layout"]')) {
-        this.close({ restoreFocus: false });
-      }
-    }, true);
-
     // A grid (re)render replaces the tile nodes (deeplink open racing the
-    // initial render, layout save, refresh): re-mark the open tile once the
-    // fresh DOM is in place. Attribute changes do not retrigger the observer.
+    // initial render, a refresh): re-mark the open tile once the fresh DOM
+    // is in place. Attribute changes do not retrigger the observer.
     const observer = new MutationObserver(() => {
       if (this._currentId !== null && !panel.hidden) {
         this._markCurrent(this._currentId);
@@ -331,8 +321,9 @@ const Drilldown = {
   /**
    * Close the pane. The focus goes back to the title of the tile that was
    * open, which brings the tile back into view on a narrow screen — unless
-   * the close is the one the layout editor triggers, which takes the focus
-   * with it ({ restoreFocus: false }) and never sends it to a title.
+   * the close is the one the arrange mode triggers (js/arrange.js), which
+   * takes the focus with it ({ restoreFocus: false }) and never sends it to
+   * a title.
    */
   close(options = {}) {
     const { restoreFocus = true } = options;
