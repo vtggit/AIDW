@@ -24,12 +24,14 @@ PII until decided (mirrors profiling's detect-before-write withholding).
 """
 
 import logging
+import math
 import urllib.parse
 import urllib.request
 
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
+from app.ingest import time_grain
 from app.ingest.landing import (
     aggregate_series,
     aggregate_time_series,
@@ -62,14 +64,17 @@ def _numeric(v):
     """float(value) or None — charts skip missing/unparseable measure values.
 
     A JSON integer beyond float's range overflows the conversion with
-    OverflowError; it skips the row like any other unparseable value.
+    OverflowError; it skips the row like any other unparseable value. An IEEE
+    special (OData writes NaN, INF, -INF as strings) would poison an aggregate,
+    so it skips like a missing value.
     """
     if v is None:
         return None
     try:
-        return float(v)
+        number = float(v)
     except (TypeError, ValueError, OverflowError):
         return None
+    return number if math.isfinite(number) else None
 
 
 def _label(v) -> str:
@@ -82,8 +87,8 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
     """Aggregate sampled rows into [(label, value)] pairs plus the pre-cap bucket count.
 
     No dimension = KPI shape: a single point over the whole sample. With a dimension the
-    pairs sort chronologically for a temporal axis (labels ascending) and biggest-first
-    otherwise, with the label as a deterministic tiebreak.
+    pairs sort biggest-first, with the label as a deterministic tiebreak; a temporal
+    axis never reaches here — item_data folds it through time_grain.points.
     """
     if dimension is None:
         if agg == "count":
@@ -117,10 +122,7 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
     else:
         pairs = [(k, round(v[0] / v[1], 4)) for k, v in groups.items() if v[1]]
 
-    if dimension["field_role"] == "temporal":
-        pairs.sort(key=lambda p: p[0])  # time axis: chronological labels
-    else:
-        pairs.sort(key=lambda p: (-p[1], p[0]))  # biggest buckets first, label tiebreak
+    pairs.sort(key=lambda p: (-p[1], p[0]))  # biggest buckets first, label tiebreak
     return pairs[:_MAX_BUCKETS], len(pairs)
 
 
@@ -324,12 +326,27 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             kept.append(r)
         rows = kept
 
-    pairs, buckets_total = _series(rows, agg, dimension, measure)
-    title = item.get("title") or item.get("name") or agg
-    series = [
-        {"label": title if lbl is None else lbl, "value": val} for lbl, val in pairs
-    ]
-    return {
+    temporal = dimension is not None and dimension["field_role"] == "temporal"
+    if temporal:
+        # the live sample folds the axis through the same time_grain.points the
+        # landed path uses, so both draw the same grain, periods and labels
+        samples = [
+            (
+                time_grain.named_date(r.get(dimension["name"])),
+                _numeric(r.get(measure["name"])) if measure else None,
+            )
+            for r in rows
+        ]
+        points, grain, undated_rows = time_grain.points(samples, agg)
+        series = [{"label": lbl, "value": val} for lbl, val in points]
+        buckets_total = len(series)
+    else:
+        pairs, buckets_total = _series(rows, agg, dimension, measure)
+        title = item.get("title") or item.get("name") or agg
+        series = [
+            {"label": title if lbl is None else lbl, "value": val} for lbl, val in pairs
+        ]
+    answer = {
         "item_id": item["id"],
         "title": item.get("title"),
         "item_type": item.get("item_type"),
@@ -344,3 +361,7 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
         "grid_col_span": item.get("grid_col_span"),
         "grid_row_span": item.get("grid_row_span"),
     }
+    if temporal:
+        answer["grain"] = grain
+        answer["undated_rows"] = undated_rows
+    return answer

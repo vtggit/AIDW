@@ -270,8 +270,8 @@ def test_temporal_series_sorts_by_label(client, admin_headers, monkeypatch):
     _enable_data(monkeypatch)
 
     body = _data(client, admin_headers, item["id"]).json()
-    # single date in the fixture -> one chronological bucket summing all freight
-    assert body["series"] == [{"label": "1998-05-01T00:00:00Z", "value": 145.0}]
+    # one day in the fixture -> one point summing all freight
+    assert body["series"] == [{"label": "1998-05-01", "value": 145.0}]
 
 
 # --------------------------------------------------------------------------- governance
