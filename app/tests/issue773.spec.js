@@ -285,9 +285,10 @@ test('issue773 freeform', async ({ page }) => {
   await expect(bigTile).toHaveAttribute('aria-current', 'true');
   expect(openGeom.gridWidth).toBeLessThan(baseline.gridWidth);
 
-  // The landed provenance line formats its number with separators.
+  // The caption is the tile's own: the measure by the axis, the rows
+  // (formatted with separators) and the freshness, as its parts.
   await expect(page.locator('#drilldown-body .dd-provenance'))
-    .toHaveText('5,120 rows · refreshed 2026-10-11T06:00:00Z');
+    .toHaveText('Rows by region · 5,120 rows · refreshed 2026-10-11 06:00 UTC');
 
   // ── Sticky header while #drilldown-body scrolls (200 rows) ──
   const sticky = await page.evaluate(() => {

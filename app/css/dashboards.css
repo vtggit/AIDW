@@ -59,6 +59,16 @@
     margin: 0 0 var(--space-3);
     font-size: 0.8125rem;
     color: var(--color-ink-secondary);
+    overflow-wrap: anywhere;
+}
+
+/* Each part of the caption stands in a span of its own: a line break
+   falls between the parts, and a part that alone is wider than the pane
+   wraps inside itself instead of reaching out of the pane — the caption
+   breaks the same way it does in the tile. */
+#drilldown-body .dd-provenance .dd-prov-part {
+    display: inline-block;
+    overflow-wrap: anywhere;
 }
 
 #drilldown-body .dd-note {
@@ -67,10 +77,12 @@
     color: var(--color-ink-secondary);
 }
 
-/* The detail chart scales into the narrow pane; the viewBox keeps the art. */
-#drilldown-body > svg {
-    max-width: 100%;
-    height: auto;
+/* The pane's chart stands in the pane's full width, above the table's
+   card: the line and the bars fill the width they are given
+   (css/charts.css), and nothing scales. */
+#drilldown-body .dd-chart {
+    margin-top: var(--space-3);
+    min-width: 0;
 }
 
 /* The data table sits in a card with a sticky header. */
@@ -103,6 +115,29 @@
     border-bottom: 1px solid var(--color-border);
     color: var(--color-ink-secondary);
     font-weight: 600;
+}
+
+/* The figures stand right-aligned, in the design system's font for
+   figures, as the charts' figures do. */
+#drilldown-body .dd-table thead th:last-child,
+#drilldown-body .dd-table td.dd-fig {
+    text-align: right;
+}
+
+#drilldown-body .dd-table td.dd-fig {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--color-ink);
+}
+
+/* The sticky header rounds with the card's corners, so at the card's top
+   it never covers the round corners of its card. */
+#drilldown-body .dd-table thead th:first-child {
+    border-top-left-radius: calc(var(--radius-card) - 1px);
+}
+
+#drilldown-body .dd-table thead th:last-child {
+    border-top-right-radius: calc(var(--radius-card) - 1px);
 }
 
 #drilldown-body .dd-table tbody td {

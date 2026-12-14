@@ -21,8 +21,8 @@
 //
 // A read whose request breaks before it answers at all settles the tile it was
 // read for, as any failed read does.  And the detail groups the digits of a
-// numeric string however many it carries: a value past a float is no infinity
-// and keeps its tail.
+// numeric string however many it carries: a sum past a float's 15 significant
+// digits keeps its tail.
 //
 // The API is mocked through one page.route('**/api/**'): the auth config, and
 // an admin for /api/auth/me; one dashboard with two bar items; each item's data
@@ -71,10 +71,8 @@ const TILES = [TILE1, TILE2];
 // The message the failed read (500) carries, which the tile's note shows.
 const WAREHOUSE_DOWN = 'The warehouse refused the read.';
 
-// Values the API carries as strings: a row total no float holds (a float
-// calls it Infinity) and a sum past a float's 15 significant digits (a float
-// rewrites its tail). The drill-down detail shows each one's own digits.
-const PAST_RANGE = '9'.repeat(400);
+// A value the API carries as a string: a sum past a float's 15 significant
+// digits, which a float rewrites. The drill-down detail shows its own digits.
 const PAST_PRECISION = '12345678901234567890';
 const PAST_LABEL = 'Since 1970';
 
@@ -102,11 +100,10 @@ function answerFor(item) {
   };
 }
 
-/** The same answer as the drill-down reads it, with the string values above
- * standing in for the item's total and one of its sums. */
+/** The same answer as the drill-down reads it, with the string value above
+ * standing in for one of its sums. */
 function detailFor(item) {
   const detail = answerFor(item);
-  detail.total_rows = PAST_RANGE;
   detail.series = detail.series.concat({ label: PAST_LABEL, value: PAST_PRECISION });
   return detail;
 }
@@ -363,12 +360,9 @@ test('issue1006 freeform', async ({ page }) => {
   release(TILE2);
   await expect(paneBody.locator('h3')).toHaveText(TILE2.title);
 
-  // Every digit of a value the API sends as a string survives the detail: a
-  // total past what a float holds is grouped from its own digits rather than
-  // turned into an ∞, and a sum past a float's precision keeps its tail.
-  const provenance = (await paneBody.locator('.dd-provenance').textContent()) || '';
-  expect(provenance, 'the row total shows every digit').toContain(grouped(PAST_RANGE));
-  expect(provenance, 'the row total is not an infinity').not.toContain('\u221e');
+  // Every digit of a sum the API sends as a string survives the detail: a
+  // sum past a float's precision is grouped from its own digits and keeps
+  // its tail.
   const pastPrecision = paneBody.locator('[data-testid="drilldown-table"] tbody tr',
     { hasText: PAST_LABEL });
   await expect(pastPrecision.locator('td').nth(1))

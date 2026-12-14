@@ -67,18 +67,30 @@ const Charts = {
     return parts.join(' \u00b7 ');
   },
 
+  /** What an item's figures are, in words: `Rows` for a count,
+   * `Sum of <measure>` for a sum, `Average <measure>` for an average —
+   * a sum or an average without a measure name stands bare, `Sum` or
+   * `Average` — and the generic label `Value` for any other
+   * aggregation. */
+  measure(d) {
+    const a = (d && typeof d === 'object') ? d : {};
+    const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
+    const measure = a.measure === null || a.measure === undefined ? '' : String(a.measure).trim();
+    if (agg === 'count') return 'Rows';
+    if (agg === 'sum') return measure !== '' ? `Sum of ${measure}` : 'Sum';
+    if (agg === 'avg') return measure !== '' ? `Average ${measure}` : 'Average';
+    return 'Value';
+  },
+
   /**
    * One /data answer's caption, as its parts in order: what the figures
    * are, which rows they cover, and how fresh they are.  The parts are
    * plain strings, put in as text by the caller.
    *
-   * What the figures are: `Rows` for a count, `Sum of <measure>` for a
-   * sum, `Average <measure>` for an average, the generic label `Value`
-   * for any other aggregation — a sum or an average without a measure
-   * name stands bare, `Sum` or `Average`.  A chart adds ` by ` and its
-   * axis: the answer's `grain` when it has one (the periods a temporal
-   * axis is folded into), the dimension's name when it does not, and
-   * nothing for a single figure.
+   * What the figures are: the measure in words (Charts.measure), and
+   * for a chart ` by ` its axis: the answer's `grain` when it has one
+   * (the periods a temporal axis is folded into), the dimension's name
+   * when it does not, and nothing for a single figure.
    *
    * Which rows they cover: the `total_rows` of the rows when they are
    * ingested (`source` "landed"), a sample of the `sample_size`
@@ -95,14 +107,8 @@ const Charts = {
   caption(d) {
     const a = (d && typeof d === 'object') ? d : {};
     const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
-    const measure = a.measure === null || a.measure === undefined ? '' : String(a.measure).trim();
 
-    let what;
-    if (agg === 'count') what = 'Rows';
-    else if (agg === 'sum') what = measure !== '' ? `Sum of ${measure}` : 'Sum';
-    else if (agg === 'avg') what = measure !== '' ? `Average ${measure}` : 'Average';
-    else what = 'Value';
-
+    let what = Charts.measure(a);
     const grain = a.grain === null || a.grain === undefined ? '' : String(a.grain);
     const dimension = a.dimension === null || a.dimension === undefined ? '' : String(a.dimension);
     const axis = grain !== '' ? grain : dimension;
