@@ -86,50 +86,106 @@ const Drilldown = {
       + '</div>';
   },
 
+  /** The table's first column, named after the axis the figures stand
+   * on: the grain with a capital when the answer has one, the
+   * dimension's name when it does not, and `Figure` for a single
+   * figure. */
+  _axisName(d) {
+    const grain = d.grain === null || d.grain === undefined ? '' : String(d.grain).trim();
+    if (grain !== '') return grain.charAt(0).toUpperCase() + grain.slice(1);
+    const dimension = d.dimension === null || d.dimension === undefined ? '' : String(d.dimension).trim();
+    return dimension !== '' ? dimension : 'Figure';
+  },
+
+  /** The pane's detail, top to bottom: the title, once; the caption of
+   * the tile, from Charts.caption — its parts with a " · " between them,
+   * each in a span of its own and put in as text, never as HTML, so they
+   * break across lines as they do in the tile (css); the chart, in the
+   * pane's full width — the line for a line item, the bars with 8 rows
+   * and the answer's buckets_total otherwise, and no drawing for an item
+   * without a dimension, a kpi item, or one whose values are all
+   * missing — the tile's stored width plays no part; the table of every
+   * value, its first column named after the axis and its second after
+   * the measure, the figures keeping their digits and standing
+   * right-aligned in the design system's font for figures; and, when the
+   * read is truncated, the number of buckets the listed rows leave out.
+   * An item whose series is empty gets the note "No values to show."
+   * under its caption, and no chart and no table.  An answer with no
+   * series at all throws, and the pane shows its error with the Retry. */
   renderDetail(d) {
     let html = '';
     html += `<h3>${this._esc(d.title)}</h3>`;
 
-    if (d.source === 'landed') {
+    if (typeof Charts !== 'undefined' && typeof Charts.caption === 'function') {
+      const parts = Charts.caption(d);
+      html += `<p class="dd-provenance">${parts
+        .map((p) => `<span class="dd-prov-part">${this._esc(p)}</span>`)
+        .join(' \u00b7 ')}</p>`;
+    } else if (d.source === 'landed') {
       html += `<p class="dd-provenance">${this._esc(this._fmt(d.total_rows))} rows · refreshed ${this._esc(d.refreshed_at)}</p>`;
     } else {
       html += '<p class="dd-provenance">Live sample</p>';
     }
 
-    if (typeof Charts !== 'undefined' && d.dimension) {
-      const seriesPairs = d.series.map((s) => [s.label, s.value]);
-      const meta = {
-        title: d.title,
-        measure_label: `${d.aggregation} by ${d.dimension}`,
-        total_rows: d.source === 'landed' ? d.total_rows : null,
-        refreshed_at: d.source === 'landed' ? d.refreshed_at : null,
-      };
+    // Every value the read carries, in the order the read gave them; an
+    // entry that is not an object keeps no name and no figure.  An
+    // answer with no series at all throws here — the pane's error state
+    // wants it.
+    const points = d.series.map((s) => {
+      const src = (s && typeof s === 'object') ? s : {};
+      const label = (src.label === null || src.label === undefined) ? '' : String(src.label);
+      return { label, value: src.value };
+    });
 
-      // 160 pixels per column; clamped to [640, 1280] so a 1-col tile still gets 640
-      // and a 12-col tile caps at 1280 rather than overflowing the pane. The pane
-      // itself is --detail-width (440 px) and the SVG scales down to it via CSS
-      // (viewBox keeps the art); the intrinsic width only sets the aspect ratio.
-      let chartWidth;
-      if (d.grid_col_span != null) {
-        const raw = d.grid_col_span * 160;
-        chartWidth = Math.max(640, Math.min(1280, raw));
+    // An item without any value: the note under the caption, and no
+    // chart and no table.
+    if (!points.length) {
+      html += '<p class="dd-note" data-testid="drilldown-empty">No values to show.</p>';
+      return html;
+    }
+
+    if (typeof Charts !== 'undefined') {
+      const hasDimension = d.dimension !== null && d.dimension !== undefined && String(d.dimension).trim() !== '';
+      const hasValues = points.some((p) => Charts._num(p.value) !== null);
+      const noChart = !hasValues || !hasDimension || String(d.item_type) === 'kpi';
+      if (!noChart) {
+        const chart = String(d.item_type) === 'line'
+          ? Charts.renderLine(points)
+          : Charts.renderBars(points, 8, d.buckets_total);
+        if (chart) {
+          html += `<div class="dd-chart" data-testid="drilldown-chart">${chart}</div>`;
+        }
       }
-
-      html += Charts.renderBar(seriesPairs, meta, chartWidth);
     }
 
     html += '<div class="dd-card" data-testid="drilldown-table-card">';
     html += '<table class="dd-table" data-testid="drilldown-table">';
-    html += '<thead><tr><th>Label</th><th>Value</th></tr></thead>';
+    const measureName = (typeof Charts !== 'undefined' && typeof Charts.measure === 'function')
+      ? Charts.measure(d)
+      : String(d.aggregation == null ? 'Value' : d.aggregation);
+    html += `<thead><tr><th>${this._esc(this._axisName(d))}</th><th>${this._esc(measureName)}</th></tr></thead>`;
     html += '<tbody>';
-    for (const s of d.series) {
-      html += `<tr><td>${this._esc(s.label)}</td><td>${this._esc(this._fmt(s.value))}</td></tr>`;
+    for (const p of points) {
+      html += `<tr><td>${this._esc(p.label)}</td><td class="dd-fig">${this._esc(this._fmt(p.value))}</td></tr>`;
     }
     html += '</tbody></table>';
     html += '</div>';
 
+    // What the read leaves out: the buckets the listed rows do not cover
+    // — every bucket but the rows above the "Other" row, or but every
+    // row when the read lists no "Other"; 0 when the read lists them
+    // all.
     if (d.truncated) {
-      html += `<p class="dd-note">${this._esc(d.buckets_total)} distinct values exist.</p>`;
+      let listed = points.length;
+      for (let i = 0; i < points.length; i += 1) {
+        if (points[i].label === 'Other') {
+          listed = i;
+          break;
+        }
+      }
+      const total = Number(d.buckets_total);
+      const rest = Number.isFinite(total) ? Math.max(0, Math.round(total - listed)) : 0;
+      html += `<p class="dd-note" data-testid="drilldown-rest">Other stands for ${rest} that are not listed.</p>`;
     }
 
     return html;
