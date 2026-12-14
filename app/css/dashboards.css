@@ -262,3 +262,166 @@
         margin-top: var(--space-5);
     }
 }
+
+/* --- Arrange mode (the dashboard's layout, edited from its header) -------
+ *
+ * The header's "Arrange tiles" (admins only, dashboards with tiles) gives
+ * way to a bar that stays in view while the tiles scroll, and each tile of
+ * that dashboard holds its own group of step buttons above its chart. A
+ * press changes the tile's own node in place — no redraw, no re-read — so
+ * the pressed button keeps the focus. Where the tiles do not stand on the
+ * dashboard's columns (the card under 56 rem, as beside the open pane) the
+ * width step is not offered; at the 900 px narrow breakpoint, where each
+ * tile takes a whole row, only the place step stands.
+ */
+
+/* The dashboard's headline row: the name, and — for an admin, on a
+ * dashboard with tiles — the "Arrange tiles" button at its right. */
+.dash-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+}
+
+/* The mode hides the header's button with the hidden attribute; the
+   button's own display rule must not beat it. */
+.wh-arrange-entry[hidden] {
+    display: none;
+}
+
+/* The mode's bar: sticky, so it stays in view while the tiles scroll
+ * under it. On a desktop screen the grid scrolls on its own and the bar
+ * sticks to its top; at 900 px and below the page itself scrolls, under
+ * the shell's sticky top bar, which the bar's inline top offset clears
+ * (js/arrange.js). */
+.wh-arrange-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    margin: 0 0 var(--space-3);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+}
+
+.wh-arrange-bar:focus {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.wh-arrange-note {
+    flex: 1 1 auto;
+    margin: 0;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.wh-arrange-actions {
+    display: flex;
+    gap: var(--space-2);
+}
+
+/* The server's refusal stands on its own line, in the risk colour. */
+.wh-arrange-alert {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--color-risk);
+}
+
+.wh-arrange-alert:empty {
+    display: none;
+}
+
+/* A tile in the mode stacks its parts: the badge, the title, the step
+ * group, the chart. The tile no longer opens its details, so it takes no
+ * pointer. */
+.wh-item.wh-arranging {
+    flex-direction: column;
+    align-items: stretch;
+    cursor: default;
+}
+
+/* The tile's step group: one row per step — its name, its two buttons,
+ * its standing — above the tile's chart. */
+.wh-arrange {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+}
+
+.wh-arrange-step {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Every button of the mode takes the design system's touch minimum. */
+.wh-arrange-btn {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+}
+
+.wh-arrange-btn[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.wh-arrange-val {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
+}
+
+/* The status line: read out by the screen reader, not shown. */
+.wh-arrange-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+/* The steps stand only where their placement can be expressed. */
+
+/* Where the tiles no longer stand on the dashboard's columns (the card
+   under 56 rem), a width says nothing: the width step is not offered. */
+@container wh-dash (max-width: 56rem) {
+    .wh-arrange-step[data-step="width"] {
+        display: none;
+    }
+}
+
+/* At the narrow breakpoint each tile takes a whole row, in order: only
+   the place step can change anything. */
+@media (max-width: 900px) {
+    .wh-arrange-step[data-step="width"],
+    .wh-arrange-step[data-step="height"] {
+        display: none;
+    }
+
+    /* The bar sticks to the page's top, so the page must be its scroll
+       box: an ancestor whose overflow computes to a scroll box would
+       swallow the stick. `clip` clips as `hidden` does, without
+       becoming one — sideways overflow of the page is gone either way. */
+    body[data-aidw-page="dashboards"] .aidw-main,
+    body[data-aidw-page="dashboards"] main.wh-main {
+        overflow-x: clip;
+    }
+}

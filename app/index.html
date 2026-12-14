@@ -53,6 +53,7 @@
   <script src="js/charts.js"></script>
   <script src="js/warehouse.js"></script>
   <script src="js/drilldown.js"></script>
+  <script src="js/arrange.js"></script>
   <script src="js/shell.js"></script>
   <!-- AI assistant panel (Phase 1). Served same-origin under /assistant/ by nginx (see nginx.conf),
        so this is a relative path with no host/topology baked in. When the assistant service is not
@@ -61,6 +62,7 @@
   <script>window.addEventListener('DOMContentLoaded', function () {
     Warehouse.init();
     Drilldown.init();
+    Arrange.init();
   });</script>
   <!-- Deep-link handler: focuses a view from ?item= / ?panel= on load (assistant navigation). -->
   <script src="js/deeplink.js"></script>

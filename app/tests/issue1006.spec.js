@@ -5,11 +5,12 @@
 // carries aria-busy="true" from the moment its series is asked for until that
 // read answers, and until then it holds only a skeleton: one element
 // (data-testid "chart-loading"), aria-hidden, at least three .wh-skel bars and
-// no text — for the first read, for a Retry (data-testid "chart-retry") after a
-// failed read, and for a read after the grid is redrawn.  The answer draws the
-// chart or its note and clears the busy mark whatever it is.  Opening a tile's
-// layout editor reads every tile's series again after the redraw, as Cancel and
-// Save do, and each tile shows its chart while the editor is open.
+// no text — for the first read, for a Retry (data-testid "chart-retry")
+// after a failed read.  The answer draws the chart or its note and clears
+// the busy mark whatever it is.  Opening the dashboard's arrange mode (the
+// header's "Arrange tiles") reads no tile again: every tile's chart stands
+// as it is, with no bar or busy mark, and Cancel ends the mode without
+// another read.
 //
 // #drilldown-body carries aria-busy="true" from the moment a tile is opened
 // until the answer to its latest open arrives, and until then it holds only a
@@ -29,7 +30,7 @@
 // read (/api/dashboard-items/<id>/data, read by the tile and by the pane),
 // counted when it arrives and when it is settled — answered with what the test
 // plans, or broken with no answer at all; the item layouts, read and written
-// by the layout editor; [] for any other read.  No backend.
+// with the list; [] for any other read.  No backend.
 
 const { test, expect } = require('@playwright/test');
 
@@ -392,28 +393,33 @@ test('issue1006 freeform', async ({ page }) => {
   await expect(paneBody.locator('*'), 'the closed pane stays empty').toHaveCount(0);
 
   // ------------------------------------------------------------------
-  // Tile 1's Edit layout reads both series again. Both charts show, with no
-  // bar or busy mark, and no tile says "Loading".
+  // The dashboard's "Arrange tiles" starts the layout mode: it reads no
+  // tile again, and both charts stand as they are, with no bar or busy
+  // mark, and no tile says "Loading".
   // ------------------------------------------------------------------
-  hold(TILE1, 200);
-  hold(TILE2, 200);
-  await tile(TILE1).locator('[data-action="edit-layout"]').click();
-  await expect.poll(() => arrivals[TILE1.id], 'the redraw read tile 1 again').toBe(4);
-  await expect.poll(() => arrivals[TILE2.id], 'the redraw read tile 2 again').toBe(5);
-  await expect(chart(TILE1), 'the redraw leaves tile 1 busy').toHaveAttribute('aria-busy', 'true');
-  await expect(chart(TILE2), 'the redraw leaves tile 2 busy').toHaveAttribute('aria-busy', 'true');
-  await expectChartSkeleton(chart(TILE1), 'the redrawn holder of tile 1');
-  await expectChartSkeleton(chart(TILE2), 'the redrawn holder of tile 2');
-  await expectNoLoadingWord();
-
-  release(TILE1);
-  release(TILE2);
-  await expect(chart(TILE1).locator('svg'), "tile 1's chart shows").toHaveCount(1);
-  await expect(chart(TILE2).locator('svg'), "tile 2's chart shows").toHaveCount(1);
+  const t1Reads = arrivals[TILE1.id];
+  const t2Reads = arrivals[TILE2.id];
+  await grid.locator('[data-action="edit-layout"]').click();
+  await expect(grid.locator('[data-action="save-layout"]'), 'the mode bar stands')
+    .toBeVisible();
+  expect(arrivals[TILE1.id], 'no tile is read again').toBe(t1Reads);
+  expect(arrivals[TILE2.id], 'no tile is read again').toBe(t2Reads);
+  await expect(chart(TILE1).locator('svg'), "tile 1's chart stands").toHaveCount(1);
+  await expect(chart(TILE2).locator('svg'), "tile 2's chart stands").toHaveCount(1);
   await expect(grid.locator('.wh-skel'), 'no bar is left').toHaveCount(0);
   await expect(chart(TILE1), 'tile 1 is not busy').not.toHaveAttribute('aria-busy');
   await expect(chart(TILE2), 'tile 2 is not busy').not.toHaveAttribute('aria-busy');
-  await expect(tile(TILE1).locator('[data-testid="layout-col-start"]')).toBeVisible();
+  await expectNoLoadingWord();
+
+  // Cancel ends the mode: the bar is gone, the header's button stands
+  // again, and both charts still stand.
+  await grid.locator('[data-action="cancel-layout"]').click();
+  await expect(grid.locator('[data-action="save-layout"]'), 'the bar is gone')
+    .toHaveCount(0);
+  await expect(grid.locator('[data-action="edit-layout"]'),
+    'the header button stands again').toBeVisible();
+  await expect(chart(TILE1).locator('svg'), "tile 1's chart stands").toHaveCount(1);
+  await expect(chart(TILE2).locator('svg'), "tile 2's chart stands").toHaveCount(1);
   await expectNoLoadingWord();
 
   for (const item of TILES) {

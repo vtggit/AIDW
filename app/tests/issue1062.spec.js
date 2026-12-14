@@ -19,8 +19,7 @@
 //     resets, not only the column span;
 //   • once the pane is closed the first row holds four figures again;
 //   • a refresh that lands a new layout re-reads the data, and the grid
-//     and the layout editor — the handler that was bound on the first
-//     load — run on the new read, not the stale one;
+//     runs on the new read, not the stale one;
 //   • at 900x900 and 390x844 each tile has a row for itself, in the order
 //     of its position, as wide as its dashboard, and nothing scrolls
 //     sideways.
@@ -276,16 +275,7 @@ test('issue1062 freeform', async ({ page }) => {
   expect(base.docH).toBeLessThanOrEqual(900);
   expect(base.docW).toBeLessThanOrEqual(1440);
 
-  // ── The layout editor opens with a width-less tile's own width ──
   const figureTile = page.locator('[data-testid="dashboard-item"][data-id="' + FIGURES[0] + '"]');
-  await figureTile.locator('[data-action="edit-layout"]').click();
-  // A figure on a 12-column dashboard: a quarter of the columns, starting
-  // at the first, one row.
-  await expect(page.locator('[data-testid="layout-col-span"]')).toHaveValue('3');
-  await expect(page.locator('[data-testid="layout-col-start"]')).toHaveValue('1');
-  await expect(page.locator('[data-testid="layout-row-span"]')).toHaveValue('1');
-  await page.locator('[data-action="cancel-layout"]').click();
-  await waitChartsSettled(page);
 
   // ── With a tile open: the grid runs under 56 rem, two tiles a row ──
   await figureTile.locator('.wh-title').click();
@@ -354,10 +344,9 @@ test('issue1062 freeform', async ({ page }) => {
   expect(c1[4].t).toBeGreaterThan(c1[0].t);
   expect(Math.abs(c1[6].w - 2 * c1[0].w)).toBeLessThanOrEqual(9);
 
-  // ── A refresh re-reads the data, and the editor follows it ──
+  // ── A refresh re-reads the data, and the grid follows it ──
   // A new layout lands for the first figure (a four-column width) and the
-  // page refreshes; the grid and the layout editor — whose handler was
-  // bound on the first load — must run on the new read, not the first
+  // page refreshes; the grid must run on the new read, not the first
   // load's data.
   const figureW = (id) => page.evaluate((tid) => {
     const tile = document.querySelector('[data-testid="dashboard-item"][data-id="' + tid + '"]');
@@ -379,15 +368,6 @@ test('issue1062 freeform', async ({ page }) => {
   // default, and its neighbour kept the default.
   expect(await figureW(FIGURES[0])).toBeGreaterThan(await figureW('f2') + 50);
 
-  // The editor opens on the fresh grid, with the fresh layout's width.
-  await page.locator('[data-testid="dashboard-item"][data-id="' + FIGURES[0] + '"] [data-action="edit-layout"]').click();
-  await expect(page.locator('[data-testid="layout-col-span"]')).toHaveValue('4');
-  await expect(page.locator('[data-testid="layout-col-start"]')).toHaveValue('1');
-  await page.locator('[data-action="cancel-layout"]').click();
-  await waitChartsSettled(page);
-  // The cancel's redraw kept the fresh data: the figure still holds its
-  // four columns.
-  expect(await figureW(FIGURES[0])).toBeGreaterThan(await figureW('f2') + 50);
   mock.layouts = [];
 
   // ── The suggestion inbox keeps the 960 px cap ──

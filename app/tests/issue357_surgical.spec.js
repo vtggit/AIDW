@@ -82,30 +82,14 @@ test('issue357 surgical', async ({ page }) => {
         const layouts = [{ id: 'L1', dashboard_item_id: 'i1', grid_col_span: 4 }];
 
         host.innerHTML = Warehouse.renderDashboards([d1], items, layouts);
-        Warehouse.bindLayoutEditor(host, [d1], items, layouts);
 
-        await new Promise(r => setTimeout(r, 0));
-
-        const tile1 = host.querySelector('[data-id="i1"]');
-        tile1.querySelector('[data-action="edit-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
-
-        const colSpanInput = host.querySelector('input[data-testid="layout-col-span"]');
-        colSpanInput.value = '2';
-        colSpanInput.dispatchEvent(new Event('input', { bubbles: true }));
-
-        host.querySelector('[data-action="save-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await new Promise(r => setTimeout(r, 0));
 
         const tile1Rect = host.querySelector('[data-id="i1"]').getBoundingClientRect();
-        const hostWidth = host.getBoundingClientRect().width;
+        const tile2Rect = host.querySelector('[data-id="i2"]').getBoundingClientRect();
 
-        const tile2 = host.querySelector('[data-id="i2"]');
-        tile2.querySelector('[data-action="edit-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
-
-        host.querySelector('[data-action="save-layout"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 0));
+        const layoutInputs = host.querySelectorAll('input[data-testid^="layout-"]').length;
+        const tileEditBtns = host.querySelectorAll('[data-testid="dashboard-item"] [data-action="edit-layout"]').length;
 
         const drilldown = document.getElementById('drilldown');
 
@@ -113,23 +97,20 @@ test('issue357 surgical', async ({ page }) => {
         ApiClient.put = origPut;
         document.body.removeChild(host);
 
-        return { captures, tile1Width: tile1Rect.width, hostWidth, drillVisible: !!(drilldown && !drilldown.hidden) };
+        return { captures, tile1Width: tile1Rect.width, tile2Width: tile2Rect.width, layoutInputs, tileEditBtns, drillVisible: !!(drilldown && !drilldown.hidden) };
     });
 
-    expect(result.captures.length).toBe(2);
+    // The arrange mode is not on: nothing is sent.
+    expect(result.captures.length).toBe(0);
 
-    expect(result.captures[0].method).toBe('put');
-    expect(result.captures[0].path).toBe('/dashboard-item-layouts/L1');
-    expect(result.captures[0].body.grid_col_span).toBe(2);
+    // The tile stands without the per-tile layout editor: no fields, no
+    // control in the tile.
+    expect(result.layoutInputs).toBe(0);
+    expect(result.tileEditBtns).toBe(0);
 
-    expect(result.captures[1].method).toBe('post');
-    expect(result.captures[1].path).toBe('/dashboard-item-layouts');
-    expect(result.captures[1].body.dashboard_item_id).toBe('i2');
-    expect(typeof result.captures[1].body.name).toBe('string');
-    expect(result.captures[1].body.name.length).toBeGreaterThan(0);
-    expect(result.captures[1].body.user_id).toBe(undefined);
-
-    const widthDiff = Math.abs(result.tile1Width - (result.hostWidth / 4));
+    // The layout's span is applied: the kpi with a four-column span stands
+    // as wide as the layout-less bar, which takes a half of the grid.
+    const widthDiff = Math.abs(result.tile1Width - result.tile2Width);
     expect(widthDiff).toBeLessThanOrEqual(20);
 
     expect(result.drillVisible).toBe(false);
