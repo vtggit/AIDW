@@ -251,14 +251,22 @@ const Warehouse = {
             + '</div>';
     },
 
-    /** The nothing-to-review empty state: centred heading, sentence and a
-     * link into the Data sources tool. */
+    /** The nothing-to-review empty state: the centred heading and the
+     * sentence that says how an item gets here — and, for an admin only,
+     * the link into the Data sources tool. */
     _inboxEmpty() {
+        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+        const copy = isAdmin
+            ? 'Discover a data source to get suggested dashboard items.'
+            : 'Suggested dashboard items appear here once an admin discovers a data source.';
+        const link = isAdmin
+            ? '<a class="btn btn-primary" data-testid="open-sources" href="studio.html?panel=sources">Open Data sources</a>'
+            : '';
         return '<div class="wh-sug-empty" data-testid="inbox-empty">'
             + '<span class="wh-sug-empty-eyebrow">No pending suggestions</span>'
             + '<h3 class="wh-sug-empty-title">No suggestions to review</h3>'
-            + '<p class="wh-sug-empty-copy">Discover a data source to get suggested dashboard items.</p>'
-            + '<a class="btn btn-primary" data-testid="open-sources" href="studio.html?panel=sources">Open Data sources</a>'
+            + '<p class="wh-sug-empty-copy">' + copy + '</p>'
+            + link
             + '</div>';
     },
 
@@ -411,9 +419,27 @@ const Warehouse = {
         return { label: 'Low', cls: 'wh-conf-low', tier: 'low', value };
     },
 
+    /** The empty grid's state, in place of the line: the centred heading,
+     * the sentence that says how a dashboard appears — and, for an admin
+     * only, the link into the suggestions tool. */
+    _dashboardsEmpty() {
+        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+        const copy = isAdmin
+            ? 'A dashboard appears here once you accept a suggested item.'
+            : 'Dashboards appear here once an admin accepts a suggested item.';
+        const link = isAdmin
+            ? '<a class="btn btn-primary" data-testid="dashboards-start" href="studio.html?panel=suggestions">Review suggestions</a>'
+            : '';
+        return '<div class="wh-empty-state" data-testid="notice">'
+            + '<h3 class="wh-empty-state-title">No dashboards yet</h3>'
+            + '<p class="wh-empty-state-copy">' + copy + '</p>'
+            + link
+            + '</div>';
+    },
+
     renderDashboards(dashboards, items, layouts = [], editingId = null) {
         if (!dashboards.length) {
-            return Warehouse._notice('No dashboards yet. Accept a suggestion to start one.');
+            return Warehouse._dashboardsEmpty();
         }
         const overlayIdx = {};
         for (const lo of layouts) {
@@ -868,12 +894,18 @@ const Warehouse = {
       </div>`;
     },
 
-    /** The nothing-pending empty state: a centred heading and the sentence
-     * that says what will appear here. */
+    /** The nothing-pending empty state: the centred heading, the sentence
+     * that says what will appear here — and, for an admin only, the link
+     * into the Data sources tool. */
     _piiEmpty() {
+        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+        const link = isAdmin
+            ? '<a class="btn btn-primary" data-testid="pii-open-sources" href="studio.html?panel=sources">Open Data sources</a>'
+            : '';
         return '<div class="wh-pii-empty" data-testid="pii-empty">'
             + '<h3 class="wh-pii-empty-title">No PII flags to review</h3>'
             + '<p class="wh-pii-empty-copy">Flags appear here when discovery finds personal data in a source.</p>'
+            + link
             + '</div>';
     },
 
@@ -987,10 +1019,6 @@ const Warehouse = {
     /** Escape a value destined for a double-quoted HTML attribute. */
     _attr(s) {
         return this._esc(s);
-    },
-
-    _notice(msg, isError) {
-        return `<div class="wh-empty${isError ? ' wh-err' : ''}" data-testid="notice">${Warehouse._esc(msg)}</div>`;
     },
 
     /** The failed read's note for one list region: a .wh-empty.wh-err
