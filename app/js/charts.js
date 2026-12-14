@@ -225,6 +225,81 @@ const Charts = {
 </div>`;
   },
 
+  /** One bar chart over {label, value} points, the largest first.  A row
+   * for each of the first `limit` points: the name on the left, the bar,
+   * the figure on the right.  The names are the dt and the figures the
+   * dd of one dl; the bars are one inline svg beside the rows, without a
+   * viewBox, one rect per row, each centred on its row.  A bar's length
+   * is its figure's share of the range from the lowest value, or zero,
+   * to the highest, and every bar stands on the same zero: a value below
+   * zero runs to the left of it.  A value that is null, missing or no
+   * number stands as 0: its row is kept, its figure reads 0, and its bar
+   * has no length at the shared zero.  When there are more categories
+   * than rows, a line under the chart says how many; `total` is the
+   * number of categories, which can be more than the points given.  A
+   * name is put in as text, never as HTML; the figures stand as in the
+   * line chart.  The svg is hidden from assistive technology: the list
+   * beside it says the same.
+   */
+  renderBars(points, limit, total) {
+    const rows = (Array.isArray(points) ? points : []).map((p) => {
+      const src = (p && typeof p === 'object') ? p : {};
+      const label = (src.label === null || src.label === undefined) ? '' : String(src.label);
+      const value = Charts._num(src.value);
+      return { label, value: value === null ? 0 : value };
+    });
+    if (!rows.length) return '';
+    rows.sort((a, b) => b.value - a.value);
+    const lim = Number(limit);
+    const n = Math.min(rows.length, Number.isFinite(lim) && lim >= 1 ? Math.floor(lim) : rows.length);
+    const shown = rows.slice(0, n);
+    let lo = 0;
+    let hi = 0;
+    for (const r of shown) {
+      if (r.value < lo) lo = r.value;
+      if (r.value > hi) hi = r.value;
+    }
+    const range = hi - lo;
+    // The zero baseline, in percent of the bar area; every bar starts on
+    // it, and a value below zero runs to the left of it.
+    const zero = range > 0 ? ((0 - lo) / range) * 100 : 0;
+    const rowPct = 100 / n;
+    const barPct = rowPct * 0.6; // the bar stands 60 % of its row's height
+    const pct = (x) => `${Math.round(x * 1000) / 1000}%`;
+
+    let bars = '';
+    let list = '';
+    for (let i = 0; i < n; i += 1) {
+      const v = shown[i].value;
+      let x = zero;
+      let w = 0;
+      if (range > 0 && v !== 0) {
+        if (v > 0) {
+          w = (v / range) * 100;
+        } else {
+          x += (v / range) * 100;
+          w = (-v / range) * 100;
+        }
+      }
+      bars += `<rect class="ch-bar" data-testid="chart-bar" x="${pct(x)}" y="${pct(i * rowPct + (rowPct - barPct) / 2)}" width="${pct(w)}" height="${pct(barPct)}">`
+        + `<title>${Charts._esc(shown[i].label)}: ${Charts._esc(Charts._fmt(v))}</title></rect>`;
+      list += `<dt class="ch-bars-name" title="${Charts._esc(shown[i].label)}" style="grid-column: 1; grid-row: ${i + 1}">${Charts._esc(shown[i].label)}</dt>`
+        + `<dd class="ch-bars-fig" style="grid-column: 3; grid-row: ${i + 1}">${Charts._esc(Charts._fmt(v))}</dd>`;
+    }
+
+    const t = Number(total);
+    const leftN = Number.isFinite(t) && t > n ? Math.round(t - n) : 0;
+    const left = leftN > 0
+      ? `<div class="ch-bars-left" data-testid="chart-left" style="grid-column: 1 / -1; grid-row: ${n + 1}">and ${Charts._fmt(leftN)} more</div>`
+      : '';
+
+    return `<div class="ch-bars" data-testid="chart-bars">
+  <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" data-testid="chart-svg" style="grid-column: 2; grid-row: 1 / span ${n}">${bars}</svg>
+  <dl class="ch-bars-dl">${list}</dl>
+  ${left}
+</div>`;
+  },
+
   renderKpi(value, meta) {
     const W = 640;
     const H = 160;

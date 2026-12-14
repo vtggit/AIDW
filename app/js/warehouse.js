@@ -519,22 +519,9 @@ const Warehouse = {
             .filter((p) => p !== null && typeof p === 'object');
         if (!series.length) return Warehouse._chartNote('No data in the sample.');
         const meta = Warehouse._chartMeta(d, series);
-        // v2 (#259): bar-shaped items delegate to the labeled full-size renderer when
-        // charts.js is loaded. The rows/freshness caption is passed ONLY for the landed
-        // path (#258) — a live-sample card must never present its cap as a total.
-        if (typeof Charts !== 'undefined' && d.dimension
-                && (d.item_type === 'bar' || d.item_type === 'pie')) {
-            const landed = d.source === 'landed';
-            return Charts.renderBar(series.map((s) => [s.label, s.value]), {
-                title: d.title || '',
-                measure_label: `${d.aggregation || ''}${d.dimension ? ' by ' + d.dimension : ''}`,
-                total_rows: landed ? d.total_rows : null,
-                refreshed_at: landed ? d.refreshed_at : null,
-            });
-        }
+        if (d.item_type === 'bar' || d.item_type === 'pie') return Warehouse._renderBarItem(series, d, meta);
         if (d.item_type === 'kpi' || !d.dimension) return Warehouse.renderKpi(series[0], meta);
         if (d.item_type === 'line') return Warehouse._renderLineItem(series, meta);
-        if (d.item_type === 'bar' || d.item_type === 'pie') return Warehouse.renderBarChart(series, meta);
         return Warehouse.renderValueList(series, meta);
     },
 
@@ -549,31 +536,12 @@ const Warehouse = {
         return Charts.renderLine(series) + meta;
     },
 
-    renderBarChart(series, meta) {
-        const W = 320; const H = 140; const top = 14; const bottom = 24; const side = 4;
-        const plotW = W - side * 2;
-        const plotH = H - top - bottom;
-        const max = Math.max(0, ...series.map((p) => Number(p.value) || 0));
-        const n = series.length;
-        const slot = plotW / n;
-        const barW = Math.max(2, slot * 0.72);
-        const bars = series.map((p, idx) => {
-            const v = Math.max(0, Number(p.value) || 0);
-            const h = max > 0 ? (v / max) * plotH : 0;
-            const x = side + idx * slot + (slot - barW) / 2;
-            const y = top + plotH - h;
-            const cx = (x + barW / 2).toFixed(1);
-            const valText = n <= 12
-                ? `<text x="${cx}" y="${(y - 3).toFixed(1)}" text-anchor="middle" class="wh-svg-val">${Warehouse._esc(Warehouse._fmtNum(v))}</text>`
-                : '';
-            const axText = n <= 8
-                ? `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="wh-svg-label">${Warehouse._esc(Warehouse._trim(p.label, 10))}</text>`
-                : '';
-            return `<g><title>${Warehouse._esc(p.label)}: ${Warehouse._esc(Warehouse._fmtNum(v))}</title>`
-                + `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" class="wh-svg-bar" data-testid="chart-bar"></rect>`
-                + valText + axText + '</g>';
-        }).join('');
-        return `<svg viewBox="0 0 ${W} ${H}" role="img" data-testid="chart-svg">${bars}</svg>${meta}`;
+    /** A bar or pie item's tile chart: Charts.renderBars above the caption
+     * — its series, 8 rows and the answer's buckets_total.  The tile's
+     * heading says the title, so the chart does not repeat it. */
+    _renderBarItem(series, d, meta) {
+        if (typeof Charts === 'undefined') return Warehouse.renderValueList(series, meta);
+        return Charts.renderBars(series, 8, d.buckets_total) + meta;
     },
 
     renderKpi(point, meta) {
