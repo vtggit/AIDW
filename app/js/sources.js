@@ -5,9 +5,15 @@
  *   • Add form — labelled name + endpoint + OData version fields; submit chains
  *     the backend flow (POST /sources → /source-connections → /odata-service-configs
  *     → /sources/{id}/discover) with per-step failure reporting — each refused
- *     step toasts its label and the server's reason (ApiClient's error) — then
- *     refreshes the whole app (the inbox and PII panels populate from discovery's
- *     side effects).
+ *     step toasts its label and the server's reason (ApiClient's error), and a
+ *     create that answers with no source object is refused at the first step —
+ *     then refreshes the whole app (the inbox and PII panels populate from
+ *     discovery's side effects).
+ *     A submit with a blank name or endpoint posts nothing: one alert
+ *     directly after the form says which field is missing, the missing
+ *     fields carry the invalid mark pointing at it, and the focus lands
+ *     on the first missing field; a value typed into a marked field lifts
+ *     its marks, and the last one to lift takes the alert with it.
  *     The form stays at the top of the tool; it is admin-only (data-requires-role)
  *     and leaves the DOM for a non-admin.
  *   • List — every registered source in ONE line: name, type badge, endpoint,
@@ -60,7 +66,11 @@ const Sources = {
                 const submit = document.getElementById('src-submit');
                 if (submit) submit.remove();
             } else {
+                // The browser's validation UI must not speak for the form:
+                // a blank submit gets the form's own one-line alert.
+                form.noValidate = true;
                 form.addEventListener('submit', (e) => this._onSubmit(e));
+                form.addEventListener('input', (e) => this._onFieldInput(e));
                 const submit = document.getElementById('src-submit');
                 if (submit) submit.disabled = false;
             }
@@ -111,12 +121,15 @@ const Sources = {
         const [connRes, dsRes, runsRes] = await cellsPromise;
         if (superseded()) return;
         el.removeAttribute('aria-busy');
-        // A list endpoint answers an array; a payload of any other shape
-        // (contract drift) holds no source, so the count keeps a number and
-        // the empty notice shows instead of the list rendering a fragment.
-        const sources = Array.isArray(srcRes.data) ? srcRes.data : [];
-        const conns = connRes.ok ? (connRes.data || []) : [];
-        const datasets = dsRes.ok ? (dsRes.data || []) : [];
+        // A list endpoint answers an array of source objects; a payload of
+        // any other shape (contract drift) — or a null entry in the array —
+        // holds no source, so the count keeps a number and the empty notice
+        // shows instead of the list rendering a fragment.
+        const sources = Array.isArray(srcRes.data)
+            ? srcRes.data.filter((s) => s && typeof s === 'object')
+            : [];
+        const conns = connRes.ok && Array.isArray(connRes.data) ? connRes.data : [];
+        const datasets = dsRes.ok && Array.isArray(dsRes.data) ? dsRes.data : [];
         // A failed (or non-array) read degrades to "no runs": the list
         // renders exactly as before, with no last-discovery cell.
         const runs = runsRes.ok && Array.isArray(runsRes.data) ? runsRes.data : [];
@@ -128,8 +141,8 @@ const Sources = {
 
     _sourceRow(s, conns, datasets, runs) {
         const esc = this._esc;
-        const conn = conns.find((c) => c.source_id === s.id);
-        const dsCount = datasets.filter((d) => d.source_id === s.id).length;
+        const conn = conns.find((c) => c && c.source_id === s.id);
+        const dsCount = datasets.filter((d) => d && d.source_id === s.id).length;
         const latestRun = this._latestRun(s.id, runs);
         const lastDiscovery = latestRun === null
             ? ''
@@ -223,18 +236,119 @@ const Sources = {
         return `<span class="src-last-discovery" data-status="${esc(status)}" title="${esc(title)}">${esc(text)}</span>`;
     },
 
+    /**
+     * The form's one validation line, directly after #source-form:
+     * created when absent and moved back into place when anything else
+     * holds it, so a repeated submit reuses the line rather than
+     * drawing a second.  Carries the alert role and the id the
+     * fields' described-by point at.
+     */
+    _formErrorLine() {
+        const form = document.getElementById('source-form');
+        if (!form || !form.parentElement) return null;
+        let line = form.parentElement.querySelector('[data-testid="source-form-error"]');
+        if (!line) {
+            line = document.createElement('div');
+            line.setAttribute('data-testid', 'source-form-error');
+            line.setAttribute('id', 'source-form-error');
+            form.insertAdjacentElement('afterend', line);
+        } else if (form.nextElementSibling !== line) {
+            form.insertAdjacentElement('afterend', line);
+        }
+        line.setAttribute('role', 'alert');
+        return line;
+    },
+
+    /**
+     * The missing-fields alert: the fixed sentence in the form's line
+     * for what is empty — both fields, the name alone or the endpoint
+     * alone — the invalid mark and described-by on each missing field
+     * pointing at the line's id, the marks off the field that holds a
+     * value, and the focus in the first missing field.
+     */
+    _showFormError(nameEl, endpointEl, name, endpoint) {
+        const line = this._formErrorLine();
+        if (!line) return;
+        line.textContent = (!name && !endpoint)
+            ? 'Enter a source name and an endpoint URL.'
+            : (!name ? 'Enter a source name.' : 'Enter an endpoint URL.');
+        for (const [input, missing] of [[nameEl, !name], [endpointEl, !endpoint]]) {
+            if (!input) continue;
+            if (missing) {
+                input.setAttribute('aria-invalid', 'true');
+                input.setAttribute('aria-describedby', 'source-form-error');
+            } else {
+                input.removeAttribute('aria-invalid');
+                input.removeAttribute('aria-describedby');
+            }
+        }
+        (name ? endpointEl : nameEl).focus();
+    },
+
+    /** Remove the form's validation line, if it is there. */
+    _removeFormError() {
+        const form = document.getElementById('source-form');
+        if (!form || !form.parentElement) return;
+        const line = form.parentElement.querySelector('[data-testid="source-form-error"]');
+        if (line) line.remove();
+    },
+
+    /**
+     * The valid submit's clear: the form's validation line goes with
+     * the post, and so do the fields' marks.
+     */
+    _clearFormError() {
+        this._removeFormError();
+        for (const id of ['src-name', 'src-endpoint']) {
+            const input = document.getElementById(id);
+            if (input) {
+                input.removeAttribute('aria-invalid');
+                input.removeAttribute('aria-describedby');
+            }
+        }
+    },
+
+    /**
+     * A name or endpoint typed non-blank lifts that field's invalid
+     * mark and described-by the moment it happens; when the last mark
+     * is off, the form's alert line goes with it.  The clear is local
+     * to the form and sends nothing.
+     */
+    _onFieldInput(event) {
+        const input = event.target;
+        if (!input || (input.id !== 'src-name' && input.id !== 'src-endpoint')) return;
+        if (typeof input.value !== 'string' || input.value.trim() === '') return;
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
+        const name = document.getElementById('src-name');
+        const endpoint = document.getElementById('src-endpoint');
+        const anyInvalid = (name && name.getAttribute('aria-invalid') === 'true') ||
+            (endpoint && endpoint.getAttribute('aria-invalid') === 'true');
+        if (!anyInvalid) this._removeFormError();
+    },
+
     async _onSubmit(e) {
         e.preventDefault();
-        const name = document.getElementById('src-name').value.trim();
-        const endpoint = document.getElementById('src-endpoint').value.trim();
+        const nameEl = document.getElementById('src-name');
+        const endpointEl = document.getElementById('src-endpoint');
+        if (!nameEl || !endpointEl) return;
+        const name = nameEl.value.trim();
+        const endpoint = endpointEl.value.trim();
+        if (!name || !endpoint) {
+            this._showFormError(nameEl, endpointEl, name, endpoint);
+            return;
+        }
+        this._clearFormError();
         const version = document.getElementById('src-version').value;
-        if (!name || !endpoint) return;
         const btn = document.getElementById('src-submit');
         const btnLabel = btn ? btn.textContent : '';
         if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; }
         try {
             const src = await ApiClient.post('/sources', { name, type: 'odata' });
-            if (!src.ok) return this._toastStep('Creating the source failed', src);
+            // A 2xx that carries no source object is a refused create: the
+            // chain stops at the first step with its toast and posts no
+            // connection.
+            if (!src.ok || !src.data || src.data.id == null) return this._toastStep('Creating the source failed', src);
             const sid = src.data.id;
             const conn = await ApiClient.post('/source-connections', {
                 name: `${name} connection`, source_id: sid, endpoint,
