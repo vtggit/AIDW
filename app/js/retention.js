@@ -60,6 +60,13 @@
  *     (dataset_id is null when scope is "class"), then closes the form and
  *     reloads the policies table; a failure keeps the form open and shows
  *     the response's detail (or "Could not save the policy.").
+ *   • a "Cancel" button (data-testid "retention-form-cancel") beside the
+ *     form's Save button: pressing it, or Escape anywhere inside the open
+ *     form, closes it without sending a request and restores the last
+ *     rendered policies list — the table or the empty state — with the
+ *     focus back on the edited row's Edit button or, when adding, on Add
+ *     policy (and when the edited row is no longer on screen); the
+ *     table's own read runs only when no list was rendered yet.
  *   • a "Delete" button (data-requires-role="admin") per policy row;
  *     clicking it replaces the row's actions with "Delete <name>?" plus
  *     "Confirm delete" and "Cancel".  Confirm sends
@@ -453,6 +460,8 @@ const Retention = {
             + datasetOptions + '</select></label></div>'
             + '<div class="wh-retention-field"><label><input type="checkbox"'
             + ' data-testid="retention-form-enabled" checked> Enabled</label></div>'
+            + '<button type="button" data-action="cancel-policy"'
+            + ' data-testid="retention-form-cancel">Cancel</button> '
             + '<button type="submit" data-testid="retention-form-save">Save policy</button>'
             + '</form>'
             + '<div class="wh-retention-form-error" data-testid="retention-form-error" hidden></div>';
@@ -735,10 +744,18 @@ const Retention = {
         // keeps the rows on screen until the answer; any other read
         // goes to the skeleton.
         let runsForPolicyId = null;
+        // The policies list the table last rendered (null before the
+        // first successful read): closing the open form restores it
+        // instead of sending another read.
+        let lastPolicies = null;
+        // The id of the policy the open form edits (null when adding):
+        // closing the form returns the focus to that row's Edit button.
+        let formPolicyId = null;
 
         const policyFromId = (id) => policyById.get(String(id)) || {};
 
         const renderTable = (policies) => {
+            lastPolicies = policies;
             policyById = new Map();
             for (let i = 0; i < policies.length; i++) {
                 const policy = policies[i];
@@ -856,6 +873,9 @@ const Retention = {
         // ---- admin add/delete control wiring (issue #729) ------------------
 
         const openForm = (policy) => {
+            formPolicyId = policy && policy.id !== null && policy.id !== undefined
+                ? String(policy.id)
+                : null;
             tableHost.innerHTML = this._renderForm(datasets, datasetsFailed);
             const form = tableHost.querySelector('[data-testid="retention-policy-form"]');
             const errEl = tableHost.querySelector('[data-testid="retention-form-error"]');
@@ -887,6 +907,37 @@ const Retention = {
             // its first field, the policy's name.
             const nameInput = form.querySelector('[data-testid="retention-form-name"]');
             if (nameInput) nameInput.focus();
+        };
+
+        /** Close the open add/edit form without sending a request:
+         *  restore the last rendered policies list (the table or the
+         *  empty state) and return the focus to the edited row's Edit
+         *  button, or to the Add policy button when adding — or when
+         *  the edited row is no longer on screen.  The table's own
+         *  read runs only when no list was rendered yet. */
+        const closeForm = () => {
+            if (!tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
+            const editedId = formPolicyId;
+            if (lastPolicies === null) {
+                reloadTable();
+                return;
+            }
+            tableHost.removeAttribute('aria-busy');
+            renderTable(lastPolicies);
+            let focusTarget = null;
+            if (editedId !== null) {
+                const row = tableHost.querySelector(
+                    '[data-testid="retention-policy-row"][data-id="' + editedId + '"]'
+                );
+                const editBtn = row
+                    ? row.querySelector('[data-testid="retention-policy-edit"]')
+                    : null;
+                if (editBtn) focusTarget = editBtn;
+            }
+            if (!focusTarget) {
+                focusTarget = tableHost.querySelector('[data-testid="retention-add-policy"]');
+            }
+            if (focusTarget) focusTarget.focus();
         };
 
         const actionsCellOf = (row) =>
@@ -1069,6 +1120,10 @@ const Retention = {
                     openForm();
                     return;
                 }
+                if (action === 'cancel-policy') {
+                    closeForm();
+                    return;
+                }
                 if (!actionRow) return;
                 if (action === 'edit') {
                     openForm(policyFromId(actionRow.dataset.id));
@@ -1130,6 +1185,17 @@ const Retention = {
             event.preventDefault();
             selectRow(row);
             await renderRuns(row.dataset.id);
+        });
+
+        // Escape inside the open add/edit form closes it without a
+        // request, as the form's Cancel button does.
+        tableHost.addEventListener('keydown', (event) => {
+            if (event.key !== 'Escape') return;
+            const target = event.target;
+            if (!target || typeof target.closest !== 'function') return;
+            if (!target.closest('[data-testid="retention-policy-form"]')) return;
+            event.preventDefault();
+            closeForm();
         });
 
         // ---- initial load ---------------------------------------------------
