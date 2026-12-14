@@ -70,6 +70,7 @@ def get_dashboard_item_data(
     _user: AuthUser = Depends(require_authenticated_user),
     from_: date | None = Query(default=None, alias="from", ge=FIRST_DAY, le=LAST_DAY),
     to: date | None = Query(default=None, alias="to", ge=FIRST_DAY, le=LAST_DAY),
+    compare: str | None = Query(default=None),
 ):
     """Suppression-filtered chart series for one item.
 
@@ -80,7 +81,21 @@ def get_dashboard_item_data(
     Optional ``from``/``to`` bound the chart to a window of the item's date field; both
     ends are inclusive and each is bounded to the calendar's edge, so an unparseable or
     out-of-range date is a 422.
+
+    ``compare=previous`` answers the single figure against the equal window directly
+    before the requested one; only that value is understood, and it needs both window
+    ends, so each violation is a 422 of its own.
     """
+    if compare is not None and compare != "previous":
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "compare must be 'previous'",
+        )
+    if compare == "previous" and (from_ is None or to is None):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "'compare=previous' requires both 'from' and 'to'",
+        )
     if from_ is not None and to is not None and from_ > to:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -92,6 +107,7 @@ def get_dashboard_item_data(
             allow_live_fetch=ENABLE_INAPI_EGRESS,
             first=from_,
             last=to,
+            compare=compare,
         )
     except LookupError:
         raise HTTPException(

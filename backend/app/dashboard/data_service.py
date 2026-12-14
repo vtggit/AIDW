@@ -129,11 +129,46 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
     return pairs[:_MAX_BUCKETS], len(pairs)
 
 
+def _previous_comparison(
+    prev_period: time_grain.Period,
+    current_value: float | int | None,
+    previous_value: float | int | None,
+    previous_total_rows: int,
+) -> dict:
+    """The ``"comparison"`` of a single figure against the equal window before it.
+
+    The delta needs both figures; the percentage also needs a nonzero previous value —
+    either missing answers None for it.
+    """
+    if current_value is not None and previous_value is not None:
+        delta = round(current_value - previous_value, 4)
+        delta_pct = (
+            round(((current_value - previous_value) / abs(previous_value)) * 100.0, 2)
+            if previous_value != 0
+            else None
+        )
+    else:
+        delta = None
+        delta_pct = None
+    return {
+        "previous_period": {
+            "field": prev_period.field,
+            "from": prev_period.first.isoformat(),
+            "to": prev_period.last.isoformat(),
+        },
+        "previous_value": previous_value,
+        "previous_total_rows": previous_total_rows,
+        "delta": delta,
+        "delta_pct": delta_pct,
+    }
+
+
 def item_data(
     item_id: str,
     allow_live_fetch: bool = True,
     first: date | None = None,
     last: date | None = None,
+    compare: str | None = None,
 ) -> dict:
     """Aggregate a sampled data page into the item's chart series.
 
@@ -141,6 +176,11 @@ def item_data(
     (its own temporal field, else the dataset's first non-PII date field) and the answer
     carries ``"period"``; with neither it is unchanged and carries no such key. A dataset
     with no usable non-PII date field is not filtered and answers ``"period": None``.
+    With *compare* 'previous', a single-figure item over a window that has a preceding
+    window of equal length also carries ``"comparison"`` — the same figure over that
+    preceding window, the delta and its percentage; a dimensioned item, a windowed
+    item without a usable date field, and a first-of-the-calendar window answer
+    ``"comparison": None``; with no *compare* the key is absent.
 
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
@@ -262,6 +302,16 @@ def item_data(
                 "to": last.isoformat() if last is not None else None,
             }
 
+    # The equal window directly before the requested one: only a single-figure item
+    # over a window the calendar can step back from has a comparison to compute.
+    compare_previous = compare == "previous"
+    prev_period = (
+        period.previous()
+        if compare_previous and dimension is None and period is not None
+        else None
+    )
+    comparison: dict | None = None
+
     # LANDED path (#258): when the warehouse HOLDS this dataset's payloads, aggregate the
     # FULL landed data in SQL — no live sample, no fetch. Suppression exclusion happens
     # inside the aggregate_* functions (same key_hash + dataset_id rule, same fail-closed
@@ -294,6 +344,21 @@ def item_data(
                     else []
                 )
                 buckets_total = len(series)
+                if prev_period is not None:
+                    # the same suppression scope the current figure already spans
+                    prev_result = aggregate_total(
+                        cur,
+                        dataset_id,
+                        agg,
+                        measure["name"] if measure else None,
+                        period=prev_period,
+                    )
+                    comparison = _previous_comparison(
+                        prev_period,
+                        value,
+                        prev_result["value"],
+                        prev_result["total_rows"],
+                    )
             else:
                 measure_name = measure["name"] if measure else None
                 if temporal:
@@ -342,6 +407,8 @@ def item_data(
                 landed["undated_rows"] = agg_result["undated_rows"]
             if first is not None or last is not None:
                 landed["period"] = period_info
+            if compare_previous:
+                landed["comparison"] = comparison
         return landed
 
     if not allow_live_fetch:
@@ -388,6 +455,11 @@ def item_data(
             kept.append(r)
         rows = kept
 
+    # The comparison reads its window out of the same post-suppression sample, before
+    # the current window's filter drops the preceding days' rows from it.
+    if prev_period is not None:
+        previous_rows = [r for r in rows if prev_period.holds(r.get(prev_period.field))]
+
     # A requested window keeps only the rows whose period field names a date inside it,
     # before any aggregation, so the sample and the landed path count the same rows.
     if period is not None:
@@ -413,6 +485,14 @@ def item_data(
         series = [
             {"label": title if lbl is None else lbl, "value": val} for lbl, val in pairs
         ]
+        if prev_period is not None:
+            prev_pairs, _ = _series(previous_rows, agg, None, measure)
+            comparison = _previous_comparison(
+                prev_period,
+                pairs[0][1] if pairs else None,
+                prev_pairs[0][1] if prev_pairs else None,
+                len(previous_rows),
+            )
     answer = {
         "item_id": item["id"],
         "title": item.get("title"),
@@ -433,4 +513,6 @@ def item_data(
         answer["undated_rows"] = undated_rows
     if first is not None or last is not None:
         answer["period"] = period_info
+    if compare_previous:
+        answer["comparison"] = comparison
     return answer
