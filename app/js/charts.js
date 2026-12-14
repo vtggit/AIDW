@@ -67,6 +67,86 @@ const Charts = {
     return parts.join(' \u00b7 ');
   },
 
+  /**
+   * One /data answer's caption, as its parts in order: what the figures
+   * are, which rows they cover, and how fresh they are.  The parts are
+   * plain strings, put in as text by the caller.
+   *
+   * What the figures are: `Rows` for a count, `Sum of <measure>` for a
+   * sum, `Average <measure>` for an average, the generic label `Value`
+   * for any other aggregation — a sum or an average without a measure
+   * name stands bare, `Sum` or `Average`.  A chart adds ` by ` and its
+   * axis: the answer's `grain` when it has one (the periods a temporal
+   * axis is folded into), the dimension's name when it does not, and
+   * nothing for a single figure.
+   *
+   * Which rows they cover: the `total_rows` of the rows when they are
+   * ingested (`source` "landed"), a sample of the `sample_size`
+   * otherwise; the `undated_rows` without a date when there are any;
+   * and `, not a total` when a count or a sum stands over a sample.
+   * A single figure that counts ingested rows leaves the part out,
+   * since its figure is that number, and a landed answer without a
+   * `total_rows` leaves it out rather than fall back to the sample
+   * wording.
+   *
+   * How fresh they are: `refreshed <stamp>` for ingested rows with a
+   * `refreshed_at`, the stamp as TimeFormat.stamp writes it.
+   */
+  caption(d) {
+    const a = (d && typeof d === 'object') ? d : {};
+    const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
+    const measure = a.measure === null || a.measure === undefined ? '' : String(a.measure).trim();
+
+    let what;
+    if (agg === 'count') what = 'Rows';
+    else if (agg === 'sum') what = measure !== '' ? `Sum of ${measure}` : 'Sum';
+    else if (agg === 'avg') what = measure !== '' ? `Average ${measure}` : 'Average';
+    else what = 'Value';
+
+    const grain = a.grain === null || a.grain === undefined ? '' : String(a.grain);
+    const dimension = a.dimension === null || a.dimension === undefined ? '' : String(a.dimension);
+    const axis = grain !== '' ? grain : dimension;
+    if (axis !== '') what += ` by ${axis}`;
+
+    const parts = [what];
+    const landed = a.source === 'landed';
+    // A single figure — no axis — is the only count that leaves the
+    // rows part out: its figure is that number.
+    if (!(landed && agg === 'count' && axis === '')) {
+      let rows;
+      if (landed) {
+        const total = Number(a.total_rows);
+        rows = Number.isFinite(total) ? `${Charts._fmt(total)} rows` : null;
+      } else {
+        const sample = Number(a.sample_size);
+        rows = `a sample of ${Charts._fmt(Number.isFinite(sample) ? sample : 0)} rows`;
+      }
+      if (rows !== null) {
+        const undated = Number(a.undated_rows);
+        if (Number.isFinite(undated) && undated > 0) rows += `, ${Charts._fmt(undated)} without a date`;
+        if (!landed && (agg === 'count' || agg === 'sum')) rows += ', not a total';
+        parts.push(rows);
+      }
+    }
+
+    const refreshed = a.refreshed_at;
+    if (landed && refreshed !== null && refreshed !== undefined && String(refreshed).trim() !== '') {
+      parts.push(`refreshed ${Charts._stamp(refreshed)}`);
+    }
+
+    return parts;
+  },
+
+  /** A refreshed_at stamp as TimeFormat.stamp writes it, or the value's
+   * own text on a page that loaded charts.js without time_format.js —
+   * the caption must never throw over a missing formatter. */
+  _stamp(value) {
+    if (typeof TimeFormat !== 'undefined' && TimeFormat !== null && typeof TimeFormat.stamp === 'function') {
+      return TimeFormat.stamp(value);
+    }
+    return String(value);
+  },
+
   renderBar(series, meta, chartWidth, chartHeight) {
     const W = chartWidth !== undefined && chartWidth !== null ? Number(chartWidth) : 640;
     const H = chartHeight !== undefined && chartHeight !== null ? Number(chartHeight) : 360;
