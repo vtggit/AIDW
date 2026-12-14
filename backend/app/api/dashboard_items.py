@@ -1,12 +1,15 @@
 """DashboardItem API routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
 from app.config import ENABLE_INAPI_EGRESS
 from app.dashboard.data_service import ChartDataError, LiveFetchDisabled, item_data
+from app.ingest.time_grain import FIRST_DAY, LAST_DAY
 from app.models.dashboard_items import (
     DashboardItemCreate,
     DashboardItemResponse,
@@ -65,15 +68,31 @@ def get_dashboard_item(
 def get_dashboard_item_data(
     entity_id: str,
     _user: AuthUser = Depends(require_authenticated_user),
+    from_: date | None = Query(default=None, alias="from", ge=FIRST_DAY, le=LAST_DAY),
+    to: date | None = Query(default=None, alias="to", ge=FIRST_DAY, le=LAST_DAY),
 ):
     """Suppression-filtered chart series for one item.
 
     Landed rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live
     egress path, whose endpoint is the admin-configured source connection, never caller
     input.
+
+    Optional ``from``/``to`` bound the chart to a window of the item's date field; both
+    ends are inclusive and each is bounded to the calendar's edge, so an unparseable or
+    out-of-range date is a 422.
     """
+    if from_ is not None and to is not None and from_ > to:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "'from' must not be after 'to'",
+        )
     try:
-        return item_data(entity_id, allow_live_fetch=ENABLE_INAPI_EGRESS)
+        return item_data(
+            entity_id,
+            allow_live_fetch=ENABLE_INAPI_EGRESS,
+            first=from_,
+            last=to,
+        )
     except LookupError:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,

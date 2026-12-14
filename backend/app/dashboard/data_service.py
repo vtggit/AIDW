@@ -27,6 +27,7 @@ import logging
 import math
 import urllib.parse
 import urllib.request
+from datetime import date
 
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
@@ -44,6 +45,8 @@ logger = logging.getLogger(__name__)
 _SAMPLE_SIZE = 200  # same sampled-page cap as profiling
 _MAX_BUCKETS = 20  # series cap; the remainder is reported via buckets_total/truncated
 _LABEL_MAX = 120
+# data_type suffixes that name a calendar date: the field a requested period can filter by
+_DATE_TYPES = {"Date", "DateTime", "DateTimeOffset"}
 
 
 class ChartDataError(Exception):
@@ -126,8 +129,18 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
     return pairs[:_MAX_BUCKETS], len(pairs)
 
 
-def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
+def item_data(
+    item_id: str,
+    allow_live_fetch: bool = True,
+    first: date | None = None,
+    last: date | None = None,
+) -> dict:
     """Aggregate a sampled data page into the item's chart series.
+
+    With *first* or *last* the chart is drawn over that window of the item's date field
+    (its own temporal field, else the dataset's first non-PII date field) and the answer
+    carries ``"period"``; with neither it is unchanged and carries no such key. A dataset
+    with no usable non-PII date field is not filtered and answers ``"period": None``.
 
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
@@ -202,6 +215,32 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
                 + " carry an active PII flag"
             )
 
+        # Period field for a requested window: the item's own temporal field, else the
+        # dataset's first date-typed field in field order that carries no active PII
+        # flag.  No such field means the window filters nothing.
+        period_field_name: str | None = None
+        if first is not None or last is not None:
+            temporal_field = next(
+                (f for f in fields if f["field_role"] == "temporal"), None
+            )
+            if temporal_field is not None:
+                period_field_name = temporal_field["name"]
+            else:
+                cur.execute(
+                    "SELECT id, name, data_type FROM discovered_fields "
+                    "WHERE dataset_id = %s ORDER BY field_position NULLS LAST, name",
+                    (dataset_id,),
+                )
+                for cand in cur.fetchall():
+                    if cand["data_type"] is None:
+                        continue
+                    if cand["data_type"].rsplit(".", 1)[-1] not in _DATE_TYPES:
+                        continue
+                    if cand["id"] in flagged:
+                        continue
+                    period_field_name = cand["name"]
+                    break
+
     agg = (item.get("aggregation") or "").lower()
     if agg not in ("count", "sum", "avg"):
         raise ChartDataError(f"aggregation '{agg or 'none'}' is not chartable")
@@ -211,6 +250,17 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
     measure = next((f for f in fields if f["field_role"] == "measure"), None)
     if agg in ("sum", "avg") and measure is None:
         raise ChartDataError(f"aggregation '{agg}' needs a measure field")
+
+    period: time_grain.Period | None = None
+    period_info: dict | None = None
+    if first is not None or last is not None:
+        if period_field_name is not None:
+            period = time_grain.Period(period_field_name, first, last)
+            period_info = {
+                "field": period_field_name,
+                "from": first.isoformat() if first is not None else None,
+                "to": last.isoformat() if last is not None else None,
+            }
 
     # LANDED path (#258): when the warehouse HOLDS this dataset's payloads, aggregate the
     # FULL landed data in SQL — no live sample, no fetch. Suppression exclusion happens
@@ -225,7 +275,11 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             temporal = dimension is not None and dimension["field_role"] == "temporal"
             if dimension is None:
                 agg_result = aggregate_total(
-                    cur, dataset_id, agg, measure["name"] if measure else None
+                    cur,
+                    dataset_id,
+                    agg,
+                    measure["name"] if measure else None,
+                    period=period,
                 )
                 value = agg_result["value"]
                 # a mean over no number has no honest single point, as on the sample path
@@ -244,7 +298,12 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
                 measure_name = measure["name"] if measure else None
                 if temporal:
                     agg_result = aggregate_time_series(
-                        cur, dataset_id, dimension["name"], agg, measure_name
+                        cur,
+                        dataset_id,
+                        dimension["name"],
+                        agg,
+                        measure_name,
+                        period=period,
                     )
                 else:
                     agg_result = aggregate_series(
@@ -254,6 +313,7 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
                         agg,
                         measure_name,
                         top_n=_MAX_BUCKETS,
+                        period=period,
                     )
                 series = [
                     {"label": lbl, "value": val} for lbl, val in agg_result["series"]
@@ -280,6 +340,8 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             if temporal:
                 landed["grain"] = agg_result["grain"]
                 landed["undated_rows"] = agg_result["undated_rows"]
+            if first is not None or last is not None:
+                landed["period"] = period_info
         return landed
 
     if not allow_live_fetch:
@@ -326,6 +388,11 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             kept.append(r)
         rows = kept
 
+    # A requested window keeps only the rows whose period field names a date inside it,
+    # before any aggregation, so the sample and the landed path count the same rows.
+    if period is not None:
+        rows = [r for r in rows if period.holds(r.get(period.field))]
+
     temporal = dimension is not None and dimension["field_role"] == "temporal"
     if temporal:
         # the live sample folds the axis through the same time_grain.points the
@@ -337,7 +404,7 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
             )
             for r in rows
         ]
-        points, grain, undated_rows = time_grain.points(samples, agg)
+        points, grain, undated_rows = time_grain.points(samples, agg, period)
         series = [{"label": lbl, "value": val} for lbl, val in points]
         buckets_total = len(series)
     else:
@@ -364,4 +431,6 @@ def item_data(item_id: str, allow_live_fetch: bool = True) -> dict:
     if temporal:
         answer["grain"] = grain
         answer["undated_rows"] = undated_rows
+    if first is not None or last is not None:
+        answer["period"] = period_info
     return answer

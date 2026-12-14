@@ -115,6 +115,38 @@ def _kept_row_ids(
     )
 
 
+def _period_row_ids(
+    cur: Any,
+    dataset_id: str,
+    period: time_grain.Period,
+    where_sql: str,
+    where_params: list[object],
+) -> tuple[str, ...]:
+    """Landed row ids whose *period* field names a date inside the period's bounds.
+
+    *where_sql*/*where_params* already carry the dataset scope and the suppression
+    exclusion.  The row is dated by the SQL twin of ``named_date`` over
+    ``period.field``, so the same shapes, clock/calendar checks and MIN_YEAR..MAX_YEAR
+    bounds apply: a placeholder date (0001-01-01) names no day and is left out even
+    when the window's first end is open.  Both ends of the window are inclusive.
+    """
+    first, last = period.bounds()
+    day_sql, day_params = time_grain.named_date_sql()
+    strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
+    query = (
+        "SELECT id FROM (SELECT rows_.id, " + day_sql + " AS day "
+        "FROM (SELECT ip.id, " + strip_sql + " AS s "
+        "FROM ingested_payloads ip WHERE " + where_sql + ") rows_) per_row "
+        "WHERE day IS NOT NULL AND day >= %s AND day <= %s"
+    )
+    cur.execute(
+        query,
+        [*day_params, period.field, *strip_params, *where_params, first, last],
+    )
+    # A tuple, so the caller's ``ip.id IN %s`` binds it as (…), not ARRAY[…].
+    return tuple(r["id"] for r in cur.fetchall())
+
+
 def aggregate_series(
     cur: Any,
     dataset_id: str,
@@ -122,6 +154,7 @@ def aggregate_series(
     agg: str,
     measure: str | None = None,
     top_n: int = 20,
+    period: time_grain.Period | None = None,
 ) -> dict[str, object]:
     """Compute an aggregation series over the FULL landed payloads in SQL.
 
@@ -139,12 +172,16 @@ def aggregate_series(
         JSONB key whose value is cast to numeric for sum/avg.
     top_n : int
         Maximum number of explicit buckets; remaining tail becomes [Other, …].
+    period : time_grain.Period or None
+        When given, only non-suppressed rows whose *period* field names a date inside
+        its bounds count; *refreshed_at* still marks the dataset's newest non-suppressed
+        row, inside or out of the window.
 
     Returns a dict with keys:
         series      – list of [label, value] pairs (value-desc, label-asc tiebreak);
                       for avg, a category whose rows hold no number draws no point,
                       so it is in neither the series nor the bucket count
-        total_rows  – COUNT of landed rows after suppression exclusion
+        total_rows  – COUNT of landed rows after suppression (and period) exclusion
         buckets_total – pre-cap distinct-label count (for avg, only the labels
                       holding a number count)
         refreshed_at – MAX(ingested_at) as ISO-8601 string or None
@@ -175,6 +212,30 @@ def aggregate_series(
         where_params.append(ids_filter)
 
     where_sql = " AND ".join(where_clauses)
+    # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
+    # period.  The buckets and the total span the period too, when one is requested.
+    full_clauses = list(where_clauses)
+    full_params = list(where_params)
+    if period is not None:
+        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
+        if not in_period:
+            cur.execute(
+                "SELECT MAX(ingested_at) AS max_ingested "
+                "FROM ingested_payloads ip WHERE " + where_sql,
+                where_params,
+            )
+            row = cur.fetchone()
+            return {
+                "series": [],
+                "total_rows": 0,
+                "buckets_total": 0,
+                "refreshed_at": (
+                    row["max_ingested"].isoformat() if row["max_ingested"] else None
+                ),
+            }
+        full_clauses.append("ip.id IN %s")
+        full_params.append(in_period)
+    full_sql = " AND ".join(full_clauses)
 
     case_expr, case_params = _number_case("ip", measure)
     measure_params: list[object] = []
@@ -193,11 +254,11 @@ def aggregate_series(
     bucket_query = f"""
         SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
         FROM ingested_payloads ip
-        WHERE {where_sql}
+        WHERE {full_sql}
         GROUP BY label
         ORDER BY val DESC, label ASC
     """
-    cur.execute(bucket_query, [dimension] + measure_params + where_params)
+    cur.execute(bucket_query, [dimension] + measure_params + full_params)
     buckets = cur.fetchall()
     if agg == "avg":
         # a bucket whose rows hold no number has no average: it leaves the series
@@ -216,8 +277,8 @@ def aggregate_series(
         key=lambda b: (-float(b["val"]) if b["val"] is not None else 0.0, b["label"])
     )
 
-    total_query = f"SELECT COUNT(*) AS n FROM ingested_payloads ip WHERE {where_sql}"
-    cur.execute(total_query, where_params)
+    total_query = f"SELECT COUNT(*) AS n FROM ingested_payloads ip WHERE {full_sql}"
+    cur.execute(total_query, full_params)
     total_rows = cur.fetchone()["n"]
 
     refresh_query = f"SELECT MAX(ingested_at) AS max_ingested FROM ingested_payloads ip WHERE {where_sql}"
@@ -259,6 +320,7 @@ def aggregate_total(
     dataset_id: str,
     agg: str,
     measure: str | None = None,
+    period: time_grain.Period | None = None,
 ) -> dict[str, object]:
     """One figure over the FULL landed payloads of *dataset_id*.
 
@@ -269,10 +331,14 @@ def aggregate_total(
     row set as ``aggregate_series``, so an axis-less total cannot diverge from a
     series over the same data on numeric parsing.  A sum over no number is 0; a
     mean over no number is None.
+    With a *period*, the figure spans only the rows whose *period* field names a date
+    inside its bounds (a zero-row window answers 0 for count, 0.0 for sum, None for
+    avg); *refreshed_at* still marks the dataset's newest non-suppressed row, inside
+    or out of the window.
 
     Returns a dict with keys:
         value        – the figure (None only for a mean over no number)
-        total_rows   – COUNT of landed rows after suppression exclusion
+        total_rows   – COUNT of landed rows after suppression (and period) exclusion
         refreshed_at – MAX(ingested_at) as ISO-8601 string or None
     """
     if agg not in ("count", "sum", "avg"):
@@ -296,6 +362,27 @@ def aggregate_total(
         where_params.append(ids_filter)
 
     where_sql = " AND ".join(where_clauses)
+    # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
+    # period.  The figure spans the period too, when one is requested.
+    full_clauses = list(where_clauses)
+    full_params = list(where_params)
+    if period is not None:
+        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
+        if not in_period:
+            cur.execute(
+                "SELECT MAX(ingested_at) AS max_ingested "
+                "FROM ingested_payloads ip WHERE " + where_sql,
+                where_params,
+            )
+            refreshed = cur.fetchone()["max_ingested"]
+            return {
+                "value": 0 if agg == "count" else (0.0 if agg == "sum" else None),
+                "total_rows": 0,
+                "refreshed_at": refreshed.isoformat() if refreshed else None,
+            }
+        full_clauses.append("ip.id IN %s")
+        full_params.append(in_period)
+    full_sql = " AND ".join(full_clauses)
 
     measure_params: list[object] = []
     if agg == "count":
@@ -307,11 +394,17 @@ def aggregate_total(
         measure_params = case_params
 
     cur.execute(
-        f"SELECT {agg_expr} AS val, COUNT(*) AS n, MAX(ip.ingested_at) AS max_ingested "
-        f"FROM ingested_payloads ip WHERE {where_sql}",
-        measure_params + where_params,
+        f"SELECT {agg_expr} AS val, COUNT(*) AS n "
+        f"FROM ingested_payloads ip WHERE {full_sql}",
+        measure_params + full_params,
     )
     row = cur.fetchone()
+    cur.execute(
+        "SELECT MAX(ingested_at) AS max_ingested "
+        "FROM ingested_payloads ip WHERE " + where_sql,
+        where_params,
+    )
+    refreshed = cur.fetchone()["max_ingested"]
 
     if agg == "count":
         value: float | int | None = int(row["n"])
@@ -323,9 +416,7 @@ def aggregate_total(
     return {
         "value": value,
         "total_rows": int(row["n"]),
-        "refreshed_at": (
-            row["max_ingested"].isoformat() if row["max_ingested"] else None
-        ),
+        "refreshed_at": (refreshed.isoformat() if refreshed else None),
     }
 
 
@@ -335,6 +426,7 @@ def aggregate_time_series(
     dimension: str,
     agg: str,
     measure: str | None = None,
+    period: time_grain.Period | None = None,
 ) -> dict[str, object]:
     """Aggregate the FULL landed payloads into a chronological series over one date field.
 
@@ -346,6 +438,10 @@ def aggregate_time_series(
     landed — so the payloads never leave it; a row naming no date is counted, never
     charted.  A measure is a number when ``aggregate_series`` takes it for one, and only
     then: the same extraction, so the two cannot diverge.
+    With a *period*, only the rows whose field names a date inside its bounds are charted
+    — undated rows excluded, so ``undated_rows`` is 0 — and the axis spans the window's
+    ends, not the rows'.  *refreshed_at* still marks the dataset's newest non-suppressed
+    row, inside or out of the window.
 
     Returns the keys of ``aggregate_series`` — ``series`` (chronological ``[label, value]``
     pairs), ``total_rows``, ``buckets_total`` (the number of points) and ``refreshed_at`` —
@@ -383,28 +479,48 @@ def aggregate_time_series(
         where_sql += " AND ip.id IN %s"
         where_params.append(kept)
 
+    # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
+    # period.  The chart spans the period too, when one is requested — pre-filtered to
+    # the in-period rows, so every row it charts names a date and undated_rows is 0.
+    full_where_sql = where_sql
+    full_where_params = list(where_params)
+    if period is not None:
+        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
+        if not in_period:
+            cur.execute(
+                "SELECT MAX(ingested_at) AS max_ingested "
+                "FROM ingested_payloads ip WHERE " + where_sql,
+                where_params,
+            )
+            refreshed = cur.fetchone()["max_ingested"]
+            return {
+                "series": [],
+                "total_rows": 0,
+                "buckets_total": 0,
+                "refreshed_at": refreshed.isoformat() if refreshed else None,
+                "grain": None,
+                "undated_rows": 0,
+            }
+        full_where_sql = where_sql + " AND ip.id IN %s"
+        full_where_params = where_params + [in_period]
+
     query = (
         "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
-        "COUNT(num) AS num_count, MAX(ingested_at) AS max_ingested "
-        "FROM (SELECT " + day_sql + " AS day, " + num_sql + " AS num, ingested_at "
-        "FROM (SELECT payload, ingested_at, " + strip_sql + " AS s "
-        "FROM ingested_payloads ip WHERE " + where_sql + ") rows_) per_row "
+        "COUNT(num) AS num_count "
+        "FROM (SELECT " + day_sql + " AS day, " + num_sql + " AS num "
+        "FROM (SELECT payload, " + strip_sql + " AS s "
+        "FROM ingested_payloads ip WHERE " + full_where_sql + ") rows_) per_row "
         "GROUP BY day"
     )
     cur.execute(
-        query, (*day_params, *num_params, dimension, *strip_params, *where_params)
+        query, (*day_params, *num_params, dimension, *strip_params, *full_where_params)
     )
 
     daily: list[tuple[date, int, float, int]] = []
     undated_rows = 0
     total_rows = 0
-    refreshed = None
     for row in cur.fetchall():
         total_rows += int(row["n_rows"])
-        if row["max_ingested"] is not None and (
-            refreshed is None or row["max_ingested"] > refreshed
-        ):
-            refreshed = row["max_ingested"]
         if row["day"] is None:
             undated_rows += int(row["n_rows"])
         else:
@@ -416,7 +532,13 @@ def aggregate_time_series(
                     int(row["num_count"]),
                 )
             )
-    series, grain = time_grain.day_series(daily, agg)
+    cur.execute(
+        "SELECT MAX(ingested_at) AS max_ingested "
+        "FROM ingested_payloads ip WHERE " + where_sql,
+        where_params,
+    )
+    refreshed = cur.fetchone()["max_ingested"]
+    series, grain = time_grain.day_series(daily, agg, period)
 
     return {
         "series": series,
