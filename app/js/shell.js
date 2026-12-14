@@ -43,7 +43,9 @@
  * Switching tools from the sidebar rewrites ?panel= WITHOUT a page
  * load (history.pushState), moves aria-current="page" to the item and
  * puts the main region's scroll back to the top; Back and forward
- * restore the previous tool from the URL (popstate, no reload).
+ * restore the previous tool from the URL (popstate, no reload) — on
+ * Studio.  On the Dashboards page Back and forward leave the header
+ * and the marked item as they are: there is no tool there to restore.
  * On the Dashboards page the Studio items keep their hrefs and do a
  * genuine page load to studio.html?panel=<name>; Studio then arrives
  * on that tool via the deep link.  On index.html the Dashboards item
@@ -487,8 +489,10 @@
         self.focusPanel(panel);
       });
       // Back/forward restore the previous tool from ?panel= without a
-      // reload.
+      // reload — on Studio.  The Dashboards page has no tool: back and
+      // forward leave the header and the marked item as they are.
       window.addEventListener("popstate", function () {
+        if (self._page !== "studio") return;
         var params = new URLSearchParams(window.location.search);
         self.focusPanel(params.get("panel"));
       });
