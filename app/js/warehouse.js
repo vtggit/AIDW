@@ -442,6 +442,25 @@ const Warehouse = {
             + '</div>';
     },
 
+    /** A dashboard's empty tiles grid: the shared empty state in place of
+     * the line — the centred heading, the sentence that says how a tile
+     * gets on this dashboard, and, for an admin only, the link into the
+     * suggestions tool. */
+    _dashboardItemsEmpty() {
+        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+        const copy = isAdmin
+            ? 'Tiles appear here once you accept a suggested item for this dashboard.'
+            : 'Tiles appear here once an admin accepts a suggested item for this dashboard.';
+        const link = isAdmin
+            ? '<a class="btn btn-primary" data-testid="dashboard-items-start" href="studio.html?panel=suggestions">Review suggestions</a>'
+            : '';
+        return '<div class="wh-empty-state" data-testid="dashboard-items-empty">'
+            + '<h4 class="wh-empty-state-title">No tiles yet</h4>'
+            + '<p class="wh-empty-state-copy">' + copy + '</p>'
+            + link
+            + '</div>';
+    },
+
     renderDashboards(dashboards, items, layouts = []) {
         if (!dashboards.length) {
             return Warehouse._dashboardsEmpty();
@@ -474,7 +493,7 @@ const Warehouse = {
                     }
                     return Warehouse.renderDashboardItem(merged, C);
                 }).join('')
-                : '<div class="wh-empty">Empty</div>';
+                : Warehouse._dashboardItemsEmpty();
             // The header's layout control stands with the dashboard, for an
             // admin only, and only where there are tiles to arrange.
             const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
