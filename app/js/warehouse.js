@@ -36,6 +36,12 @@ const Warehouse = {
     async init() {
         await this._ensureAuth();
         this._renderAuth();
+        // The dashboards page alone escapes the main column's 960 px cap and
+        // takes the page's full width; the inbox page keeps the cap.
+        const main = document.querySelector('main.wh-main');
+        if (main && document.getElementById('dashboards')) {
+            main.classList.add('wh-full-bleed');
+        }
         this._suggestions = [];
         this._confidenceFilter = 'all';
         const inbox = document.getElementById('inbox');
@@ -469,24 +475,34 @@ const Warehouse = {
                     }
                     return Warehouse.renderDashboardItem(merged, C, editingId);
                 }).join('')
-                : '<div class="wh-empty" style="grid-column: 1 / -1">Empty</div>';
+                : '<div class="wh-empty">Empty</div>';
             return `<div class="dashboard-card" data-testid="dashboard" data-id="${Warehouse._attr(d.id)}">
         <h3>${Warehouse._esc(d.name || '')}</h3>
-        <div class="wh-items" style="display:grid; grid-template-columns: repeat(${C}, minmax(0,1fr))">${body}</div>
+        <div class="wh-items" style="--wh-cols: ${C}">${body}</div>
       </div>`;
         }).join('');
     },
 
     renderDashboardItem(i, C, editingId = null) {
         const isPosInt = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1;
-        let W = isPosInt(i.grid_col_span) ? Math.min(C, Math.max(1, i.grid_col_span)) : C;
+        // A width the tile was given stays; one it was not, a single figure
+        // takes a quarter of the columns, any other type half — floored, at
+        // least one.
+        const W = isPosInt(i.grid_col_span)
+            ? Math.min(C, Math.max(1, i.grid_col_span))
+            : Math.max(1, Math.floor(C / (i.item_type === 'kpi' ? 4 : 2)));
         let S = 'auto';
         if (isPosInt(i.grid_col_start)) {
             const maxStart = C - W + 1;
             S = Math.min(maxStart, Math.max(1, i.grid_col_start));
         }
-        let R = isPosInt(i.grid_row_span) ? Math.min(6, Math.max(1, i.grid_row_span)) : 1;
-        const style = `grid-column: ${S} / span ${W}; grid-row: span ${R}`;
+        const R = isPosInt(i.grid_row_span) ? Math.min(6, Math.max(1, i.grid_row_span)) : 1;
+        // The placement rides in custom properties the tile's CSS consumes,
+        // and grid-* never comes from inline styles, so the responsive
+        // collapse (warehouse.css) can override every placement.
+        const style = `--wh-span: ${W}`
+            + (S === 'auto' ? '' : `; --wh-start: ${S}`)
+            + (R === 1 ? '' : `; --wh-rows: ${R}`);
         const effStart = (S === 'auto') ? 1 : S;
         const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
         const editorHtml = (isAdmin && String(i.id) === String(editingId))
@@ -614,9 +630,14 @@ const Warehouse = {
     },
 
     bindLayoutEditor(container, dashboards, items, layouts) {
+        // A refresh re-reads the grid's data and re-renders it without
+        // re-binding; the one bound handler must always redraw from the
+        // latest read, never the arrays it first closed over.
+        container._layoutData = { dashboards, items, layouts };
         if (container._boundLayoutEditor) return;
         container._boundLayoutEditor = true;
         const handler = async (e) => {
+            const { dashboards, items, layouts } = container._layoutData;
             const btn = e.target.closest('[data-action]');
             const inEditor = e.target.closest('.wh-layout-editor');
             if (btn) {
