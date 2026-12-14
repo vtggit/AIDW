@@ -588,7 +588,42 @@ const Retention = {
 
     // ---- renderers (data -> HTML) ------------------------------------------
 
-    _renderPolicyTable(policies, isAdmin) {
+    /** Build id -> name for the table's Dataset column: every dataset
+     *  carrying an id is mapped under String(ds.id) to its trimmed,
+     *  non-empty name; entries without an id or without a usable name
+     *  are skipped.  Hostile entries (odd types) never raise. */
+    _datasetNameMap(datasets) {
+        const map = new Map();
+        if (!Array.isArray(datasets)) return map;
+        for (let i = 0; i < datasets.length; i++) {
+            const dataset = datasets[i];
+            if (!dataset || typeof dataset !== 'object') continue;
+            if (dataset.id === null || dataset.id === undefined) continue;
+            const name = dataset.name === null || dataset.name === undefined
+                ? ''
+                : String(dataset.name).trim();
+            if (name === '') continue;
+            map.set(String(dataset.id), name);
+        }
+        return map;
+    },
+
+    /** Dataset column label for a policy's dataset_id: '' for a
+     *  null/empty id (a class-scoped policy), the dataset's name when
+     *  its id is in datasetNames, otherwise the id itself as text — a
+     *  deleted dataset shows its raw id, not nothing. */
+    _datasetLabel(datasetId, datasetNames) {
+        if (datasetId === null || datasetId === undefined) return '';
+        const id = String(datasetId);
+        if (id === '') return '';
+        if (datasetNames && typeof datasetNames.get === 'function') {
+            const name = datasetNames.get(id);
+            if (name !== undefined) return name;
+        }
+        return id;
+    },
+
+    _renderPolicyTable(policies, isAdmin, datasetNames) {
         const admin = isAdmin === true;
         let html = '<table class="wh-retention-table" data-testid="retention-policy-table">';
         html += '<thead><tr>'
@@ -607,7 +642,7 @@ const Retention = {
             html += '<tr class="wh-retention-row" data-testid="retention-policy-row" data-id="'
                 + this._esc(this._text(policy.id)) + '" tabindex="0">'
                 + '<td data-testid="retention-policy-name">' + this._esc(this._text(policy.name)) + '</td>'
-                + '<td data-testid="retention-policy-dataset">' + this._esc(this._text(policy.dataset_id)) + '</td>'
+                + '<td data-testid="retention-policy-dataset">' + this._esc(this._datasetLabel(policy.dataset_id, datasetNames)) + '</td>'
                 + '<td data-testid="retention-policy-table-class">' + this._esc(this._text(policy.table_class)) + '</td>'
                 + '<td data-testid="retention-policy-action">' + this._esc(this._text(policy.action)) + '</td>'
                 + '<td data-testid="retention-policy-period">' + this._esc(this._periodLabel(policy.retention_period_days)) + '</td>'
@@ -715,10 +750,11 @@ const Retention = {
     // ---- init ----------------------------------------------------------------
 
     /**
-     * Boot the panel: load the policy list (and, for an admin, the dataset
-     * list for the add-policy form), wire row selection plus the admin
-     * add/delete controls.  Called from studio.html on DOMContentLoaded like
-     * the other Studio modules.
+     * Boot the panel: load the policy list and the dataset list (the
+     * Dataset column's names for every signed-in user, the add-policy
+     * form's select for an admin), wire row selection plus the admin
+     * add/delete controls.  Called from studio.html on DOMContentLoaded
+     * like the other Studio modules.
      */
     async init() {
         const section = document.querySelector('[data-panel="retention"]');
@@ -730,6 +766,10 @@ const Retention = {
         const isAdmin = this._isAdmin();
         let datasets = [];
         let datasetsFailed = false;
+        // The Dataset column's names by dataset id, filled when
+        // GET /api/datasets answers; a row whose id has no name (or
+        // whose read failed) falls back to the raw id.
+        let datasetNameById = new Map();
         let policyById = new Map();
 
         let renderSeq = 0;
@@ -775,7 +815,7 @@ const Retention = {
                 );
                 return;
             }
-            tableHost.innerHTML = toolbar + this._renderPolicyTable(policies, isAdmin);
+            tableHost.innerHTML = toolbar + this._renderPolicyTable(policies, isAdmin, datasetNameById);
         };
 
         const showPoliciesError = (res) => {
@@ -1198,22 +1238,46 @@ const Retention = {
             closeForm();
         });
 
+        // The late /api/datasets answer: fold its names into
+        // datasetNameById and, when the policies table is on screen,
+        // re-render it so the Dataset column shows the names; the
+        // currently selected row keeps its selection.  The open form,
+        // the skeleton and the error note are never replaced by the
+        // late answer.
+        const applyDatasetNames = (names) => {
+            names.forEach((name, id) => { datasetNameById.set(id, name); });
+            if (!Array.isArray(lastPolicies) || lastPolicies.length === 0) return;
+            if (tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
+            if (!tableHost.querySelector('[data-testid="retention-policy-row"]')) return;
+            const selected = tableHost.querySelector(
+                '[data-testid="retention-policy-row"][data-selected="true"]'
+            );
+            const selectedId = selected ? selected.getAttribute('data-id') : null;
+            renderTable(lastPolicies);
+            if (selectedId === null) return;
+            const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
+            for (let i = 0; i < rows.length; i++) {
+                if (rows[i].getAttribute('data-id') === selectedId) {
+                    selectRow(rows[i]);
+                    return;
+                }
+            }
+        };
+
         // ---- initial load ---------------------------------------------------
 
+        // The dataset list serves every signed-in user's Dataset
+        // column, not just the admin's add-policy form.
         const policiesPromise = reloadTable();
-        let datasetsPromise = null;
-        if (isAdmin) {
-            datasetsPromise = ApiClient.get('/datasets');
-        }
+        const datasetsPromise = ApiClient.get('/datasets');
         const policiesRes = await policiesPromise;
-        if (isAdmin) {
-            const datasetsRes = await datasetsPromise;
-            if (!datasetsRes.ok || !Array.isArray(datasetsRes.data)) {
-                datasetsFailed = true;
-                datasets = [];
-            } else {
-                datasets = datasetsRes.data;
-            }
+        const datasetsRes = await datasetsPromise;
+        if (!datasetsRes.ok || !Array.isArray(datasetsRes.data)) {
+            datasetsFailed = true;
+            datasets = [];
+        } else {
+            datasets = datasetsRes.data;
+            applyDatasetNames(this._datasetNameMap(datasetsRes.data));
         }
         if (!policiesRes) return; // a newer read superseded the first one
         if (!policiesRes.ok) return; // the error note is already on screen
