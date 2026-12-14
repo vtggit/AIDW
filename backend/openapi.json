@@ -3682,7 +3682,7 @@
           "dashboard-items"
         ],
         "summary": "Get Dashboard Item Data",
-        "description": "Suppression-filtered chart series for one item.\n\nLanded rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live\negress path, whose endpoint is the admin-configured source connection, never caller\ninput.\n\nOptional ``from``/``to`` bound the chart to a window of the item's date field; both\nends are inclusive and each is bounded to the calendar's edge, so an unparseable or\nout-of-range date is a 422.",
+        "description": "Suppression-filtered chart series for one item.\n\nLanded rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live\negress path, whose endpoint is the admin-configured source connection, never caller\ninput.\n\nOptional ``from``/``to`` bound the chart to a window of the item's date field; both\nends are inclusive and each is bounded to the calendar's edge, so an unparseable or\nout-of-range date is a 422.\n\n``compare=previous`` answers the single figure against the equal window directly\nbefore the requested one; only that value is understood, and it needs both window\nends, so each violation is a 422 of its own.",
         "operationId": "get_dashboard_item_data_api_dashboard_items__entity_id__data_get",
         "parameters": [
           {
@@ -3726,6 +3726,22 @@
                 }
               ],
               "title": "To"
+            }
+          },
+          {
+            "name": "compare",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Compare"
             }
           },
           {

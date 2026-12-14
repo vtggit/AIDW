@@ -194,6 +194,22 @@ class Period:
         first, last = self.bounds()
         return first <= day <= last
 
+    def previous(self) -> Period | None:
+        """The window of this one's length directly before it, or None when there is none.
+
+        Its span is the days this window covers, ending the day before this one
+        starts.  A window with an open end has no span to measure, and a window whose
+        predecessor would start before the calendar's floor is the first one: it has none.
+        """
+        if self.first is None or self.last is None:
+            return None
+        span_days = (self.last - self.first).days + 1
+        prev_last = self.first - timedelta(days=1)
+        prev_first = prev_last - timedelta(days=span_days - 1)
+        if prev_first < FIRST_DAY:
+            return None
+        return Period(self.field, prev_first, prev_last)
+
 
 def strip_text_sql(field_expr: str) -> tuple[str, list[str]]:
     """(expression, params): the text *field_expr* yields, stripped as named_date strips it.
