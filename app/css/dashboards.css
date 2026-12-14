@@ -154,6 +154,32 @@
     box-shadow: inset 3px 0 0 0 var(--color-accent);
 }
 
+/* The tile's title is the button that opens the detail — a click, or
+   Enter and Space on the focused title. The native button's chrome is
+   reset so it stands in for the title it replaces: no box, no border,
+   no padding of its own, the surrounding font and line height; the
+   title's own weight, colour and ellipsis stay put (css/warehouse.css).
+   The tile's other controls keep the button's chrome and do their own
+   work. */
+.wh-item .wh-title {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+/* The pointer shows that the whole tile can be clicked open; the title
+   is the tile's keyboard control on top of that. */
+.wh-item {
+    cursor: pointer;
+}
+
 /* --- Desktop (above the shell's 900 px narrow breakpoint) --------------- */
 
 @media (min-width: 901px) {

@@ -229,6 +229,10 @@ const Drilldown = {
     if (!panel) return;
 
     const grid = document.getElementById('dashboards');
+    // A click anywhere in a tile opens it — the tile's title button
+    // (Enter and Space among the rest, as the click they fire) and the
+    // chart. The layout editor's controls stop their own clicks
+    // (warehouse.js), so none of them reaches here.
     grid.addEventListener('click', (e) => {
       const item = e.target.closest('.wh-item');
       if (!item) return;
@@ -236,13 +240,15 @@ const Drilldown = {
       this.open(id);
     });
 
-    // Layout editing re-renders the grid: close the pane first so the grid keeps
-    // the full width while editing. The editor's own handler (warehouse.js) is a
-    // capture listener on #dashboards that stops propagation, so this one listens
-    // on document capture — the first node in the path, before any grid handler.
+    // Layout editing re-renders the grid: close the pane first so the grid
+    // keeps the full width while editing — without the focus going back to a
+    // title, which the editor takes over. The editor's own handler
+    // (warehouse.js) is a capture listener on #dashboards that stops
+    // propagation, so this one listens on document capture — the first node
+    // in the path, before any grid handler.
     document.addEventListener('click', (e) => {
       if (e.target instanceof Element && e.target.closest('[data-action="edit-layout"]')) {
-        this.close();
+        this.close({ restoreFocus: false });
       }
     }, true);
 
@@ -259,6 +265,16 @@ const Drilldown = {
     document.getElementById('drilldown-close').addEventListener('click', () => {
       this.close();
     });
+
+    // Escape closes the pane only while the focus is in it — the pane is a
+    // region the user moved into, not a dialog over the page: an Escape aimed
+    // at a control elsewhere (a tile's title, the shell) leaves it open.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || panel.hidden) return;
+      const active = document.activeElement;
+      if (active !== panel && !panel.contains(active)) return;
+      this.close();
+    });
   },
 
   open(id) {
@@ -271,6 +287,12 @@ const Drilldown = {
     this._markCurrent(id);
     body.setAttribute('aria-busy', 'true');
     body.innerHTML = this._loadingSkeleton();
+    // The pane takes the focus, so the Escape and the close action find it
+    // there, and stands up from its top: on a narrow screen the pane stacks
+    // under the grid and the page scrolls to it, on a wide one it stands
+    // beside the grid and nothing moves.
+    panel.focus();
+    this._toView(panel);
 
     ApiClient.get(`/dashboard-items/${encodeURIComponent(id)}/data`)
       .then((res) => {
@@ -281,19 +303,42 @@ const Drilldown = {
         body.removeAttribute('aria-busy');
         if (!res.ok) {
           this._fail(res.error || 'Request failed', id);
+          this._toView(panel);
           return;
         }
         body.innerHTML = this.renderDetail(res.data);
+        this._toView(panel);
       })
       .catch((err) => {
         if (seq !== this._seq) return;
         body.removeAttribute('aria-busy');
         this._fail(err.message || 'Unknown error', id);
+        this._toView(panel);
       });
   },
 
-  close() {
+  /**
+   * Stand the open pane up from its top: the page scrolls so the pane's top
+   * stands at the screen's top — only where there is room to scroll, which
+   * on a narrow screen is once the content the pane holds has arrived and
+   * given it the height to stand up by; on a wide screen the pane stands
+   * beside the grid and nothing moves.
+   */
+  _toView(panel) {
+    panel.scrollIntoView({ block: 'start' });
+  },
+
+  /**
+   * Close the pane. The focus goes back to the title of the tile that was
+   * open, which brings the tile back into view on a narrow screen — unless
+   * the close is the one the layout editor triggers, which takes the focus
+   * with it ({ restoreFocus: false }) and never sends it to a title.
+   */
+  close(options = {}) {
+    const { restoreFocus = true } = options;
     const panel = document.getElementById('drilldown');
+    const openId = this._currentId;
+    const wasOpen = !panel.hidden;
     panel.hidden = true;
     this._seq += 1; // drop every in-flight /data response
     this._currentId = null;
@@ -301,6 +346,17 @@ const Drilldown = {
     const body = document.getElementById('drilldown-body');
     body.removeAttribute('aria-busy');
     body.innerHTML = '';
+    if (wasOpen && restoreFocus && openId !== null) {
+      const grid = document.getElementById('dashboards');
+      if (grid) {
+        for (const tile of grid.querySelectorAll('.wh-item')) {
+          if (tile.getAttribute('data-id') !== openId) continue;
+          const title = tile.querySelector('.wh-title');
+          if (title) title.focus();
+          break;
+        }
+      }
+    }
   },
 };
 
