@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
 GRAINS: tuple[str, ...] = ("day", "week", "month", "quarter", "year")
@@ -31,6 +32,11 @@ MAX_PERIODS = 31
 
 MIN_YEAR = 1901
 MAX_YEAR = 2199
+
+# The open ends of every period: a bound the caller leaves open spans to here, so a
+# requested window always names a finite axis.
+FIRST_DAY = date(MIN_YEAR, 1, 1)
+LAST_DAY = date(MAX_YEAR, 12, 31)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -164,6 +170,31 @@ def _clock_is_valid(match: re.Match[str]) -> bool:
     )
 
 
+@dataclass(frozen=True)
+class Period:
+    """A requested span over one date field: the field to date by, and its ends.
+
+    An end left as None is open: ``bounds()`` spans it to the calendar's edge, so the
+    window is always finite and the axis always has both ends.
+    """
+
+    field: str
+    first: date | None = None
+    last: date | None = None
+
+    def bounds(self) -> tuple[date, date]:
+        """(first, last) with each open end spanned to the calendar's edge."""
+        return (self.first or FIRST_DAY, self.last or LAST_DAY)
+
+    def holds(self, value: object) -> bool:
+        """Whether *value* names a date inside the window (both ends inclusive)."""
+        day = named_date(value)
+        if day is None:
+            return False
+        first, last = self.bounds()
+        return first <= day <= last
+
+
 def strip_text_sql(field_expr: str) -> tuple[str, list[str]]:
     """(expression, params): the text *field_expr* yields, stripped as named_date strips it.
 
@@ -281,14 +312,18 @@ def label(start: date, grain: str) -> str:
 
 
 def points(
-    samples: Sequence[tuple[date | None, float | None]], agg: str
+    samples: Sequence[tuple[date | None, float | None]],
+    agg: str,
+    period: Period | None = None,
 ) -> tuple[list[list[object]], str | None, int]:
     """Fold ``(date, number)`` samples into ``[[label, value], …]``, the grain, the undated count.
 
     One point per period in time order, gaps included: a period without a sample is 0 for
     count and sum, and an average needs a number, so a period carrying none is None.  Its
     value is the sum of the period's numbers over how many there are.  Samples that name no
-    date are counted in the returned total and appear in no point.
+    date are counted in the returned total and appear in no point.  With a *period*, the
+    axis spans the window's ends (not the sample's) so empty leading and trailing periods
+    still draw; no sample in the window draws no point.
     """
     if agg not in ("count", "sum", "avg"):
         raise ValueError(f"Unsupported aggregation: {agg}")
@@ -297,8 +332,8 @@ def points(
     if not dated:
         return [], None, undated_rows
 
-    first = min(d for d, _ in dated)
-    last = max(d for d, _ in dated)
+    first = (period and period.first) or min(d for d, _ in dated)
+    last = (period and period.last) or max(d for d, _ in dated)
     grain = grain_for(first, last)
 
     totals: dict[date, float] = {}
@@ -325,7 +360,9 @@ def points(
 
 
 def day_series(
-    days: Sequence[tuple[date, int, float, int]], agg: str
+    days: Sequence[tuple[date, int, float, int]],
+    agg: str,
+    period: Period | None = None,
 ) -> tuple[list[list[object]], str | None]:
     """Fold per-day figures into ``[[label, value], …]`` and the grain.
 
@@ -333,15 +370,17 @@ def day_series(
     the database sums where the rows live.  One point per period in time order, gaps
     included: a period without a day is 0 for count and sum.  An average is the mean of
     the rows that hold a number in its days — their numbers summed over how many there
-    are, not the mean of the days' means — and a period holding no number is None.
+    are, not the mean of the days' means — and a period holding no number is None.  With a
+    *period*, the axis spans the window's ends (not the days') so empty leading and
+    trailing periods still draw; no day in the window draws no point.
     """
     if agg not in ("count", "sum", "avg"):
         raise ValueError(f"Unsupported aggregation: {agg}")
     if not days:
         return [], None
 
-    first = min(day for day, *_ in days)
-    last = max(day for day, *_ in days)
+    first = (period and period.first) or min(day for day, *_ in days)
+    last = (period and period.last) or max(day for day, *_ in days)
     grain = grain_for(first, last)
 
     rows_by: dict[date, int] = {}

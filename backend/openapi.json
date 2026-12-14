@@ -3682,7 +3682,7 @@
           "dashboard-items"
         ],
         "summary": "Get Dashboard Item Data",
-        "description": "Suppression-filtered chart series for one item.\n\nLanded rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live\negress path, whose endpoint is the admin-configured source connection, never caller\ninput.",
+        "description": "Suppression-filtered chart series for one item.\n\nLanded rows answer whatever ENABLE_INAPI_EGRESS says; the flag gates only the live\negress path, whose endpoint is the admin-configured source connection, never caller\ninput.\n\nOptional ``from``/``to`` bound the chart to a window of the item's date field; both\nends are inclusive and each is bounded to the calendar's edge, so an unparseable or\nout-of-range date is a 422.",
         "operationId": "get_dashboard_item_data_api_dashboard_items__entity_id__data_get",
         "parameters": [
           {
@@ -3692,6 +3692,40 @@
             "schema": {
               "type": "string",
               "title": "Entity Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
             }
           },
           {
