@@ -269,7 +269,8 @@ test('issue1006 freeform', async ({ page }) => {
   // ------------------------------------------------------------------
   release(TILE1);
   await expect(chart(TILE1).locator('svg'), "tile 1's chart draws").toHaveCount(1);
-  await expect(chart(TILE1)).toContainText(TILE1.title);
+  await expect(tile(TILE1)).toContainText(TILE1.title);
+  await expect(chart(TILE1)).toContainText('Apr');
   await expect(chart(TILE1).locator('.wh-skel'), 'no bar is left').toHaveCount(0);
   await expect(chart(TILE1), 'tile 1 is not busy').not.toHaveAttribute('aria-busy');
   await expect(chart(TILE2), 'tile 2 is still busy').toHaveAttribute('aria-busy', 'true');
@@ -319,7 +320,8 @@ test('issue1006 freeform', async ({ page }) => {
   await expect(chart(TILE2).locator('[data-testid="chart-note"]'), 'the note is gone').toHaveCount(0);
   release(TILE2);
   await expect(chart(TILE2).locator('svg'), "tile 2's chart draws").toHaveCount(1);
-  await expect(chart(TILE2)).toContainText(TILE2.title);
+  await expect(tile(TILE2)).toContainText(TILE2.title);
+  await expect(chart(TILE2)).toContainText('Apr');
   await expect(chart(TILE2), 'tile 2 is not busy').not.toHaveAttribute('aria-busy');
   await expect(chart(TILE2).locator('[data-testid="chart-retry"]'), 'the Retry went with the note')
     .toHaveCount(0);

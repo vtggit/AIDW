@@ -452,15 +452,8 @@
     display: block;
 }
 
-.wh-svg-bar { fill: var(--accent); }
 .wh-svg-line { fill: none; stroke: var(--accent); stroke-width: 2; }
 .wh-svg-dot { fill: var(--accent); }
-
-.wh-svg-val,
-.wh-svg-label {
-    font-size: 9px;
-    fill: var(--text-secondary);
-}
 
 .wh-kpi {
     font-size: 1.75rem;
@@ -488,9 +481,6 @@
     padding: 0.1rem 0;
     color: var(--text-primary);
 }
-
-/* v2 charts (640x360 SVG) scale to the card slot; viewBox keeps the aspect */
-[data-testid="chart"] svg { max-width: 100%; height: auto; }
 
 /* ── Feed keys: the "Not used for 90 days" label in the Last used cell (issue #821).
    Colours and radii from the design tokens in tokens.css. ───────────────────────── */
