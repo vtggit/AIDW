@@ -50,7 +50,7 @@ test('issue345 surgical', async ({ page }) => {
     });
 
     expect(results.d1Width).toBeGreaterThan(600);
-    expect(Math.abs(results.bareWidth - results.d1Width)).toBeLessThan(20);
+    expect(Math.abs(results.bareWidth - results.d1Width / 4)).toBeLessThan(20);
     expect(Math.abs(results.span6Width - results.d1Width / 2)).toBeLessThan(20);
     expect(Math.abs(results.start7Left - results.d1Width / 2)).toBeLessThan(20);
     expect(Math.abs(results.d2Span2Width - results.d2HalfWidth)).toBeLessThan(20);

@@ -36,6 +36,13 @@
     gap: 2rem;
 }
 
+/* Dashboard-only full-bleed: the class js/warehouse.js puts on the main
+   column where the dashboards live — there it takes the page's full width,
+   and the suggestion inbox keeps the 960 px cap. */
+.wh-main.wh-full-bleed {
+    max-width: none;
+}
+
 .wh-panel-head h2 {
     font-size: 1.125rem;
     font-weight: 600;
@@ -140,17 +147,77 @@
     color: var(--text-secondary);
 }
 
+/* The dashboards stack: each one takes the region's full width, and the
+   next one sits below the previous. */
 .wh-dashboards {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: 1fr;
     gap: 1rem;
     margin-top: 1rem;
 }
 
+/* A dashboard's tiles: a grid of the dashboard's own column count, its
+   grid_columns or 12. The count rides in a custom property on the grid so
+   the responsive rules below can re-lay the same tiles out; the grid
+   properties themselves never come from inline styles. */
 .wh-items {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(var(--wh-cols, 12), minmax(0, 1fr));
     gap: 0.5rem;
+}
+
+/* The card is the container its tiles measure: beside the open detail pane
+   it runs under 56 rem for its tiles. */
+.dashboard-card {
+    container-type: inline-size;
+    container-name: wh-dash;
+}
+
+/* A tile's place: its given width, start and rows — or its default width,
+   a quarter of the columns for a single figure and half for any other
+   type. Dashboard tiles only: .wh-item may serve other lists, and its
+   shared properties are untouched here. The content starts at the tile's
+   top, and the grid stretches the row's tiles to one height. */
+.wh-items > .wh-item {
+    grid-column: var(--wh-start, auto) / span var(--wh-span, 1);
+    grid-row: span var(--wh-rows, 1);
+    align-items: flex-start;
+    align-content: flex-start;
+}
+
+.wh-items > .wh-empty {
+    grid-column: 1 / -1;
+}
+
+/* Where the dashboard runs under 56 rem for its tiles — beside the open
+   detail pane — two tiles share a row whatever their layouts: the grid
+   drops to two tracks and every placement, explicit or default, resets. */
+@container wh-dash (max-width: 56rem) {
+    .wh-items {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .wh-items > .wh-item {
+        grid-column: auto / auto;
+        grid-row: auto / auto;
+    }
+}
+
+/* At the shell's 900 px narrow breakpoint each tile takes a row for
+   itself, in the order of its position. The track's minimum is 0, not
+   auto: a tile's content may be wider than the viewport (a long
+   unbreakable title), and with an auto minimum the one track would grow
+   to fit it and scroll the page sideways; with a 0 minimum the tile
+   clips its content and the page may scroll down, never sideways. */
+@media (max-width: 900px) {
+    .wh-items {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wh-items > .wh-item {
+        grid-column: auto / auto;
+        grid-row: auto / auto;
+    }
 }
 
 .wh-item {
