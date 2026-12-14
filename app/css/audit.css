@@ -106,7 +106,7 @@
     /* Wide enough that at 900 px and below the table is wider than its
      * region and scrolls sideways inside it (never the page), while at
      * the 1,280 px desktop column the six columns fit without it. */
-    min-width: 880px;
+    min-width: 960px;
     /* fixed layout: the columns are sized by the header row, never by
      * the (unbounded, nowrap) cell content — that is what lets the
      * Details column clip with an ellipsis instead of stretching the
@@ -133,7 +133,7 @@
 .wh-audit-table th:nth-child(1) { width: 13rem; } /* Time */
 .wh-audit-table th:nth-child(2) { width: 6rem; }  /* Action */
 .wh-audit-table th:nth-child(3) { width: 8rem; }  /* Entity type */
-.wh-audit-table th:nth-child(4) { width: 6rem; }  /* Entity id */
+.wh-audit-table th:nth-child(4) { width: 14rem; } /* Entity id */
 .wh-audit-table th:nth-child(5) { width: 7rem; }  /* Actor */
 
 .wh-audit-table thead th {
