@@ -1,0 +1,79 @@
+/* Feed keys — the Studio panel restyled on the design tokens
+ * (tokens.css):
+ *
+ *   • the feed address line and the X-Api-Key note stand in one card
+ *     (.feedkeys-card) above the table
+ *   • the credentials table stands in its own card
+ *     (.feedkeys-table-wrap) below it — a separate card, never inside
+ *     the metadata one — scrolling sideways when the columns are
+ *     wider than it, so the page itself never scrolls sideways
+ *   • the gap between the two cards is one spacing token: a margin on
+ *     the table card, never card padding
+ *
+ * Colours, radii and spacing come from tokens.css only — no raw colour
+ * values.  Every rule here is scoped to the panel's own classes, so
+ * none of it styles another tool.
+ */
+
+/* The metadata card: the feed address line and the note. */
+.feedkeys-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+    padding: var(--space-4);
+}
+
+/* The table card: the credentials table's own sideways scroll box.
+ * Its top margin is the gap to the metadata card — one spacing token. */
+.feedkeys-table-wrap {
+    overflow-x: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+    padding: var(--space-3);
+    margin-top: var(--space-4);
+}
+
+/* The feed address line; the address itself in the figures' typeface. */
+.feedkeys-meta {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+}
+
+.feedkeys-meta code {
+    font-family: var(--font-mono);
+}
+
+/* The note under the address line. */
+.feedkeys-note {
+    margin: var(--space-2) 0 0;
+    color: var(--color-ink-secondary);
+    font-size: 0.875rem;
+}
+
+/* The credentials table: full width, one row per credential, the key
+ * prefix in the figures' typeface. */
+.wh-feedkeys-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+}
+
+.wh-feedkeys-table th,
+.wh-feedkeys-table td {
+    text-align: left;
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.wh-feedkeys-table thead th {
+    color: var(--color-ink-secondary);
+    font-weight: 600;
+}
+
+.wh-feedkeys-table [data-testid="feedkeys-key"] {
+    font-family: var(--font-mono);
+}
