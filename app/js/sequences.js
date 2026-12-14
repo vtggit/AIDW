@@ -180,6 +180,28 @@ const Sequences = {
   },
 
   /**
+   * The create error's one line in the list's head: the server's
+   * refusal and the blank name's alert share it, so a line from an
+   * earlier one is replaced in place and the head never holds a
+   * second.  Created when absent, it sits directly under the name
+   * input (in the head when the input is not in it) and carries the
+   * alert role and its id — the name field's described-by points at
+   * it.
+   */
+  _createErrorLine(headEl, input) {
+    if (!headEl) return null;
+    const line = headEl.querySelector('[data-testid="sequence-create-error"]');
+    if (line) return line;
+    const created = document.createElement('div');
+    created.setAttribute('data-testid', 'sequence-create-error');
+    created.setAttribute('role', 'alert');
+    created.setAttribute('id', 'sequence-create-error');
+    if (input && headEl.contains(input)) input.insertAdjacentElement('afterend', created);
+    else headEl.appendChild(created);
+    return created;
+  },
+
+  /**
    * Draw the create refusal's line under the name input in the list's
    * head, as text — the server's message is untrusted.  A line from an
    * earlier refusal is replaced in place; a successful create removes
@@ -187,26 +209,49 @@ const Sequences = {
    */
   _showCreateError(headEl, apiError) {
     if (!headEl) return;
+    const line = this._createErrorLine(
+      headEl, headEl.querySelector('[data-testid="sequence-name-input"]'));
+    if (!line) return;
     // A failure whose API error carries no message or detail still
     // says something rather than "undefined" or nothing.
     const message =
       typeof apiError === 'string' && apiError.trim() !== '' ? apiError : 'unknown error';
-    let line = headEl.querySelector('[data-testid="sequence-create-error"]');
-    if (!line) {
-      line = document.createElement('div');
-      line.setAttribute('data-testid', 'sequence-create-error');
-      const input = headEl.querySelector('[data-testid="sequence-name-input"]');
-      if (input) input.insertAdjacentElement('afterend', line);
-      else headEl.appendChild(line);
-    }
     line.textContent = 'Could not create the sequence — ' + message;
   },
 
-  /** Remove the create refusal's line from the list's head, if it is there. */
+  /**
+   * The blank name's alert in the list's head: the fixed sentence in
+   * the create error's line, the invalid mark and the described-by on
+   * the name field pointing at the line's id, and the focus moved to
+   * the field.
+   */
+  _showNameRequiredError(headEl, input) {
+    const line = this._createErrorLine(headEl, input);
+    if (!line) return;
+    line.setAttribute('role', 'alert');
+    line.setAttribute('id', 'sequence-create-error');
+    line.textContent = 'Enter a sequence name.';
+    if (input) {
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', 'sequence-create-error');
+      input.focus();
+    }
+  },
+
+  /**
+   * Remove the create error's line from the list's head, if it is
+   * there, and lift the name field's invalid mark and described-by
+   * that pointed at it.
+   */
   _clearCreateError(headEl) {
     if (!headEl) return;
     const line = headEl.querySelector('[data-testid="sequence-create-error"]');
     if (line) line.remove();
+    const input = headEl.querySelector('[data-testid="sequence-name-input"]');
+    if (input) {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
   },
 
   /**
@@ -477,7 +522,12 @@ const Sequences = {
 
       const input = listPane.querySelector('[data-testid="sequence-name-input"]');
       const name = input.value.trim();
-      if (!name) return;
+      // A blank name sends nothing: the head's alert says why, the
+      // field takes the invalid mark, and the focus returns to it.
+      if (!name) {
+        this._showNameRequiredError(headEl, input);
+        return;
+      }
 
       // Off until the server answers the create; the redraw after a
       // successful one hands out a fresh button.
@@ -497,6 +547,19 @@ const Sequences = {
       // before the re-read, so a re-read that fails cannot leave it.
       this._clearCreateError(headEl);
       await loadList();
+    });
+
+    // A name typed into the invalid field clears the head's alert the
+    // moment the field is no longer blank: the press that drew the
+    // line is already answered, so the clear is local to the head and
+    // sends nothing.
+    listPane.addEventListener('input', (event) => {
+      const input = event.target;
+      if (!input || typeof input.matches !== 'function') return;
+      if (!input.matches('[data-testid="sequence-name-input"]')) return;
+      if (input.getAttribute('aria-invalid') !== 'true') return;
+      if (typeof input.value !== 'string' || input.value.trim() === '') return;
+      this._clearCreateError(headEl);
     });
 
     // The first read goes through the one list load like every other.
