@@ -266,6 +266,13 @@
     grid-column: 1 / -1;
 }
 
+/* A dashboard's tiles grid: its empty state spans the grid's columns the
+   same way, so it sits centred over the dashboard instead of in the
+   first column. */
+.wh-items > .wh-empty-state {
+    grid-column: 1 / -1;
+}
+
 /* The list regions' shared loading bar: a pulse while a read is out.
    The bar's height, margin, fill and radius come from the tokens. */
 .wh-skel {
