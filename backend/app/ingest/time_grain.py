@@ -1,4 +1,5 @@
-"""Calendar axis for a temporal chart series: pure functions, no database.
+"""Calendar axis for a temporal chart series: the date a value names, the periods it
+spans, and the SQL that dates a landed row's field.
 
 A landed payload's date field is source text, and every source writes it in a shape of its
 own.  An ISO 8601 date or date-time names the date AS WRITTEN — an offset is display detail,
@@ -10,6 +11,10 @@ chart silently lose rows.
 
 Dates are bounded to MIN_YEAR..MAX_YEAR, which keeps the period arithmetic below finite
 without a caller-supplied span: one series can never walk more than three centuries.
+
+The SQL twin (``named_date_sql``) applies the same shapes, ranges and bounds in the
+database, so a landed row is dated as its text names it without the payload leaving the
+warehouse.
 """
 
 from __future__ import annotations
@@ -39,6 +44,73 @@ _ISO_DATE = re.compile(
     r"([Zz]|[+-][0-9]{2}:?[0-9]{2})?)?\Z"
 )
 _V2_DATE = re.compile(r"/Date\(\s*(-?[0-9]{1,17})(?:[+-][0-9]{4})?\s*\)/\Z")
+
+# The codepoints str.strip() removes — the SQL twin strips the same text before it matches.
+_STRIP_CODEPOINTS = (
+    0x09,
+    0x0A,
+    0x0B,
+    0x0C,
+    0x0D,
+    0x1C,
+    0x1D,
+    0x1E,
+    0x1F,
+    0x20,
+    0x85,
+    0xA0,
+    0x1680,
+    0x2000,
+    0x2001,
+    0x2002,
+    0x2003,
+    0x2004,
+    0x2005,
+    0x2006,
+    0x2007,
+    0x2008,
+    0x2009,
+    0x200A,
+    0x2028,
+    0x2029,
+    0x202F,
+    0x205F,
+    0x3000,
+)
+
+# The SQL twins of the two patterns above, for the database's regex engine.  The ISO twin
+# folds the clock checks into the shape — hour, minute, second and the offset's total
+# minutes are matched in range — so one match answers both the shape and the ranges.
+_WS_CLASS = (
+    "["
+    + "".join("\\" + chr(c) if chr(c) in "\\^-]" else chr(c) for c in _STRIP_CODEPOINTS)
+    + "]"
+)
+_STRIP_RE = f"^{_WS_CLASS}+|{_WS_CLASS}+$"
+_ISO_SQL_RE = (
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+    r"(?:[Tt ](?:[01][0-9]|2[0-3])"
+    r"(?::?[0-5][0-9](?::?[0-5][0-9](?:\.[0-9]+)?)?)?"
+    r"(?:[Zz]|[+-](?:(?:[01][0-9]|2[0-2]):?[0-9]{2}|23:[0-5][0-9]|23[0-5][0-9]))?)?"
+    r"\Z"
+)
+_V2_SQL_RE = (
+    r"^/Date\("
+    + _WS_CLASS
+    + r"*(-?[0-9]{1,17})(?:[+-][0-9]{4})?"
+    + _WS_CLASS
+    + r"*\)/\Z"
+)
+_V2_MS_SQL_RE = r"^/Date\(" + _WS_CLASS + r"*(-?[0-9]{1,17})"
+
+# The V2 millisecond range whose UTC day falls in MIN_YEAR..MAX_YEAR — the same range the
+# epoch addition in named_date can hold, in integer milliseconds.
+_V2_MIN_MS = (
+    date(MIN_YEAR, 1, 1).toordinal() - date(1970, 1, 1).toordinal()
+) * 86_400_000
+_V2_MAX_MS = (
+    date(MAX_YEAR, 12, 31).toordinal() - date(1970, 1, 1).toordinal() + 1
+) * 86_400_000 - 1
 
 
 def named_date(value: object) -> date | None:
@@ -90,6 +162,58 @@ def _clock_is_valid(match: re.Match[str]) -> bool:
     return (
         hour <= 23 and minute <= 59 and second <= 59 and offset_minutes <= 23 * 60 + 59
     )
+
+
+def strip_text_sql(field_expr: str) -> tuple[str, list[str]]:
+    """(expression, params): the text *field_expr* yields, stripped as named_date strips it.
+
+    *field_expr* is a SQL expression yielding the field's text or NULL; the returned
+    expression is its leading and trailing whitespace removed, the same characters
+    ``named_date`` strips before it matches.
+    """
+    return f"REGEXP_REPLACE({field_expr}, %s, '', 'g')", [_STRIP_RE]
+
+
+def named_date_sql() -> tuple[str, list[str]]:
+    """(expression, params): the date the stripped text in column ``s`` names.
+
+    The SQL twin of ``named_date`` for a landed row's field: the same ISO and V2 shapes,
+    the same clock, calendar and MIN_YEAR..MAX_YEAR checks, so the answer is the date
+    ``named_date`` would name for the text.  The caller supplies the field's stripped
+    text as column ``s`` (see ``strip_text_sql``); a NULL or unrecognised text answers
+    NULL.  The expression and its params are for psycopg2 queries.
+    """
+    expression = f"""
+CASE
+  WHEN s IS NULL THEN NULL
+  WHEN s ~ %s THEN
+    CASE
+      WHEN (substring(s FROM 1 FOR 4))::int BETWEEN {MIN_YEAR} AND {MAX_YEAR}
+       AND (substring(s FROM 6 FOR 2))::int BETWEEN 1 AND 12
+       AND (substring(s FROM 9 FOR 2))::int BETWEEN 1
+           AND 31 - (CASE (substring(s FROM 6 FOR 2))::int
+                      WHEN 2 THEN CASE WHEN (substring(s FROM 1 FOR 4))::int %% 4 = 0
+                                        AND (substring(s FROM 1 FOR 4))::int %% 100 <> 0
+                                   OR (substring(s FROM 1 FOR 4))::int %% 400 = 0
+                                  THEN 2 ELSE 3 END
+                      WHEN 4 THEN 1 WHEN 6 THEN 1 WHEN 9 THEN 1 WHEN 11 THEN 1
+                      ELSE 0 END)
+      THEN make_date((substring(s FROM 1 FOR 4))::int,
+                     (substring(s FROM 6 FOR 2))::int,
+                     (substring(s FROM 9 FOR 2))::int)
+      ELSE NULL
+    END
+  WHEN s ~ %s THEN
+    CASE
+      WHEN (substring(s FROM %s))::bigint BETWEEN {_V2_MIN_MS} AND {_V2_MAX_MS}
+      THEN ((TIMESTAMPTZ '1970-01-01 00:00:00+00'
+             + (substring(s FROM %s))::bigint * INTERVAL '1 millisecond')
+            AT TIME ZONE 'UTC')::date
+      ELSE NULL
+    END
+  ELSE NULL
+END"""
+    return expression, [_ISO_SQL_RE, _V2_SQL_RE, _V2_MS_SQL_RE, _V2_MS_SQL_RE]
 
 
 def grain_for(first: date, last: date) -> str:
@@ -198,3 +322,45 @@ def points(
             value = round(totals[start] / held, 4) if held else None
         built.append([label(start, grain), value])
     return built, grain, undated_rows
+
+
+def day_series(
+    days: Sequence[tuple[date, int, float, int]], agg: str
+) -> tuple[list[list[object]], str | None]:
+    """Fold per-day figures into ``[[label, value], …]`` and the grain.
+
+    Each entry is ``(day, rows, number sum, number count)`` for one day — the figures
+    the database sums where the rows live.  One point per period in time order, gaps
+    included: a period without a day is 0 for count and sum.  An average is the mean of
+    the rows that hold a number in its days — their numbers summed over how many there
+    are, not the mean of the days' means — and a period holding no number is None.
+    """
+    if agg not in ("count", "sum", "avg"):
+        raise ValueError(f"Unsupported aggregation: {agg}")
+    if not days:
+        return [], None
+
+    first = min(day for day, *_ in days)
+    last = max(day for day, *_ in days)
+    grain = grain_for(first, last)
+
+    rows_by: dict[date, int] = {}
+    sum_by: dict[date, float] = {}
+    held_by: dict[date, int] = {}
+    for day, rows, num_sum, num_count in days:
+        key = period_start(day, grain)
+        rows_by[key] = rows_by.get(key, 0) + rows
+        sum_by[key] = sum_by.get(key, 0.0) + num_sum
+        held_by[key] = held_by.get(key, 0) + num_count
+
+    built: list[list[object]] = []
+    for start in period_starts(first, last, grain):
+        if agg == "count":
+            value: object = rows_by.get(start, 0)
+        elif agg == "sum":
+            value = round(sum_by.get(start, 0.0), 4)
+        else:
+            held = held_by.get(start, 0)
+            value = round(sum_by[start] / held, 4) if held else None
+        built.append([label(start, grain), value])
+    return built, grain

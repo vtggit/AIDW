@@ -9,8 +9,8 @@ active ``suppression_entries`` entry for that dataset.
 
 from __future__ import annotations
 
-import math
 import uuid
+from datetime import date
 from typing import Any
 
 from psycopg2.extras import Json, execute_values
@@ -20,6 +20,21 @@ from app.ingest import time_grain
 # The most rows one INSERT writes: ingest sends a page's op-log rows and their payloads
 # in batches of up to this many.
 BATCH_ROWS = 500
+
+# The text that is a number for a landed measure: an integer, or a decimal point and
+# digits — and nothing else.  The landed sums, means and counts extract with the same
+# expression, so a value that is a number for one of them is a number for all of them.
+_NUMBER_TEXT = r"^-?[0-9]+(\.[0-9]+)?$"
+
+
+def _number_case(alias: str, measure: str) -> tuple[str, list[object]]:
+    """(expression, params): the measure's text as a number, or NULL when it is none."""
+    return (
+        f"CASE WHEN ({alias}.payload->>%s) IS NOT NULL "
+        f"AND ({alias}.payload->>%s) ~ %s "
+        f"THEN ({alias}.payload->>%s)::numeric END",
+        [measure, measure, _NUMBER_TEXT, measure],
+    )
 
 
 def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) -> int:
@@ -100,26 +115,6 @@ def _kept_row_ids(
     )
 
 
-def _payload_field(payload: object, key: str) -> object:
-    """payload[key]; a payload that is not a JSON object has no fields."""
-    return payload.get(key) if isinstance(payload, dict) else None
-
-
-def _number(value: object) -> float | None:
-    """The measure value as a float, or None when it is not a finite number.
-
-    A source writes measures as numbers or as text; anything else — and an IEEE special
-    that would poison a whole aggregate — joins no sum, average or denominator.
-    """
-    if not isinstance(value, (int, float, str)) or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
-
-
 def aggregate_series(
     cur: Any,
     dataset_id: str,
@@ -181,23 +176,19 @@ def aggregate_series(
 
     where_sql = " AND ".join(where_clauses)
 
-    case_expr = (
-        "CASE WHEN (ip.payload->>%s) IS NOT NULL "
-        "AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
-        "THEN (ip.payload->>%s)::numeric END"
-    )
+    case_expr, case_params = _number_case("ip", measure)
     measure_params: list[object] = []
     if agg == "count":
         agg_expr = "COUNT(*) AS val"
     elif agg == "sum":
         # a sum of no number is 0
         agg_expr = f"COALESCE(SUM({case_expr}), 0) AS val"
-        measure_params = [measure, measure, measure]
+        measure_params = case_params
     else:
         # the mean of a bucket is its numbers summed over how many there are, so
         # the bucket query carries both; a bucket holding no number has no average
         agg_expr = f"SUM({case_expr}) AS val, COUNT({case_expr}) AS n"
-        measure_params = [measure] * 6
+        measure_params = case_params * 2
 
     bucket_query = f"""
         SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
@@ -310,13 +301,10 @@ def aggregate_total(
     if agg == "count":
         agg_expr = "COUNT(*)"
     else:
+        case_expr, case_params = _number_case("ip", measure)
         fn = "SUM" if agg == "sum" else "AVG"
-        agg_expr = (
-            f"{fn}(CASE WHEN (ip.payload->>%s) IS NOT NULL "
-            f"AND (ip.payload->>%s) ~ '^-?[0-9]+(\\.[0-9]+)?$' "
-            f"THEN (ip.payload->>%s)::numeric END)"
-        )
-        measure_params = [measure, measure, measure]
+        agg_expr = f"{fn}({case_expr})"
+        measure_params = case_params
 
     cur.execute(
         f"SELECT {agg_expr} AS val, COUNT(*) AS n, MAX(ip.ingested_at) AS max_ingested "
@@ -352,8 +340,12 @@ def aggregate_time_series(
 
     Where ``aggregate_series`` answers with the biggest labels, this answers with every
     calendar period between the earliest and the latest date the rows name — empty periods
-    included — so the chart's X axis is a real axis.  The date a payload value names is
-    ``app.ingest.time_grain.named_date`` of it; a row naming no date is counted, never charted.
+    included — so the chart's X axis is a real axis.  The database dates each row with the
+    SQL twin of ``app.ingest.time_grain.named_date`` of its dimension field, and hands back
+    one row per named day — plus one for every row that names no date, however many are
+    landed — so the payloads never leave it; a row naming no date is counted, never
+    charted.  A measure is a number when ``aggregate_series`` takes it for one, and only
+    then: the same extraction, so the two cannot diverge.
 
     Returns the keys of ``aggregate_series`` — ``series`` (chronological ``[label, value]``
     pairs), ``total_rows``, ``buckets_total`` (the number of points) and ``refreshed_at`` —
@@ -376,27 +368,59 @@ def aggregate_time_series(
             "undated_rows": 0,
         }
 
-    query = "SELECT payload, ingested_at FROM ingested_payloads WHERE dataset_id = %s"
-    params: list[object] = [dataset_id]
-    if kept is not None:
-        query += " AND id IN %s"
-        params.append(kept)
-    cur.execute(query, tuple(params))
-    rows = cur.fetchall()
+    # Placeholder order is TEXTUAL in psycopg2: day -> number -> strip(field, pattern) ->
+    # where(dataset_id, ids).
+    day_sql, day_params = time_grain.named_date_sql()
+    if measure is None:
+        num_sql, num_params = "NULL::numeric", []
+    else:
+        num_sql, num_params = _number_case("rows_", measure)
+    strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
 
-    samples = [
-        (
-            time_grain.named_date(_payload_field(row["payload"], dimension)),
-            _number(_payload_field(row["payload"], measure)) if measure else None,
-        )
-        for row in rows
-    ]
-    series, grain, undated_rows = time_grain.points(samples, agg)
-    refreshed = max((r["ingested_at"] for r in rows if r["ingested_at"]), default=None)
+    where_sql = "ip.dataset_id = %s"
+    where_params: list[object] = [dataset_id]
+    if kept is not None:
+        where_sql += " AND ip.id IN %s"
+        where_params.append(kept)
+
+    query = (
+        "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
+        "COUNT(num) AS num_count, MAX(ingested_at) AS max_ingested "
+        "FROM (SELECT " + day_sql + " AS day, " + num_sql + " AS num, ingested_at "
+        "FROM (SELECT payload, ingested_at, " + strip_sql + " AS s "
+        "FROM ingested_payloads ip WHERE " + where_sql + ") rows_) per_row "
+        "GROUP BY day"
+    )
+    cur.execute(
+        query, (*day_params, *num_params, dimension, *strip_params, *where_params)
+    )
+
+    daily: list[tuple[date, int, float, int]] = []
+    undated_rows = 0
+    total_rows = 0
+    refreshed = None
+    for row in cur.fetchall():
+        total_rows += int(row["n_rows"])
+        if row["max_ingested"] is not None and (
+            refreshed is None or row["max_ingested"] > refreshed
+        ):
+            refreshed = row["max_ingested"]
+        if row["day"] is None:
+            undated_rows += int(row["n_rows"])
+        else:
+            daily.append(
+                (
+                    row["day"],
+                    int(row["n_rows"]),
+                    float(row["num_sum"]),
+                    int(row["num_count"]),
+                )
+            )
+    series, grain = time_grain.day_series(daily, agg)
 
     return {
         "series": series,
-        "total_rows": len(rows),
+        "total_rows": total_rows,
         "buckets_total": len(series),
         "refreshed_at": refreshed.isoformat() if refreshed else None,
         "grain": grain,
