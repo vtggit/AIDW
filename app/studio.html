@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="css/audit.css">
     <link rel="stylesheet" href="css/sources.css">
     <link rel="stylesheet" href="css/wizard.css">
+    <link rel="stylesheet" href="css/feed_keys.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -25,13 +26,7 @@
         /* Audit history panel: styles live in css/audit.css (issue #816). */
         /* Data sources panel: styles live in css/sources.css (issue #826). */
         /* Process wizard panel: styles live in css/wizard.css. */
-        /* Feed keys panel (issue #740) */
-        .feedkeys-meta { margin: 0 0 0.25rem; font-size: 0.875rem; }
-        .feedkeys-note { margin: 0 0 0.5rem; font-size: 0.875rem; color: var(--text-secondary); }
-        .wh-feedkeys-table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; font-size: 0.875rem; }
-        .wh-feedkeys-table th,
-        .wh-feedkeys-table td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border); }
-        .wh-feedkeys-table thead th { color: var(--text-secondary); font-weight: 600; }
+        /* Feed keys panel (issue #740): styles live in css/feed_keys.css. */
     </style>
 </head>
 <body data-aidw-page="studio">
@@ -245,9 +240,11 @@
             <h2>Feed keys</h2>
             <p class="wh-sub">Keys that external tools use to read the feed.</p>
         </div>
-        <p class="feedkeys-meta">Feed address: <code data-testid="feedkeys-address">/api/feed/v4</code></p>
-        <p class="feedkeys-note" data-testid="feedkeys-note">Excel and BI tools read the feed with a key sent as the X-Api-Key header.</p>
-        <div id="feedkeys-table-wrap" data-testid="feedkeys-table-wrap"></div>
+        <div class="feedkeys-card" data-testid="feedkeys-card">
+            <p class="feedkeys-meta">Feed address: <code data-testid="feedkeys-address">/api/feed/v4</code></p>
+            <p class="feedkeys-note" data-testid="feedkeys-note">Excel and BI tools read the feed with a key sent as the X-Api-Key header.</p>
+        </div>
+        <div id="feedkeys-table-wrap" class="feedkeys-table-wrap" data-testid="feedkeys-table-wrap"></div>
     </section>
 
     <section class="wh-panel" data-panel="audit">
