@@ -546,21 +546,47 @@ const Warehouse = {
 
     renderKpi(point, meta) {
         const v = Number(point.value);
-        return `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(Warehouse._fmtNum(Number.isFinite(v) ? v : 0))}</div>${meta}`;
+        return `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>${meta}`;
     },
 
-    /** Fallback for table/unknown item types: a compact label -> value list. */
+    /** Fallback for table/unknown item types: a compact label -> value
+     * list, its figures standing as the charts' figures. */
     renderValueList(series, meta) {
-        const rows = series.map((p) => `<div class="wh-chart-row"><span>${Warehouse._esc(Warehouse._trim(p.label, 32))}</span><span>${Warehouse._esc(Warehouse._fmtNum(Number(p.value) || 0))}</span></div>`).join('');
+        const rows = series.map((p) =>
+            `<div class="wh-chart-row"><span>${Warehouse._esc(Warehouse._trim(p.label, 32))}</span>`
+            + `<span class="wh-chart-row-fig">${Warehouse._esc(Warehouse._figure(Number(p.value) || 0))}</span></div>`).join('');
         return `${rows}${meta}`;
     },
 
-    /** Provenance footer: what was aggregated and over how many sampled rows. */
+    /** The caption under a tile's chart: the answer's parts — what the
+     * figures are, which rows they cover, how fresh they are — with a
+     * " · " between them, each part in a span of its own and put in as
+     * text, never as HTML.  A caption that needs a second line breaks
+     * between its parts (css), and inside a part only when that part
+     * alone is wider than the tile.  A page without the charts module
+     * falls back to the legacy one-line caption. */
     _chartMeta(d, series) {
+        if (typeof Charts !== 'undefined' && typeof Charts.caption === 'function') {
+            const parts = Charts.caption(d);
+            if (parts.length) {
+                const spans = parts
+                    .map((p) => `<span class="wh-chart-meta-part">${Warehouse._esc(p)}</span>`)
+                    .join(' \u00b7 ');
+                return `<div class="wh-chart-meta" data-testid="chart-meta">${spans}</div>`;
+            }
+        }
         const what = `${d.aggregation || ''}(${d.measure || 'rows'})${d.dimension ? ` by ${d.dimension}` : ''}`;
         const sampled = `${Number(d.sample_size) || 0} sampled rows`;
         const cap = d.truncated ? ` · top ${series.length} of ${Number(d.buckets_total) || 0}` : '';
         return `<div class="wh-chart-meta" data-testid="chart-meta">${Warehouse._esc(`${what} · ${sampled}${cap}`)}</div>`;
+    },
+
+    /** One figure as the charts' figures stand — whole values with
+     * thousands separators — or the list's own form on a page without
+     * the charts module. */
+    _figure(v) {
+        if (typeof Charts !== 'undefined' && typeof Charts._fmt === 'function') return Charts._fmt(v);
+        return Warehouse._fmtNum(v);
     },
 
     _chartNote(msg, isError) {
