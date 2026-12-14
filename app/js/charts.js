@@ -5,13 +5,55 @@ const Charts = {
     return HtmlEscape.text(str);
   },
 
+  /** A figure stands with thousands separators: whole from 1,000 up,
+   * with at most two decimals below. */
   _fmt(n) {
     if (n === null || n === undefined || isNaN(Number(n))) return '0';
     const num = Number(n);
-    if (Number.isInteger(num)) {
-      return num.toLocaleString('en-US');
-    }
+    if (Math.abs(num) >= 1000) return Math.round(num).toLocaleString('en-US');
+    if (Number.isInteger(num)) return num.toLocaleString('en-US');
     return Number(num.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  },
+
+  /** Coerce a point's value to a finite number; null, missing, boolean,
+   * object or non-numeric reads null — a gap to draw nothing for. */
+  _num(v) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  },
+
+  /** The value axis of a line chart: at most five ticks, evenly spaced at
+   * a step of 1, 2, 2.5 or 5 times a power of ten, taking in zero and
+   * every value; whole values get whole ticks.  Ticks run highest first. */
+  _lineTicks(values) {
+    let hi = 0;
+    let lo = 0;
+    for (const v of values) {
+      if (v > hi) hi = v;
+      if (v < lo) lo = v;
+    }
+    const whole = values.every((v) => Number.isInteger(v));
+    for (let exp = -2; exp <= 21; exp++) {
+      const p = Math.pow(10, exp);
+      for (const m of [1, 2, 2.5, 5]) {
+        const s = m * p;
+        if (whole && !Number.isInteger(s)) continue;
+        const kTop = Math.ceil(hi / s - 1e-9);
+        const kBot = Math.floor(lo / s + 1e-9);
+        if (kTop - kBot + 1 <= 5) {
+          const ticks = [];
+          for (let k = kTop; k >= kBot; k--) {
+            ticks.push(Number((k * s).toPrecision(12)));
+          }
+          return { ticks, top: ticks[0], bottom: ticks[ticks.length - 1] };
+        }
+      }
+    }
+    return { ticks: [hi, lo].sort((a, b) => b - a), top: hi, bottom: lo };
   },
 
   _footer(meta) {
@@ -90,6 +132,97 @@ const Charts = {
 
     svg += `</svg>`;
     return svg;
+  },
+
+  /**
+   * One line chart over {label, value} points in time order, evenly
+   * spaced.  The drawing is an inline SVG without a viewBox — marks stand
+   * in percentages of the plot, so the chart fills its width and nothing
+   * scales; the value axis and the date labels are 12 px HTML.  A point
+   * whose value is null, missing or no number is a gap: no dot, and no
+   * line to it.
+   */
+  renderLine(points) {
+    const pts = (Array.isArray(points) ? points : []).map((p) => {
+      const src = (p && typeof p === 'object') ? p : {};
+      const label = (src.label === null || src.label === undefined) ? '' : String(src.label);
+      return { label, value: Charts._num(src.value) };
+    });
+    const values = pts.filter((p) => p.value !== null).map((p) => p.value);
+    if (!values.length) return '';
+
+    const { ticks, top, bottom } = Charts._lineTicks(values);
+    const n = pts.length;
+    // The first point stands at the left edge of the plot, the last at the
+    // right; a lone point stands at the centre.
+    const xPct = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
+    const yPct = (v) => (top === bottom ? 0 : ((top - v) / (top - bottom)) * 100);
+    const pct = (x) => `${Math.round(x * 1000) / 1000}%`;
+
+    let marks = '';
+    for (const t of ticks) {
+      marks += `<line class="ch-grid-line" x1="0" y1="${pct(yPct(t))}" x2="100%" y2="${pct(yPct(t))}"></line>`;
+    }
+
+    for (let i = 0; i + 1 < n; i++) {
+      if (pts[i].value === null || pts[i + 1].value === null) continue;
+      marks += `<line class="ch-line-mark" x1="${pct(xPct(i))}" y1="${pct(yPct(pts[i].value))}" x2="${pct(xPct(i + 1))}" y2="${pct(yPct(pts[i + 1].value))}"></line>`;
+    }
+
+    for (let i = 0; i < n; i++) {
+      if (pts[i].value === null) continue;
+      const reached = (i > 0 && pts[i - 1].value !== null) || (i + 1 < n && pts[i + 1].value !== null);
+      if (n > 12 && reached) continue;
+      marks += `<circle class="wh-svg-dot" cx="${pct(xPct(i))}" cy="${pct(yPct(pts[i].value))}" r="3"></circle>`;
+    }
+
+    // A point's column: from the midpoint with its left neighbour (or the
+    // left edge) to the midpoint with its right neighbour (or the right
+    // edge); its title names the label and the figure, or the gap.
+    for (let i = 0; i < n; i++) {
+      const left = i === 0 ? 0 : (xPct(i - 1) + xPct(i)) / 2;
+      const right = i + 1 === n ? 100 : (xPct(i) + xPct(i + 1)) / 2;
+      const fig = pts[i].value === null ? 'no value' : Charts._fmt(pts[i].value);
+      marks += `<rect class="ch-hit" x="${pct(left)}" y="0" width="${pct(right - left)}" height="100%"><title>${Charts._esc(pts[i].label)}: ${Charts._esc(fig)}</title></rect>`;
+    }
+
+    let highest = null;
+    for (let i = 0; i < n; i++) {
+      if (pts[i].value !== null && (highest === null || pts[i].value > pts[highest].value)) highest = i;
+    }
+    let latest = null;
+    for (let i = n - 1; i >= 0; i--) {
+      if (pts[i].value !== null) {
+        latest = i;
+        break;
+      }
+    }
+    const name = `From ${pts[0].label} to ${pts[n - 1].label}: the highest is `
+      + `${Charts._fmt(pts[highest].value)} (${pts[highest].label}), the latest `
+      + `${Charts._fmt(pts[latest].value)} (${pts[latest].label}).`;
+
+    const yTicks = ticks.map((t) =>
+      `<span class="ch-y-tick" style="top:${pct(yPct(t))}">${Charts._esc(Charts._fmt(t))}</span>`).join('');
+
+    let xLabs;
+    if (n === 1) {
+      xLabs = `<span class="ch-x-lab ch-x-solo" style="left:50%">${Charts._esc(pts[0].label)}</span>`;
+    } else {
+      xLabs = `<span class="ch-x-lab ch-x-first" style="left:0%">${Charts._esc(pts[0].label)}</span>`;
+      // A series of five points or more, labels of at most 10 characters,
+      // also gets its middle label; css drops it when too narrow for three.
+      if (n >= 5 && pts.every((p) => p.label.length <= 10)) {
+        const mid = Math.floor(n / 2);
+        xLabs += `<span class="ch-x-lab ch-x-mid" style="left:${pct(xPct(mid))}">${Charts._esc(pts[mid].label)}</span>`;
+      }
+      xLabs += `<span class="ch-x-lab ch-x-last" style="right:0%">${Charts._esc(pts[n - 1].label)}</span>`;
+    }
+
+    return `<div class="ch-line">
+  <div class="ch-line-y" data-testid="chart-y">${yTicks}</div>
+  <div class="ch-line-plot"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${Charts._esc(name)}" data-testid="chart-svg">${marks}</svg></div>
+  <div class="ch-line-x" data-testid="chart-x">${xLabs}</div>
+</div>`;
   },
 
   renderKpi(value, meta) {

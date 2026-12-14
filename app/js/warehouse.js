@@ -533,9 +533,20 @@ const Warehouse = {
             });
         }
         if (d.item_type === 'kpi' || !d.dimension) return Warehouse.renderKpi(series[0], meta);
-        if (d.item_type === 'line') return Warehouse.renderLineChart(series, meta);
+        if (d.item_type === 'line') return Warehouse._renderLineItem(series, meta);
         if (d.item_type === 'bar' || d.item_type === 'pie') return Warehouse.renderBarChart(series, meta);
         return Warehouse.renderValueList(series, meta);
+    },
+
+    /** A line item's chart: Charts.renderLine above the caption.  When no
+     * point has a value there is nothing to draw: the note stands above
+     * the caption instead, and no drawing at all. */
+    _renderLineItem(series, meta) {
+        if (typeof Charts === 'undefined') return Warehouse.renderValueList(series, meta);
+        if (!series.some((p) => Charts._num(p ? p.value : null) !== null)) {
+            return Warehouse._chartNote('No values to show.') + meta;
+        }
+        return Charts.renderLine(series) + meta;
     },
 
     renderBarChart(series, meta) {
@@ -563,29 +574,6 @@ const Warehouse = {
                 + valText + axText + '</g>';
         }).join('');
         return `<svg viewBox="0 0 ${W} ${H}" role="img" data-testid="chart-svg">${bars}</svg>${meta}`;
-    },
-
-    renderLineChart(series, meta) {
-        const W = 320; const H = 140; const top = 14; const bottom = 24; const side = 8;
-        const plotW = W - side * 2;
-        const plotH = H - top - bottom;
-        const vals = series.map((p) => Number(p.value) || 0);
-        const max = Math.max(0, ...vals);
-        const step = series.length > 1 ? plotW / (series.length - 1) : 0;
-        const pt = (v, idx) => {
-            const x = series.length > 1 ? side + idx * step : W / 2;
-            const y = top + plotH - (max > 0 ? (Math.max(0, v) / max) * plotH : 0);
-            return [x, y];
-        };
-        const points = vals.map((v, idx) => pt(v, idx).map((c) => c.toFixed(1)).join(',')).join(' ');
-        const dots = vals.map((v, idx) => {
-            const [x, y] = pt(v, idx);
-            return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.5" class="wh-svg-dot"><title>${Warehouse._esc(series[idx].label)}: ${Warehouse._esc(Warehouse._fmtNum(v))}</title></circle>`;
-        }).join('');
-        const first = series[0]; const last = series[series.length - 1];
-        const labels = `<text x="${side}" y="${H - 8}" text-anchor="start" class="wh-svg-label">${Warehouse._esc(Warehouse._trim(first.label, 14))}</text>`
-            + (series.length > 1 ? `<text x="${W - side}" y="${H - 8}" text-anchor="end" class="wh-svg-label">${Warehouse._esc(Warehouse._trim(last.label, 14))}</text>` : '');
-        return `<svg viewBox="0 0 ${W} ${H}" role="img" data-testid="chart-svg"><polyline points="${points}" class="wh-svg-line"></polyline>${dots}${labels}</svg>${meta}`;
     },
 
     renderKpi(point, meta) {

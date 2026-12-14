@@ -1,0 +1,108 @@
+/* Line chart (Charts.renderLine): the drawing is one inline SVG without a
+   viewBox — every mark stands in percentages of the plot, so the drawing
+   fills the width it is given and nothing is scaled.  The value axis and
+   the date labels are 12 px HTML beside the plot, so they never scale with
+   the width either.  Colours and spacing come from the tokens in
+   css/tokens.css. */
+
+.ch-line {
+    display: grid;
+    grid-template-columns: 8ch minmax(0, 1fr);
+    container-type: inline-size;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1;
+    color: var(--color-ink-secondary);
+}
+
+/* The value axis stands on the left: one span per tick, the highest
+   first, each centred on its own grid line. */
+.ch-line-y {
+    grid-row: 1;
+    grid-column: 1;
+    position: relative;
+    text-align: right;
+}
+
+.ch-y-tick {
+    position: absolute;
+    right: var(--space-2);
+    transform: translateY(-50%);
+    white-space: nowrap;
+}
+
+/* The plot carries the drawing.  Its definite height is what the SVG
+   fills (height: 100%), so the drawing renders non-zero without relying
+   on any intrinsic SVG ratio. */
+.ch-line-plot {
+    grid-row: 1;
+    grid-column: 2;
+    position: relative;
+    height: calc(var(--space-6) * 5);
+    min-width: 0;
+}
+
+.ch-line-plot svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+
+.ch-grid-line {
+    stroke: var(--color-border);
+    stroke-width: 1;
+}
+
+.ch-line-mark {
+    stroke: var(--color-accent);
+    stroke-width: 2;
+}
+
+.ch-line-plot .wh-svg-dot {
+    fill: var(--color-accent);
+}
+
+/* A point's column: the transparent hit target that carries the point's
+   title, so the figure reads wherever the pointer stands in the column. */
+.ch-hit {
+    fill: transparent;
+    pointer-events: all;
+}
+
+/* The date labels stand under the plot: the first starts at its point,
+   the last ends at its point, and the middle — a series of five points or
+   more, labels of at most 10 characters — stands centred under its point.
+   The middle drops when the chart is too narrow for three. */
+.ch-line-x {
+    grid-row: 2;
+    grid-column: 2;
+    position: relative;
+    height: 12px;
+    margin-top: var(--space-2);
+}
+
+.ch-x-lab {
+    position: absolute;
+    bottom: 0;
+    white-space: nowrap;
+}
+
+.ch-x-first {
+    left: 0;
+}
+
+.ch-x-last {
+    right: 0;
+}
+
+.ch-x-mid,
+.ch-x-solo {
+    transform: translateX(-50%);
+}
+
+@container (max-width: 240px) {
+    .ch-x-mid {
+        display: none;
+    }
+}
