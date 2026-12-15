@@ -73,19 +73,30 @@ const Drilldown = {
     return groups.reverse().join(',');
   },
 
-  // The pane's error state: a fixed sentence, the failed read's message
+  // The pane's error state: the title the grid's tile shows for the
+  // item, as the heading; the fixed sentence, the failed read's message
   // as text, and a Retry that re-opens the same item — the only data
-  // the retry reads is that item's.
+  // the retry reads is that item's; and, for an admin, the same Rename
+  // and Remove controls a pane with data shows, standing on the grid's
+  // title, where the failed read carries none.
   _fail(message, id) {
     const body = document.getElementById('drilldown-body');
-    body.innerHTML =
+    const title = this._titleFromGrid(id);
+    let html = `<h3>${this._esc(title)}</h3>`;
+    html +=
       `<div class="dd-error" data-testid="drilldown-error">` +
       `<p>Could not load this item's data.</p>` +
       `<p>${this._esc(message)}</p>` +
       `<button type="button" class="btn" data-testid="drilldown-retry">Retry</button>` +
       `</div>`;
+    html += this._manageForms({ title });
+    if (this._canManage()) {
+      html += `<div class="dd-actions">${this._manageButtons()}</div>`;
+    }
+    body.innerHTML = html;
     body.querySelector('[data-testid="drilldown-retry"]')
       .addEventListener('click', () => this.open(id));
+    this._bindManageControls(id);
   },
 
   /** The one element the pane holds while an item's data read is out:
@@ -187,11 +198,13 @@ const Drilldown = {
     return rows.map((row) => row.join(',')).join('\r\n') + '\r\n';
   },
 
-  /** Save the pane's values as a CSV file named after the item's title:
-   * the bytes as one Blob, one object URL, a temporary <a download> that
-   * stands in the body's string-built DOM like everything else here,
-   * clicks itself and is removed, and the URL revoked after the click —
-   * the browser does the saving, the pane only hands it the bytes. */
+  /** Save the pane's values as a CSV file named after the title the
+   * pane's heading shows — a rename saved into the heading names the
+   * file without a re-read — the bytes as one Blob, one object URL, a
+   * temporary <a download> that stands in the body's string-built DOM
+   * like everything else here, clicks itself and is removed, and the
+   * URL revoked after the click — the browser does the saving, the pane
+   * only hands it the bytes. */
   _exportCsv(d) {
     const item = (d && typeof d === 'object') ? d : {};
     const points = this._seriesPoints(item.series || []);
@@ -200,8 +213,9 @@ const Drilldown = {
     const body = document.getElementById('drilldown-body');
     body.insertAdjacentHTML('beforeend', '<a class="dd-csv-link"></a>');
     const link = body.lastElementChild;
+    const heading = body.querySelector('h3');
     link.href = url;
-    link.download = this._csvFilename(item.title);
+    link.download = this._csvFilename(heading ? heading.textContent : item.title);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
@@ -384,20 +398,28 @@ const Drilldown = {
   /**
    * The rename flow: the Rename button opens the prefilled form; a
    * submit of a non-blank title PUTs it, and the success updates the
-   * pane's heading as text, hides the form, reloads the dashboards and
-   * toasts. A blank title shows its fixed sentence and sends nothing;
-   * a refused PUT shows the server's message and keeps what the admin
-   * typed. Escape inside the form closes only the form — the pane's
-   * own Escape, the document's, never sees it.
+   * pane's heading as text, reloads the dashboards and toasts. A blank
+   * title shows its fixed sentence and sends nothing; a refused PUT
+   * shows the server's message and keeps what the admin typed. Closing
+   * the form — by its Cancel, by an Escape in it, or by a saved title
+   * — hands the focus back to the pane's Rename button and sends
+   * nothing; the pane's own Escape, the document's, never sees the
+   * form's.
    */
   _bindRename(id, body, form) {
     const seq = this._seq;
     const input = form.querySelector('[data-testid="tile-rename-input"]');
     const error = form.querySelector('[data-testid="tile-rename-error"]');
+    const renameBtn = body.querySelector('[data-testid="drilldown-rename-tile"]');
     const show = (message) => { error.textContent = message; error.hidden = false; };
     const clear = () => { error.textContent = ''; error.hidden = true; };
+    const closeForm = () => {
+      clear();
+      form.hidden = true;
+      renameBtn.focus();
+    };
 
-    body.querySelector('[data-testid="drilldown-rename-tile"]').addEventListener('click', () => {
+    renameBtn.addEventListener('click', () => {
       clear();
       form.hidden = false;
       input.focus();
@@ -422,7 +444,7 @@ const Drilldown = {
       if (seq === this._seq) {
         const heading = body.querySelector('h3');
         if (heading) heading.textContent = title;
-        form.hidden = true;
+        closeForm();
       }
       if (typeof Warehouse !== 'undefined') {
         if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
@@ -430,16 +452,12 @@ const Drilldown = {
       }
     });
 
-    form.querySelector('[data-testid="tile-rename-cancel"]').addEventListener('click', () => {
-      clear();
-      form.hidden = true;
-    });
+    form.querySelector('[data-testid="tile-rename-cancel"]').addEventListener('click', closeForm);
 
     form.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      clear();
-      form.hidden = true;
+      closeForm();
     });
   },
 
@@ -448,17 +466,24 @@ const Drilldown = {
    * confirm DELETEs the item, and the success closes the pane — the
    * focus does not go back to a title that is about to leave the grid
    * — reloads the dashboards and toasts. A refused DELETE shows the
-   * server's message and keeps the pane open. Escape closes only the
-   * confirmation; it deletes nothing.
+   * server's message and keeps the pane open. Closing the confirmation
+   * — by its Cancel or by an Escape in it — hands the focus back to
+   * the pane's Remove button, deletes nothing and leaves the pane
+   * open.
    */
   _bindRemove(id, body, confirm) {
     const seq = this._seq;
     const error = confirm.querySelector('[data-testid="tile-remove-error"]');
     const confirmBtn = confirm.querySelector('[data-testid="tile-remove-confirm-btn"]');
+    const removeBtn = body.querySelector('[data-testid="drilldown-remove-tile"]');
     const closeConfirm = () => {
       error.textContent = '';
       error.hidden = true;
       confirm.hidden = true;
+    };
+    const dismissConfirm = () => {
+      closeConfirm();
+      removeBtn.focus();
     };
 
     body.querySelector('[data-testid="drilldown-remove-tile"]').addEventListener('click', () => {
@@ -486,12 +511,12 @@ const Drilldown = {
       }
     });
 
-    confirm.querySelector('[data-testid="tile-remove-cancel"]').addEventListener('click', closeConfirm);
+    confirm.querySelector('[data-testid="tile-remove-cancel"]').addEventListener('click', dismissConfirm);
 
     confirm.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
-      closeConfirm();
+      dismissConfirm();
     });
   },
 
@@ -528,6 +553,20 @@ const Drilldown = {
     }
   },
 
+  /** The title the grid's tile shows for the item: the pane's heading
+   * stands on it while the item's data is out or failed, where the read
+   * carries no title of its own. */
+  _titleFromGrid(id) {
+    const grid = document.getElementById('dashboards');
+    if (!grid) return '';
+    for (const tile of grid.querySelectorAll('.wh-item')) {
+      if (tile.getAttribute('data-id') !== String(id)) continue;
+      const title = tile.querySelector('.wh-title');
+      return title ? title.textContent : '';
+    }
+    return '';
+  },
+
   init() {
     const panel = document.getElementById('drilldown');
     if (!panel) return;
@@ -560,12 +599,13 @@ const Drilldown = {
       this.close();
     });
 
-    // The period bar's window or compare change re-reads the open item,
-    // so the pane stands on the same window as the tiles it backs.
+    // The period bar's window or compare change re-reads the open item
+    // in place, so the pane stands on the same window as the tiles it
+    // backs where the press left the focus and the scroll.
     if (typeof Period !== 'undefined' && typeof Period.onChange === 'function') {
       Period.onChange(() => {
         if (this._currentId !== null && !document.getElementById('drilldown').hidden) {
-          this.open(this._currentId);
+          this.open(this._currentId, { inPlace: true });
         }
       });
     }
@@ -581,22 +621,27 @@ const Drilldown = {
     });
   },
 
-  open(id) {
+  open(id, options = {}) {
+    const { inPlace = false } = options;
     const panel = document.getElementById('drilldown');
     const body = document.getElementById('drilldown-body');
-    panel.hidden = false;
+    if (!inPlace) panel.hidden = false;
     this._currentId = String(id);
     this._seq += 1;
     const seq = this._seq;
     this._markCurrent(id);
     body.setAttribute('aria-busy', 'true');
     body.innerHTML = this._loadingSkeleton();
-    // The pane takes the focus, so the Escape and the close action find it
-    // there, and stands up from its top: on a narrow screen the pane stacks
-    // under the grid and the page scrolls to it, on a wide one it stands
-    // beside the grid and nothing moves.
-    panel.focus();
-    this._toView(panel);
+    // A tile's click takes the focus into the pane, so the Escape and
+    // the close action find it there, and stands the pane up from its
+    // top: on a narrow screen the pane stacks under the grid and the
+    // page scrolls to it, on a wide one it stands beside the grid and
+    // nothing moves. A period change re-reads the pane in place: the
+    // focus and the scroll stay where the press left them.
+    if (!inPlace) {
+      panel.focus();
+      this._toView(panel);
+    }
 
     // The read stands on the period bar's window: the bar's query form,
     // empty while the window is "All time".
@@ -612,7 +657,7 @@ const Drilldown = {
         body.removeAttribute('aria-busy');
         if (!res.ok) {
           this._fail(res.error || 'Request failed', id);
-          this._toView(panel);
+          if (!inPlace) this._toView(panel);
           return;
         }
         body.innerHTML = this.renderDetail(res.data);
@@ -624,13 +669,13 @@ const Drilldown = {
           exportBtn.addEventListener('click', () => this._exportCsv(res.data));
         }
         this._bindManageControls(id);
-        this._toView(panel);
+        if (!inPlace) this._toView(panel);
       })
       .catch((err) => {
         if (seq !== this._seq) return;
         body.removeAttribute('aria-busy');
         this._fail(err.message || 'Unknown error', id);
-        this._toView(panel);
+        if (!inPlace) this._toView(panel);
       });
   },
 
