@@ -5,9 +5,11 @@
  * page without that header the bar stays in its markup position, in the
  * dashboards section above the grid).
  *
- * The presets compute UTC inclusive date windows ending today —
- * 30d: 29 days prior through today, 90d: 89 days prior, 12m: 364 days
- * prior — and "All time" is the empty window.  Custom is a pair of
+ * The presets are inclusive windows ending on today in the browser's
+ * own time zone — 30d: 29 calendar days before it through it, 90d: 89,
+ * 12m: 364 — counted on the calendar, so a change of clocks inside a
+ * window moves neither end — and "All time" is the empty window.
+ * Custom is a pair of
  * date fields committed by Apply; a window the fields cannot stand on
  * (start after end) stops at the alert and sends no read.  The compare
  * checkbox stands on both window ends: it is enabled only while both
@@ -67,12 +69,18 @@ const Period = {
         });
     },
 
-    /** The UTC date string of the day `days` days before today. */
+    /**
+     * The YYYY-MM-DD of the day `days` calendar days before today, in
+     * the browser's own time zone: the days are counted on the
+     * calendar, so a change of clocks inside the span moves neither
+     * end.
+     */
     _daysAgo(days) {
         const now = new Date();
-        const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
-            - days * 86400000;
-        return new Date(utc).toISOString().slice(0, 10);
+        const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+        return day.getFullYear() + '-'
+            + String(day.getMonth() + 1).padStart(2, '0') + '-'
+            + String(day.getDate()).padStart(2, '0');
     },
 
     /** The preset's window: today-anchored for the ranges, empty for all. */
@@ -182,9 +190,11 @@ const Period = {
      * comparison at all, and a null previous_value is the prior
      * period's absence — "No prior period data", standing flat.
      * Otherwise the signed delta, the signed percentage while the
-     * answer carries one, and the prior period's dates while the
-     * caller asks for them, each part formatted from numbers alone so
-     * a hostile value formats as its number, never as markup.
+     * answer carries one, and the prior window's dates from the
+     * answer's previous_period — as the server sends them — while the
+     * caller asks for them; a missing or malformed previous_period
+     * shows no dates, and each part is formatted from numbers alone
+     * so a hostile value formats as its number, never as markup.
      */
     formatComparison(comparison, includeDates = false) {
         if (comparison === null || comparison === undefined
@@ -203,21 +213,26 @@ const Period = {
             if (Number.isFinite(pct)) text = this._signed(d) + ' (' + this._signed(pct) + '%) vs prior period';
         }
         if (includeDates) {
-            const from = this._dateText(comparison.previous_from);
-            const to = this._dateText(comparison.previous_to);
+            const prior = comparison.previous_period;
+            const from = prior && typeof prior === 'object' ? this._dateText(prior.from) : '';
+            const to = prior && typeof prior === 'object' ? this._dateText(prior.to) : '';
             if (from && to) text += ' (' + from + ' to ' + to + ')';
-            else if (from || to) text += ' (' + (from || to) + ')';
         }
         return { text, direction: d > 0 ? 'up' : d < 0 ? 'down' : 'flat' };
     },
 
-    /** A finite number as its signed text: +200, -50, 0 — a value that
+    /** A finite number as its signed text, standing as the tiles'
+     *  figures do: thousands separators, whole from 1,000 up, at most
+     *  two decimals below — +1,234,568, -2,501, +200, 0; a value that
      *  is not a number stands as 0 rather than throwing. */
     _signed(value) {
         const num = Number(value);
         if (!Number.isFinite(num)) return '0';
         const abs = Math.abs(num);
-        const digits = Number.isInteger(abs) ? String(abs) : String(Math.round(abs * 100) / 100);
+        let digits;
+        if (abs >= 1000) digits = Math.round(abs).toLocaleString('en-US');
+        else if (Number.isInteger(abs)) digits = abs.toLocaleString('en-US');
+        else digits = Number(abs.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
         return (num < 0 ? '-' : num > 0 ? '+' : '') + digits;
     },
 
