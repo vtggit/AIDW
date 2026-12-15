@@ -265,9 +265,15 @@ const Drilldown = {
     }
 
     // An item without any value: the note under the caption, and no
-    // chart and no table.
+    // chart and no table — but the admin's tile controls still stand
+    // under the note: an item with nothing to show still gets renamed
+    // or removed.
     if (!points.length) {
       html += '<p class="dd-note" data-testid="drilldown-empty">No values to show.</p>';
+      html += this._manageForms(d);
+      if (this._canManage()) {
+        html += `<div class="dd-actions">${this._manageButtons()}</div>`;
+      }
       return html;
     }
 
@@ -284,7 +290,14 @@ const Drilldown = {
       }
     }
 
-    html += '<div class="dd-actions"><button type="button" class="btn btn-secondary dd-export-btn" data-testid="drilldown-export-csv">Export CSV</button></div>';
+    // The admin's forms stand directly above the actions row, so the
+    // row keeps its place against the table's card with them between
+    // it and whatever stands above.
+    html += this._manageForms(d);
+    html += '<div class="dd-actions">';
+    html += '<button type="button" class="btn btn-secondary dd-export-btn" data-testid="drilldown-export-csv">Export CSV</button>';
+    html += this._manageButtons();
+    html += '</div>';
     html += '<div class="dd-card" data-testid="drilldown-table-card">';
     html += '<table class="dd-table" data-testid="drilldown-table">';
     html += `<thead><tr><th>${this._esc(this._axisName(d))}</th><th>${this._esc(this._measureName(d))}</th></tr></thead>`;
@@ -313,6 +326,173 @@ const Drilldown = {
     }
 
     return html;
+  },
+
+  /**
+   * Whether the signed-in user manages the tile: the Rename and Remove
+   * controls, and the forms they open, render for an admin only — for
+   * anyone else the pane holds neither the buttons nor the forms.
+   */
+  _canManage() {
+    return typeof Auth !== 'undefined' && Auth.isAdmin();
+  },
+
+  /** The admin's Rename and Remove buttons for the actions row, where
+   * the row's Export CSV stands beside them on an item with values to
+   * export. */
+  _manageButtons() {
+    if (!this._canManage()) return '';
+    return '<button type="button" class="btn btn-secondary dd-action-btn" data-testid="drilldown-rename-tile">Rename</button>'
+      + '<button type="button" class="btn btn-danger dd-action-btn" data-testid="drilldown-remove-tile">Remove</button>';
+  },
+
+  /** The admin's hidden inline rename form and remove confirmation,
+   * which the render stands directly above the actions row. The form
+   * is prefilled with the item's current title, escaped — a title is
+   * hostile input until the read says otherwise. */
+  _manageForms(d) {
+    if (!this._canManage()) return '';
+    const title = (d.title === null || d.title === undefined) ? '' : String(d.title);
+    return '<form class="dd-manage-form" data-testid="tile-rename-form" hidden>'
+      + '<label for="tile-rename-input">Title</label>'
+      + `<input id="tile-rename-input" type="text" data-testid="tile-rename-input" value="${this._esc(title)}" />`
+      + '<button type="submit" class="btn btn-primary dd-manage-btn" data-testid="tile-rename-save">Save</button>'
+      + '<button type="button" class="btn btn-secondary dd-manage-btn" data-testid="tile-rename-cancel">Cancel</button>'
+      + '<p class="dd-manage-error" role="alert" data-testid="tile-rename-error" hidden></p>'
+      + '</form>'
+      + '<div class="dd-manage-confirm" data-testid="tile-remove-confirm" hidden>'
+      + '<p class="dd-manage-confirm-text">Remove this tile from the dashboard?</p>'
+      + '<button type="button" class="btn btn-danger dd-manage-btn" data-testid="tile-remove-confirm-btn">Confirm remove</button>'
+      + '<button type="button" class="btn btn-secondary dd-manage-btn" data-testid="tile-remove-cancel">Cancel</button>'
+      + '<p class="dd-manage-error" role="alert" data-testid="tile-remove-error" hidden></p>'
+      + '</div>';
+  },
+
+  /**
+   * Wire the admin's controls the render left in the fresh body — the
+   * body is rebuilt for every item, so the listeners bind here, to the
+   * item the pane shows now.
+   */
+  _bindManageControls(id) {
+    const body = document.getElementById('drilldown-body');
+    const renameForm = body.querySelector('[data-testid="tile-rename-form"]');
+    if (renameForm) this._bindRename(id, body, renameForm);
+    const removeConfirm = body.querySelector('[data-testid="tile-remove-confirm"]');
+    if (removeConfirm) this._bindRemove(id, body, removeConfirm);
+  },
+
+  /**
+   * The rename flow: the Rename button opens the prefilled form; a
+   * submit of a non-blank title PUTs it, and the success updates the
+   * pane's heading as text, hides the form, reloads the dashboards and
+   * toasts. A blank title shows its fixed sentence and sends nothing;
+   * a refused PUT shows the server's message and keeps what the admin
+   * typed. Escape inside the form closes only the form — the pane's
+   * own Escape, the document's, never sees it.
+   */
+  _bindRename(id, body, form) {
+    const seq = this._seq;
+    const input = form.querySelector('[data-testid="tile-rename-input"]');
+    const error = form.querySelector('[data-testid="tile-rename-error"]');
+    const show = (message) => { error.textContent = message; error.hidden = false; };
+    const clear = () => { error.textContent = ''; error.hidden = true; };
+
+    body.querySelector('[data-testid="drilldown-rename-tile"]').addEventListener('click', () => {
+      clear();
+      form.hidden = false;
+      input.focus();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = String(input.value).trim();
+      if (title === '') {
+        show('Title is required.');
+        return;
+      }
+      clear();
+      const res = await ApiClient.put(`/dashboard-items/${encodeURIComponent(id)}`, { title });
+      if (!res.ok) {
+        // The pane may have moved on while the PUT was out: the error
+        // stands only where its form still does.
+        if (seq !== this._seq) return;
+        show(res.error || 'Request failed');
+        return;
+      }
+      if (seq === this._seq) {
+        const heading = body.querySelector('h3');
+        if (heading) heading.textContent = title;
+        form.hidden = true;
+      }
+      if (typeof Warehouse !== 'undefined') {
+        if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
+        if (typeof Warehouse._toast === 'function') Warehouse._toast('Tile renamed.');
+      }
+    });
+
+    form.querySelector('[data-testid="tile-rename-cancel"]').addEventListener('click', () => {
+      clear();
+      form.hidden = true;
+    });
+
+    form.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      clear();
+      form.hidden = true;
+    });
+  },
+
+  /**
+   * The remove flow: the Remove button opens the confirmation; its
+   * confirm DELETEs the item, and the success closes the pane — the
+   * focus does not go back to a title that is about to leave the grid
+   * — reloads the dashboards and toasts. A refused DELETE shows the
+   * server's message and keeps the pane open. Escape closes only the
+   * confirmation; it deletes nothing.
+   */
+  _bindRemove(id, body, confirm) {
+    const seq = this._seq;
+    const error = confirm.querySelector('[data-testid="tile-remove-error"]');
+    const confirmBtn = confirm.querySelector('[data-testid="tile-remove-confirm-btn"]');
+    const closeConfirm = () => {
+      error.textContent = '';
+      error.hidden = true;
+      confirm.hidden = true;
+    };
+
+    body.querySelector('[data-testid="drilldown-remove-tile"]').addEventListener('click', () => {
+      closeConfirm();
+      confirm.hidden = false;
+      confirmBtn.focus();
+    });
+
+    confirmBtn.addEventListener('click', async () => {
+      const res = await ApiClient.delete(`/dashboard-items/${encodeURIComponent(id)}`);
+      if (!res.ok) {
+        // The pane may have moved on while the DELETE was out: its
+        // error stands only where its confirmation still does.
+        if (seq !== this._seq) return;
+        error.textContent = res.error || 'Request failed';
+        error.hidden = false;
+        return;
+      }
+      if (seq === this._seq) {
+        this.close({ restoreFocus: false });
+      }
+      if (typeof Warehouse !== 'undefined') {
+        if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
+        if (typeof Warehouse._toast === 'function') Warehouse._toast('Tile removed.');
+      }
+    });
+
+    confirm.querySelector('[data-testid="tile-remove-cancel"]').addEventListener('click', closeConfirm);
+
+    confirm.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      closeConfirm();
+    });
   },
 
   _currentId: null,
@@ -443,6 +623,7 @@ const Drilldown = {
         if (exportBtn) {
           exportBtn.addEventListener('click', () => this._exportCsv(res.data));
         }
+        this._bindManageControls(id);
         this._toView(panel);
       })
       .catch((err) => {
