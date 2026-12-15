@@ -2,7 +2,9 @@
  * Warehouse UI — the schema-tier suggestion inbox + dashboards.
  *
  * Renders the two halves of the differentiator loop and wires the accept/dismiss actions:
- *   • Inbox     — GET /suggestions, show the 'suggested' ones with Accept / Dismiss buttons.
+ *   • Inbox     — GET /suggestions, show the 'suggested' ones with Accept / Dismiss buttons;
+ *                 an admin's Accept targets the dashboard chosen in the top bar's selector,
+ *                 whose GET /dashboards runs in parallel and never blocks the list.
  *   • Dashboards— GET /dashboards + /dashboard-items, show accepted items grouped by dashboard,
  *                 then fill each item's chart from GET /dashboard-items/{id}/data (sampled,
  *                 suppression-filtered series; SVG drawn in-house, no chart library).
@@ -93,11 +95,36 @@ const Warehouse = {
 
     async loadInbox() {
         const el = document.getElementById('inbox');
+        const topbar = document.querySelector('[data-testid="suggestions-topbar"]');
+        // The target-dashboard selector is admin-only: mounted in the top
+        // bar for an admin, removed from the DOM for everyone else, so no
+        // admin-only node survives for a non-admin.
+        const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
+        let target = null;
+        if (isAdmin) {
+            if (topbar) target = this._mountSuggestionsTarget(topbar);
+        } else if (topbar) {
+            const stale = topbar.querySelector('[data-testid="suggestions-target"]');
+            if (stale) stale.remove();
+        }
         if (!el) return;
         el.setAttribute('aria-busy', 'true');
         if (!el.querySelector('[data-testid="suggestion"]')) {
             this._clearSuggestionCounts();
             el.innerHTML = Warehouse._suggestionsSkeleton();
+        }
+        // The selector's dashboards read runs in parallel with the inbox's
+        // own read, and its answer — whatever it is — fills the select:
+        // the inbox's render never waits on it, so a refused or broken
+        // read leaves the selector on its default option.
+        if (target) {
+            const generation = (this._targetGeneration = (this._targetGeneration || 0) + 1);
+            ApiClient.get('/dashboards')
+                .catch(() => ({ ok: false }))
+                .then((res) => {
+                    if (generation !== this._targetGeneration) return;
+                    this._populateTargetDashboards(res && res.ok ? (res.data || []) : []);
+                });
         }
         const res = await ApiClient.get('/suggestions');
         el.removeAttribute('aria-busy');
@@ -119,6 +146,63 @@ const Warehouse = {
             .filter((s) => s && s.status === 'suggested')
             .sort((a, b) => Warehouse._scoreNumber(b.score) - Warehouse._scoreNumber(a.score));
         this._renderInbox();
+    },
+
+    /**
+     * The admin's target-dashboard control in the top bar, mounted once
+     * and reused by later reads: the role-marked div holding the label
+     * and the select, whose options are built as DOM nodes (never raw
+     * HTML) and start on the "Default dashboard" option alone.
+     */
+    _mountSuggestionsTarget(topbar) {
+        const existing = topbar.querySelector('[data-testid="suggestions-target"]');
+        if (existing) return existing;
+        const target = document.createElement('div');
+        target.className = 'wh-suggestions-target';
+        target.dataset.testid = 'suggestions-target';
+        target.setAttribute('data-requires-role', 'admin');
+        const label = document.createElement('label');
+        label.className = 'wh-suggestions-target-label';
+        label.setAttribute('for', 'accept-dashboard-select');
+        label.textContent = 'Add accepted items to';
+        const select = document.createElement('select');
+        select.id = 'accept-dashboard-select';
+        select.className = 'wh-suggestions-target-select';
+        select.dataset.testid = 'accept-dashboard-select';
+        select.appendChild(Warehouse._targetOption('', 'Default dashboard'));
+        target.appendChild(label);
+        target.appendChild(select);
+        topbar.appendChild(target);
+        return target;
+    },
+
+    /**
+     * Fill the select from a dashboards read's answer: the "Default
+     * dashboard" option first, then one inert option per dashboard (the
+     * name, or the id where the name is missing), keeping the current
+     * choice when the new list still holds it.
+     */
+    _populateTargetDashboards(dashboards) {
+        const select = document.getElementById('accept-dashboard-select');
+        if (!select) return;
+        const previous = select.value;
+        const options = [Warehouse._targetOption('', 'Default dashboard')];
+        for (const d of Array.isArray(dashboards) ? dashboards : []) {
+            if (!d) continue;
+            options.push(Warehouse._targetOption(String(d.id), String(d.name || d.id)));
+        }
+        select.replaceChildren(...options);
+        if (previous !== '' && options.some((o) => o.value === previous)) {
+            select.value = previous;
+        }
+    },
+
+    /** One inert option node of the target select. */
+    _targetOption(value, text) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        return option;
     },
 
     async loadDashboards() {
@@ -677,9 +761,23 @@ const Warehouse = {
     },
 
     async accept(id) {
-        const res = await ApiClient.post(`/suggestions/${encodeURIComponent(id)}/accept`);
+        // The admin's selector (absent for everyone else) targets a
+        // specific dashboard; its "Default dashboard" option, like its
+        // absence, keeps the bare accept.
+        const select = document.getElementById('accept-dashboard-select');
+        const dashId = select && select.value !== '' ? String(select.value) : '';
+        const dashName = dashId !== '' && select.selectedOptions.length > 0
+            ? select.selectedOptions[0].textContent
+            : '';
+        const res = await ApiClient.post(
+            dashId !== ''
+                ? `/suggestions/${encodeURIComponent(id)}/accept?dashboard_id=${encodeURIComponent(dashId)}`
+                : `/suggestions/${encodeURIComponent(id)}/accept`
+        );
         if (res.ok) {
-            this._removeSuggestion(id, 'Accepted — added to a dashboard.');
+            this._removeSuggestion(id, dashId !== ''
+                ? `Accepted — added to ${dashName}.`
+                : 'Accepted — added to a dashboard.');
         } else {
             this._toast('Accept failed.', true);
         }

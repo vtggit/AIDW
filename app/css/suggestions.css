@@ -84,6 +84,36 @@
     font-size: 0.8125rem;
 }
 
+/* --- Target dashboard selector (admin only) ----------------------------
+ *
+ * js/warehouse.js mounts the .wh-suggestions-target div in the top bar
+ * for an admin and removes it for everyone else: the label and the
+ * select the Accept action targets. */
+
+.wh-suggestions-target {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.wh-suggestions-target-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-ink-secondary);
+}
+
+.wh-suggestions-target-select {
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
 /* --- #inbox: the only scroll region -------------------------------------- */
 
 .wh-inbox {
