@@ -6,8 +6,8 @@
 // read answers, and until then it holds only a skeleton: one element
 // (data-testid "chart-loading"), aria-hidden, at least three .wh-skel bars and
 // no text — for the first read, for a Retry (data-testid "chart-retry")
-// after a failed read.  The answer draws the chart or its note and clears
-// the busy mark whatever it is.  Opening the dashboard's arrange mode (the
+// after a failed read, and for a read after the grid is redrawn.  The answer
+// draws the chart or its note and clears the busy mark whatever it is.  Opening the dashboard's arrange mode (the
 // header's "Arrange tiles") reads no tile again: every tile's chart stands
 // as it is, with no bar or busy mark, and Cancel ends the mode without
 // another read.
@@ -420,6 +420,34 @@ test('issue1006 freeform', async ({ page }) => {
     'the header button stands again').toBeVisible();
   await expect(chart(TILE1).locator('svg'), "tile 1's chart stands").toHaveCount(1);
   await expect(chart(TILE2).locator('svg'), "tile 2's chart stands").toHaveCount(1);
+  await expectNoLoadingWord();
+
+  // ------------------------------------------------------------------
+  // A redraw of the grid reads both series again: each redrawn holder is
+  // busy and holds only the skeleton until its read answers, then shows
+  // its chart, with no bar or busy mark left, and no tile says "Loading".
+  // ------------------------------------------------------------------
+  const t1BeforeRedraw = arrivals[TILE1.id];
+  const t2BeforeRedraw = arrivals[TILE2.id];
+  hold(TILE1, 200);
+  hold(TILE2, 200);
+  // Not awaited in the page: the redraw's reads are held until released.
+  await page.evaluate(() => { Warehouse.loadDashboards(); });
+  await expect.poll(() => arrivals[TILE1.id], 'the redraw read tile 1 again').toBe(t1BeforeRedraw + 1);
+  await expect.poll(() => arrivals[TILE2.id], 'the redraw read tile 2 again').toBe(t2BeforeRedraw + 1);
+  await expect(chart(TILE1), 'the redraw leaves tile 1 busy').toHaveAttribute('aria-busy', 'true');
+  await expect(chart(TILE2), 'the redraw leaves tile 2 busy').toHaveAttribute('aria-busy', 'true');
+  await expectChartSkeleton(chart(TILE1), 'the redrawn holder of tile 1');
+  await expectChartSkeleton(chart(TILE2), 'the redrawn holder of tile 2');
+  await expectNoLoadingWord();
+
+  release(TILE1);
+  release(TILE2);
+  await expect(chart(TILE1).locator('svg'), "tile 1's chart shows").toHaveCount(1);
+  await expect(chart(TILE2).locator('svg'), "tile 2's chart shows").toHaveCount(1);
+  await expect(grid.locator('.wh-skel'), 'no bar is left').toHaveCount(0);
+  await expect(chart(TILE1), 'tile 1 is not busy').not.toHaveAttribute('aria-busy');
+  await expect(chart(TILE2), 'tile 2 is not busy').not.toHaveAttribute('aria-busy');
   await expectNoLoadingWord();
 
   for (const item of TILES) {
