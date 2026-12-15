@@ -97,6 +97,103 @@ const Drilldown = {
     return dimension !== '' ? dimension : 'Figure';
   },
 
+  /** The table's second column header and the CSV's measure header, the
+   * same name in both: the measure in words from Charts.measure, or the
+   * item's aggregation name when Charts is not on the page. */
+  _measureName(d) {
+    if (typeof Charts !== 'undefined' && typeof Charts.measure === 'function') {
+      return Charts.measure(d);
+    }
+    return String(d.aggregation == null ? 'Value' : d.aggregation);
+  },
+
+  /** The pane's values as rows: the series' entries in the order the read
+   * gave them, each as a { label, value } pair — an entry that is not an
+   * object keeps no name and no figure. A read without a series throws
+   * here, and the pane's error state wants it. */
+  _seriesPoints(series) {
+    return series.map((s) => {
+      const src = (s && typeof s === 'object') ? s : {};
+      const label = (src.label === null || src.label === undefined) ? '' : String(src.label);
+      return { label, value: src.value };
+    });
+  },
+
+  /** One CSV cell, RFC 4180: null and undefined stand for nothing; a text
+   * cell starting with a character a spreadsheet reads as a formula or a
+   * command (=, +, -, @, tab or carriage return) stands behind a leading
+   * apostrophe; a cell that carries a comma, a double quote or a line
+   * break is wrapped in double quotes, its own quotes doubled. */
+  _csvCell(value, isText = true) {
+    if (value === null || value === undefined) return '';
+    let text = String(value);
+    if (isText && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  },
+
+  /** One CSV cell for a figure: null, undefined and a non-finite number
+   * stand for nothing; a number stands as its own text; a numeric string
+   * stands as its digits, its thousands separators stripped and a
+   * leading plus dropped — a minus kept, unguarded, a negative is a
+   * figure, not a formula; any other text stands as a text cell. */
+  _csvValueCell(v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '';
+    const s = String(v).trim();
+    if (s === '') return '';
+    const decimal = /^([+-]?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)$/.exec(s);
+    if (decimal) {
+      const body = decimal[2].replace(/,/g, '');
+      return decimal[1] === '-' ? `-${body}` : body;
+    }
+    return this._csvCell(s, true);
+  },
+
+  /** The CSV's file name: the title lowercased, every run of the
+   * characters outside a-z and 0-9 one hyphen, the edge hyphens trimmed,
+   * the rest capped at 64 characters and .csv on the end — a title that
+   * leaves nothing to name the file stands as dashboard-item.csv. */
+  _csvFilename(title) {
+    const t = (title === null || title === undefined) ? '' : String(title);
+    const base = t.toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64);
+    return `${base === '' ? 'dashboard-item' : base}.csv`;
+  },
+
+  /** The CSV the Export CSV control saves, RFC 4180: the header row the
+   * table's two column headers, each a text cell; every point a row of
+   * its label, a text cell, and its figure, a value cell; CRLF ends
+   * every row, the last included. */
+  _buildCsv(d, points) {
+    const rows = [[this._csvCell(this._axisName(d), true), this._csvCell(this._measureName(d), true)]];
+    for (const p of points) {
+      rows.push([this._csvCell(p.label, true), this._csvValueCell(p.value)]);
+    }
+    return rows.map((row) => row.join(',')).join('\r\n') + '\r\n';
+  },
+
+  /** Save the pane's values as a CSV file named after the item's title:
+   * the bytes as one Blob, one object URL, a temporary <a download> that
+   * stands in the body's string-built DOM like everything else here,
+   * clicks itself and is removed, and the URL revoked after the click —
+   * the browser does the saving, the pane only hands it the bytes. */
+  _exportCsv(d) {
+    const item = (d && typeof d === 'object') ? d : {};
+    const points = this._seriesPoints(item.series || []);
+    const blob = new Blob([this._buildCsv(item, points)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const body = document.getElementById('drilldown-body');
+    body.insertAdjacentHTML('beforeend', '<a class="dd-csv-link"></a>');
+    const link = body.lastElementChild;
+    link.href = url;
+    link.download = this._csvFilename(item.title);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
   /** The pane's detail, top to bottom: the title, once; the caption of
    * the tile, from Charts.caption — its parts with a " · " between them,
    * each in a span of its own and put in as text, never as HTML, so they
@@ -104,11 +201,12 @@ const Drilldown = {
    * pane's full width — the line for a line item, the bars with 8 rows
    * and the answer's buckets_total otherwise, and no drawing for an item
    * without a dimension, a kpi item, or one whose values are all
-   * missing — the tile's stored width plays no part; the table of every
-   * value, its first column named after the axis and its second after
-   * the measure, the figures keeping their digits and standing
-   * right-aligned in the design system's font for figures; and, when the
-   * read is truncated, the number of buckets the listed rows leave out.
+   * missing — the tile's stored width plays no part; the Export CSV row,
+   * standing right above the table's card; the table of every value, its
+   * first column named after the axis and its second after the measure,
+   * the figures keeping their digits and standing right-aligned in the
+   * design system's font for figures; and, when the read is truncated,
+   * the number of buckets the listed rows leave out.
    * An item whose series is empty gets the note "No values to show."
    * under its caption, and no chart and no table.  An answer with no
    * series at all throws, and the pane shows its error with the Retry. */
@@ -127,15 +225,10 @@ const Drilldown = {
       html += '<p class="dd-provenance">Live sample</p>';
     }
 
-    // Every value the read carries, in the order the read gave them; an
-    // entry that is not an object keeps no name and no figure.  An
+    // Every value the read carries, in the order the read gave them. An
     // answer with no series at all throws here — the pane's error state
     // wants it.
-    const points = d.series.map((s) => {
-      const src = (s && typeof s === 'object') ? s : {};
-      const label = (src.label === null || src.label === undefined) ? '' : String(src.label);
-      return { label, value: src.value };
-    });
+    const points = this._seriesPoints(d.series);
 
     // An item without any value: the note under the caption, and no
     // chart and no table.
@@ -158,12 +251,10 @@ const Drilldown = {
       }
     }
 
+    html += '<div class="dd-actions"><button type="button" class="btn btn-secondary dd-export-btn" data-testid="drilldown-export-csv">Export CSV</button></div>';
     html += '<div class="dd-card" data-testid="drilldown-table-card">';
     html += '<table class="dd-table" data-testid="drilldown-table">';
-    const measureName = (typeof Charts !== 'undefined' && typeof Charts.measure === 'function')
-      ? Charts.measure(d)
-      : String(d.aggregation == null ? 'Value' : d.aggregation);
-    html += `<thead><tr><th>${this._esc(this._axisName(d))}</th><th>${this._esc(measureName)}</th></tr></thead>`;
+    html += `<thead><tr><th>${this._esc(this._axisName(d))}</th><th>${this._esc(this._measureName(d))}</th></tr></thead>`;
     html += '<tbody>';
     for (const p of points) {
       html += `<tr><td>${this._esc(p.label)}</td><td class="dd-fig">${this._esc(this._fmt(p.value))}</td></tr>`;
@@ -297,6 +388,13 @@ const Drilldown = {
           return;
         }
         body.innerHTML = this.renderDetail(res.data);
+        // The pane's body is rebuilt for every item, so the control's
+        // listener is bound to the fresh node here, with the answer it
+        // saves: the data of the item the pane shows.
+        const exportBtn = body.querySelector('[data-testid="drilldown-export-csv"]');
+        if (exportBtn) {
+          exportBtn.addEventListener('click', () => this._exportCsv(res.data));
+        }
         this._toView(panel);
       })
       .catch((err) => {

@@ -93,6 +93,25 @@
     background: var(--color-surface);
 }
 
+/* The actions row (the Export CSV control) stands between the chart and
+   the table's card, at the right edge of the pane's content: flex,
+   right-aligned, in the tokens' spacing — the pane's content width is
+   the limit, and the row never reaches past it. */
+#drilldown-body .dd-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: var(--space-3);
+}
+
+#drilldown-body .dd-export-btn {
+    min-height: var(--touch-min);
+}
+
+/* The card tucks closer under the actions row than under the chart. */
+#drilldown-body .dd-actions + .dd-card {
+    margin-top: var(--space-2);
+}
+
 #drilldown-body .dd-table {
     width: 100%;
     border-collapse: separate;
