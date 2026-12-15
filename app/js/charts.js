@@ -84,8 +84,9 @@ const Charts = {
 
   /**
    * One /data answer's caption, as its parts in order: what the figures
-   * are, which rows they cover, and how fresh they are.  The parts are
-   * plain strings, put in as text by the caller.
+   * are, which rows they cover, the window the rows stand on, and how
+   * fresh they are.  The parts are plain strings, put in as text by
+   * the caller.
    *
    * What the figures are: the measure in words (Charts.measure), and
    * for a chart ` by ` its axis: the answer's `grain` when it has one
@@ -100,6 +101,12 @@ const Charts = {
    * since its figure is that number, and a landed answer without a
    * `total_rows` leaves it out rather than fall back to the sample
    * wording.
+   *
+   * The window the rows stand on: `not limited to the period: no
+   * date field` when the answer's `period` is null — the read asked
+   * for a window the data's fields cannot filter on — and nothing
+   * when the window was applied (a `period` object) or never asked
+   * for (no key).
    *
    * How fresh they are: `refreshed <stamp>` for ingested rows with a
    * `refreshed_at`, the stamp as TimeFormat.stamp writes it.
@@ -133,6 +140,12 @@ const Charts = {
         if (!landed && (agg === 'count' || agg === 'sum')) rows += ', not a total';
         parts.push(rows);
       }
+    }
+
+    // A windowed read over data no date field can filter on answers a
+    // null period: the rows stand on no window, and the part says so.
+    if (a.period === null) {
+      parts.push('not limited to the period: no date field');
     }
 
     const refreshed = a.refreshed_at;
