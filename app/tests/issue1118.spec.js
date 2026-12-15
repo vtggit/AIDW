@@ -86,11 +86,11 @@ const DASHBOARD_ITEMS = [
 
 // k-1's prior period: a positive delta with its percentage and dates.
 const K1_PRIOR = {
+  previous_period: { field: 'OrderDate', from: '2026-10-01', to: '2026-10-31' },
   previous_value: 1000,
+  previous_total_rows: 12,
   delta: 200,
   delta_pct: 20,
-  previous_from: '2026-10-01',
-  previous_to: '2026-10-31',
 };
 const K1_BADGE = '+200 (+20%) vs prior period';
 const K1_BADGE_DATED = '+200 (+20%) vs prior period (2026-10-01 to 2026-10-31)';
