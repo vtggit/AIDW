@@ -600,15 +600,24 @@ const Warehouse = {
                     return Warehouse.renderDashboardItem(merged, C);
                 }).join('')
                 : Warehouse._dashboardItemsEmpty();
-            // The header's layout control stands with the dashboard, for an
-            // admin only, and only where there are tiles to arrange.
+            // The header's controls stand with the dashboard, for an
+            // admin only: the layout control where there are tiles to
+            // arrange, and the Rename and Delete of the dashboard
+            // itself (js/dashboard_manage.js acts on both).
             const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
             const arrangeBtn = (isAdmin && its.length)
-                ? '<button type="button" class="btn btn-secondary wh-arrange-entry" data-action="edit-layout" data-requires-role="admin" data-testid="arrange-tiles">Arrange tiles</button>'
+                ? '<button type="button" class="btn btn-secondary wh-arrange-entry dash-head-btn" data-action="edit-layout" data-requires-role="admin" data-testid="arrange-tiles">Arrange tiles</button>'
+                : '';
+            const manageBtns = isAdmin
+                ? '<button type="button" class="btn btn-secondary dash-head-btn" data-action="rename-dashboard" data-requires-role="admin" data-testid="rename-dashboard">Rename</button>'
+                + '<button type="button" class="btn btn-danger dash-head-btn" data-action="delete-dashboard" data-requires-role="admin" data-testid="delete-dashboard">Delete</button>'
+                : '';
+            const headActions = (arrangeBtn || manageBtns)
+                ? `<div class="dash-head-actions">${arrangeBtn}${manageBtns}</div>`
                 : '';
             return `<div class="dashboard-card" data-testid="dashboard" data-id="${Warehouse._attr(d.id)}">
         <div class="dash-head">
-          <h3>${Warehouse._esc(d.name || '')}</h3>${arrangeBtn}
+          <h3>${Warehouse._esc(d.name || '')}</h3>${headActions}
         </div>
         <div class="wh-items" style="--wh-cols: ${C}">${body}</div>
       </div>`;
