@@ -30,6 +30,19 @@ const Drilldown = {
     return s;
   },
 
+  /** The figure's number: a finite number, or a numeric string, is a
+   * figure; everything else — a hole's null, a text value — is not.
+   * Mirrors Charts._num, so the pane's data test and the charts'
+   * agree. */
+  _num(v) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      if (Number.isFinite(n)) return n;
+    }
+    return null;
+  },
+
   /** Grouped form of an exact decimal: its integer digits regrouped as
    * text, with the carry of rounding its fraction to two digits folded back
    * into them. Arbitrary precision throughout, so no digit is lost. */
@@ -206,10 +219,15 @@ const Drilldown = {
    * first column named after the axis and its second after the measure,
    * the figures keeping their digits and standing right-aligned in the
    * design system's font for figures; and, when the read is truncated,
-   * the number of buckets the listed rows leave out.
-   * An item whose series is empty gets the note "No values to show."
-   * under its caption, and no chart and no table.  An answer with no
-   * series at all throws, and the pane shows its error with the Retry. */
+   * the number of buckets the listed rows leave out; and, while the
+   * answer carries a comparison and the item holds at least one
+   * figure, the window's prior-period delta right under the caption —
+   * a hole in the series is an entry without a figure, and a series of
+   * holes holds no badge, never a delta its values cannot stand.  An
+   * item whose series is empty gets the note "No values to show."
+   * under its caption, and no chart, no table and no badge.  An answer
+   * with no series at all throws, and the pane shows its error with
+   * the Retry. */
   renderDetail(d) {
     let html = '';
     html += `<h3>${this._esc(d.title)}</h3>`;
@@ -230,6 +248,22 @@ const Drilldown = {
     // wants it.
     const points = this._seriesPoints(d.series);
 
+    // A series' hole is an entry without a figure: a null point, or
+    // one whose value is not a number.  The delta stands on figures, so
+    // an item without one — no series at all, or a series of holes —
+    // shows no badge, never a delta its values cannot hold.
+    const hasValues = points.some((p) => this._num(p.value) !== null);
+
+    // The window's prior-period delta, right under the caption.
+    if (hasValues
+        && typeof Period !== 'undefined'
+        && typeof Period.formatComparison === 'function') {
+      const fmt = Period.formatComparison(d.comparison, true);
+      if (fmt) {
+        html += `<p class="dd-comparison dd-comparison-${this._esc(fmt.direction)}" data-testid="drilldown-comparison">${this._esc(fmt.text)}</p>`;
+      }
+    }
+
     // An item without any value: the note under the caption, and no
     // chart and no table.
     if (!points.length) {
@@ -239,7 +273,6 @@ const Drilldown = {
 
     if (typeof Charts !== 'undefined') {
       const hasDimension = d.dimension !== null && d.dimension !== undefined && String(d.dimension).trim() !== '';
-      const hasValues = points.some((p) => Charts._num(p.value) !== null);
       const noChart = !hasValues || !hasDimension || String(d.item_type) === 'kpi';
       if (!noChart) {
         const chart = String(d.item_type) === 'line'
@@ -347,6 +380,16 @@ const Drilldown = {
       this.close();
     });
 
+    // The period bar's window or compare change re-reads the open item,
+    // so the pane stands on the same window as the tiles it backs.
+    if (typeof Period !== 'undefined' && typeof Period.onChange === 'function') {
+      Period.onChange(() => {
+        if (this._currentId !== null && !document.getElementById('drilldown').hidden) {
+          this.open(this._currentId);
+        }
+      });
+    }
+
     // Escape closes the pane only while the focus is in it — the pane is a
     // region the user moved into, not a dialog over the page: an Escape aimed
     // at a control elsewhere (a tile's title, the shell) leaves it open.
@@ -375,7 +418,12 @@ const Drilldown = {
     panel.focus();
     this._toView(panel);
 
-    ApiClient.get(`/dashboard-items/${encodeURIComponent(id)}/data`)
+    // The read stands on the period bar's window: the bar's query form,
+    // empty while the window is "All time".
+    const qs = (typeof Period !== 'undefined' && typeof Period.queryString === 'function')
+      ? Period.queryString()
+      : '';
+    ApiClient.get(`/dashboard-items/${encodeURIComponent(id)}/data${qs}`)
       .then((res) => {
         // A later open() or close() superseded this request: its response must
         // neither overwrite the pane's content for another item nor touch the

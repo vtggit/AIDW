@@ -149,8 +149,25 @@ const Warehouse = {
         const dashboards = dRes.data || [];
         const items = iRes.data || [];
         const layouts = (lRes && lRes.ok ? (lRes.data || []) : []);
+        // The grid's container and its items, remembered so the period
+        // bar's reloadCharts can re-read every tile against the window
+        // it shows without rebuilding this DOM.
+        this._dashboardsEl = el;
+        this._dashboardsItems = items;
         el.innerHTML = this.renderDashboards(dashboards, items, layouts);
         await this._fillCharts(el, items);
+    },
+
+    /**
+     * Re-run every remembered tile's chart read against the stored grid,
+     * without rebuilding the dashboard DOM: the period bar's window or
+     * compare change lands here, so the tiles stand on the window the
+     * bar shows while the grid's layout and scroll stay put.
+     */
+    async reloadCharts() {
+        if (this._dashboardsEl && Array.isArray(this._dashboardsItems)) {
+            await this._fillCharts(this._dashboardsEl, this._dashboardsItems);
+        }
     },
 
     /**
@@ -187,7 +204,12 @@ const Warehouse = {
         holder.setAttribute('aria-busy', 'true');
         let res;
         try {
-            res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(item.id)}/data`);
+            // The read stands on the period bar's window: the bar's query
+            // form, empty while the window is "All time".
+            const qs = (typeof Period !== 'undefined' && typeof Period.queryString === 'function')
+                ? Period.queryString()
+                : '';
+            res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(item.id)}/data${qs}`);
         } catch (err) {
             res = { ok: false, error: (err && err.message) || 'Request failed' };
         }
@@ -550,7 +572,7 @@ const Warehouse = {
         if (!series.length) return Warehouse._chartNote('No data in the sample.');
         const meta = Warehouse._chartMeta(d, series);
         if (d.item_type === 'bar' || d.item_type === 'pie') return Warehouse._renderBarItem(series, d, meta);
-        if (d.item_type === 'kpi' || !d.dimension) return Warehouse.renderKpi(series[0], meta);
+        if (d.item_type === 'kpi' || !d.dimension) return Warehouse.renderKpi(series[0], meta, d.comparison);
         if (d.item_type === 'line') return Warehouse._renderLineItem(series, meta);
         return Warehouse.renderValueList(series, meta);
     },
@@ -574,9 +596,18 @@ const Warehouse = {
         return Charts.renderBars(series, 8, d.buckets_total) + meta;
     },
 
-    renderKpi(point, meta) {
+    renderKpi(point, meta, comparison = null) {
         const v = Number(point.value);
-        return `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>${meta}`;
+        let html = `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>`;
+        if (typeof Period !== 'undefined' && typeof Period.formatComparison === 'function') {
+            // The window's prior-period delta under the figure — no badge
+            // while the answer carries no comparison to stand on.
+            const fmt = Period.formatComparison(comparison, false);
+            if (fmt) {
+                html += `<div class="wh-kpi-compare wh-kpi-compare-${Warehouse._esc(fmt.direction)}" data-testid="chart-comparison">${Warehouse._esc(fmt.text)}</div>`;
+            }
+        }
+        return `${html}${meta}`;
     },
 
     /** Fallback for table/unknown item types: a compact label -> value

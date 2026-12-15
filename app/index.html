@@ -29,6 +29,25 @@
          and below the pane stacks under the grid at full width. -->
     <div class="dd-split">
       <section class="wh-panel dd-grid-panel" aria-label="Dashboards">
+        <!-- The period bar's markup position: the dashboards section,
+             above the grid. js/period.js moves it into the shell's page
+             header on boot when that header exists. -->
+        <div class="dd-period-bar" role="region" aria-label="Dashboard period" data-testid="period-bar">
+          <div class="dd-period-presets" role="group" aria-label="Period">
+            <button type="button" class="dd-period-btn" data-period="all" aria-pressed="true">All time</button>
+            <button type="button" class="dd-period-btn" data-period="30d" aria-pressed="false">Last 30 days</button>
+            <button type="button" class="dd-period-btn" data-period="90d" aria-pressed="false">Last 90 days</button>
+            <button type="button" class="dd-period-btn" data-period="12m" aria-pressed="false">Last 12 months</button>
+            <button type="button" class="dd-period-btn" data-period="custom" aria-pressed="false">Custom</button>
+          </div>
+          <label class="dd-period-compare"><input type="checkbox" data-testid="period-compare" disabled /><span>Compare to previous period</span></label>
+          <div class="dd-period-custom" data-testid="period-custom" hidden>
+            <label class="dd-period-field">From<input type="date" id="period-from" data-testid="period-from" /></label>
+            <label class="dd-period-field">To<input type="date" id="period-to" data-testid="period-to" /></label>
+            <button type="button" class="dd-period-apply" data-testid="period-apply">Apply</button>
+          </div>
+          <p class="dd-period-error" role="alert" data-testid="period-error" hidden></p>
+        </div>
         <div id="dashboards" class="wh-dashboards" data-testid="dashboards"></div>
       </section>
 
@@ -51,6 +70,7 @@
   <script src="js/escape.js"></script>
   <script src="js/time_format.js"></script>
   <script src="js/charts.js"></script>
+  <script src="js/period.js"></script>
   <script src="js/warehouse.js"></script>
   <script src="js/drilldown.js"></script>
   <script src="js/arrange.js"></script>
@@ -60,9 +80,13 @@
        deployed (e.g. local dev), this 404s harmlessly and no panel is shown. -->
   <script src="/assistant/panel.js" defer></script>
   <script>window.addEventListener('DOMContentLoaded', function () {
+    Period.init();
     Warehouse.init();
     Drilldown.init();
     Arrange.init();
+    // The period bar's window or compare change re-reads every tile
+    // against the window it shows.
+    Period.onChange(() => Warehouse.reloadCharts());
   });</script>
   <!-- Deep-link handler: focuses a view from ?item= / ?panel= on load (assistant navigation). -->
   <script src="js/deeplink.js"></script>
