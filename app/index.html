@@ -74,6 +74,7 @@
   <script src="js/warehouse.js"></script>
   <script src="js/drilldown.js"></script>
   <script src="js/arrange.js"></script>
+  <script src="js/dashboard_manage.js"></script>
   <script src="js/shell.js"></script>
   <!-- AI assistant panel (Phase 1). Served same-origin under /assistant/ by nginx (see nginx.conf),
        so this is a relative path with no host/topology baked in. When the assistant service is not
@@ -84,6 +85,7 @@
     Warehouse.init();
     Drilldown.init();
     Arrange.init();
+    DashboardManage.init();
     // The period bar's window or compare change re-reads every tile
     // against the window it shows.
     Period.onChange(() => Warehouse.reloadCharts());

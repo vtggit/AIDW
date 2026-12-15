@@ -526,6 +526,40 @@
         align-self: center;
         font-size: 0.8125rem;
     }
+
+    /* The admin's "New dashboard" button joins the header beside the
+     * title: the title and the button share the first row, the
+     * subtitle spans under both, and the bar keeps the right column
+     * across both rows.  The tightened vertical padding holds the
+     * header's height where the button's touch minimum would grow it,
+     * so the grid and the pane stand where they stood before. */
+    .aidw-main-header:has(> .dd-period-bar):has(> .dd-new-dash-btn) {
+        grid-template-columns: auto minmax(12rem, 1fr) auto;
+        padding-top: var(--space-2);
+        padding-bottom: var(--space-2);
+    }
+
+    .aidw-main-header:has(> .dd-period-bar):has(> .dd-new-dash-btn) .aidw-page-title {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .aidw-main-header:has(> .dd-period-bar):has(> .dd-new-dash-btn) .dd-new-dash-btn {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: start;
+        align-self: center;
+    }
+
+    .aidw-main-header:has(> .dd-period-bar):has(> .dd-new-dash-btn) .aidw-page-subtitle {
+        grid-column: 1 / 3;
+        grid-row: 2;
+    }
+
+    .aidw-main-header:has(> .dd-period-bar):has(> .dd-new-dash-btn) > .dd-period-bar {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+    }
 }
 
 /* --- Narrow screens (900 px and below): the pane stacks under the grid -- */
@@ -708,4 +742,99 @@
     body[data-aidw-page="dashboards"] main.wh-main {
         overflow-x: clip;
     }
+}
+
+/* --- Dashboard management (the admin's create, rename, delete) -----------
+ *
+ * The "New dashboard" button (js/dashboard_manage.js) stands in the
+ * page header for an admin alone; its create form stands at the head
+ * of the grid, and each card's head carries the Rename and Delete
+ * beside its Arrange tiles.  Every interactive control keeps the
+ * touch minimum, and the forms and the confirmation are token-spaced
+ * cards: labels above their full-width inputs, the buttons under
+ * them, the server's refusal in the risk colour.
+ */
+
+.dd-new-dash-btn {
+    min-height: var(--touch-min);
+    font-size: 0.875rem;
+}
+
+/* The card head's admin controls: one group at the head's right, the
+ * name at its left; the buttons keep the touch minimum, and the group
+ * wraps under the name where the card runs narrow. */
+.dash-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.dash-head-btn {
+    min-height: var(--touch-min);
+    font-size: 0.875rem;
+}
+
+.dash-manage-form,
+.dash-manage-confirm {
+    padding: var(--space-3);
+    margin: var(--space-2) 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+}
+
+.dash-manage-field {
+    display: block;
+    margin: 0 0 var(--space-2);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-ink-secondary);
+}
+
+.dash-manage-field input[type="text"] {
+    display: block;
+    width: 100%;
+    min-height: var(--touch-min);
+    margin-top: var(--space-1);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.dash-manage-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.dash-manage-btn {
+    min-height: var(--touch-min);
+}
+
+.dash-manage-confirm-text {
+    margin: 0 0 var(--space-2);
+    font-size: 0.875rem;
+    color: var(--color-ink);
+    overflow-wrap: anywhere;
+}
+
+.dash-manage-error {
+    margin: var(--space-2) 0 0;
+    font-size: 0.8125rem;
+    color: var(--color-risk);
+    overflow-wrap: anywhere;
+}
+
+/* The error line stands only while a refusal has a message to show. */
+.dash-manage-error:empty,
+.dash-manage-error[hidden] {
+    display: none;
 }
