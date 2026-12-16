@@ -11,14 +11,18 @@
  * "1", its rows). A press acts at once on the tile's own node — the tile
  * changes places with its neighbour, or is one column or one row larger or
  * smaller — and the pressed button stays where it is, keeping the focus. A
- * per-tile status line (role "status", read out but not shown) says where the
- * tile stands now.
+ * per-tile status line (role "status", read out but not shown) says where
+ * the tile stands now, every standing in a part of its own so the CSS can
+ * drop the parts there is no room for. A width a tile stands at below the
+ * step's minimum keeps that number — readout, status line and Save all
+ * hold it — until a step is pressed, which brings it into the step's range.
  *
  * While the mode is on the tiles stand in their order: a tile that had a
  * start column loses it the moment the mode starts. A click in a tile opens
  * no details, and its title is inert. Where the tiles do not stand on the
- * dashboard's columns (a card of 56 rem or less) the width is not offered; at
- * 900 px and below, where each tile takes a whole row, only the place is.
+ * dashboard's columns (a card of 56 rem or less) the grid resets every
+ * placement, so neither the width nor the height is offered; at 900 px and
+ * below, where each tile takes a whole row, only the place is.
  *
  * The header's button gives way to a bar — sticky, so it stays in view while
  * the tiles scroll — that says everyone will see the dashboard like this,
@@ -69,9 +73,12 @@ const Arrange = {
         // connected, so they never look like a re-render.
         const observer = new MutationObserver(() => this._onGridMutated());
         observer.observe(grid, { childList: true, subtree: true });
-        // A resize may cross the breakpoints the mode offers its steps at.
+        // A resize may cross the breakpoints the mode offers its steps at,
+        // and changes what the bar has to clear at its top.
         window.addEventListener('resize', () => {
-            if (this._active) this._refreshAll();
+            if (!this._active) return;
+            this._syncBarTop();
+            this._refreshAll();
         });
     },
 
@@ -138,6 +145,7 @@ const Arrange = {
         card.insertBefore(bar, itemsEl);
         this._bar = bar;
         this._alert = bar.querySelector('.wh-arrange-alert');
+        this._syncBarTop();
         this._active = true;
         this._refreshAll();
         bar.focus();
@@ -247,13 +255,24 @@ const Arrange = {
         alert.setAttribute('data-testid', 'arrange-alert');
 
         bar.append(note, actions, alert);
-        // On a narrow screen the page itself scrolls under the sticky top
-        // bar: stand just below it.
-        const topbar = document.querySelector('.aidw-sidebar');
-        if (topbar && window.matchMedia('(max-width: 900px)').matches) {
-            bar.style.top = Math.ceil(topbar.getBoundingClientRect().height) + 'px';
-        }
         return bar;
+    },
+
+    /**
+     * Where the mode's bar sticks. On a narrow screen the page itself
+     * scrolls, under the shell's sticky top bar, so the mode's bar stands
+     * just below that bar; at a wider screen the grid pane is the scroll box
+     * and nothing stands above the mode's bar. The top bar's height belongs
+     * to the width the page is laid out at now, so it is measured again on
+     * every viewport change rather than only when the bar is drawn.
+     */
+    _syncBarTop() {
+        if (!this._bar || !this._bar.isConnected) return;
+        const topbar = document.querySelector('.aidw-sidebar');
+        const clear = (topbar && window.matchMedia('(max-width: 900px)').matches)
+            ? Math.ceil(topbar.getBoundingClientRect().height)
+            : 0;
+        this._bar.style.top = clear ? clear + 'px' : '';
     },
 
     // ---- what a press does ---------------------------------------------------
@@ -315,8 +334,8 @@ const Arrange = {
         if (!this._active) return;
         for (const tile of this._tiles) {
             // The offered steps are the ones the CSS still shows: where the
-            // tiles do not stand on the dashboard's columns the width is not
-            // offered; at 900 px and below neither the width nor the height.
+            // tiles stand in tracks that reset their placements — the narrow
+            // card, the narrow page — only the place is offered.
             tile.offered.width = getComputedStyle(tile.steps.width.row).display !== 'none';
             tile.offered.height = getComputedStyle(tile.steps.height.row).display !== 'none';
             this._refreshTile(tile);
@@ -332,7 +351,10 @@ const Arrange = {
         place.val.textContent = (index + 1) + ' of ' + count;
 
         const minW = this._minWidth();
-        tile.colSpan = Math.min(this._columns, Math.max(minW, tile.colSpan));
+        // Only a width past the last column is brought back: one the tile
+        // stands at below the step's minimum keeps its number, so the
+        // readout, the status line and Save all say where it really stands.
+        tile.colSpan = Math.min(this._columns, tile.colSpan);
         tile.steps.width.a.setAttribute('aria-disabled', String(tile.colSpan <= minW));
         tile.steps.width.b.setAttribute('aria-disabled', String(tile.colSpan >= this._columns));
         tile.steps.width.val.textContent = tile.colSpan + ' of ' + this._columns;
@@ -342,10 +364,20 @@ const Arrange = {
         tile.steps.height.b.setAttribute('aria-disabled', String(tile.rowSpan >= 6));
         tile.steps.height.val.textContent = String(tile.rowSpan);
 
-        const parts = ['Place ' + (index + 1) + ' of ' + count];
-        if (tile.offered.width) parts.push('Width ' + tile.colSpan + ' of ' + this._columns);
-        if (tile.offered.height) parts.push('Height ' + tile.rowSpan);
-        tile.statusEl.textContent = tile.title + ': ' + parts.join(', ');
+        // Every standing is a part of its own with its separator inside
+        // it, so the narrow-card CSS can hide the width and height parts
+        // with the steps they belong to and leave the place readable.
+        const parts = [['place', 'Place ' + (index + 1) + ' of ' + count]];
+        if (tile.offered.width) parts.push(['width', 'Width ' + tile.colSpan + ' of ' + this._columns]);
+        if (tile.offered.height) parts.push(['height', 'Height ' + tile.rowSpan]);
+        tile.statusEl.textContent = tile.title + ': ';
+        parts.forEach((part, n) => {
+            const el = document.createElement('span');
+            el.className = 'wh-arrange-part';
+            el.dataset.part = part[0];
+            el.textContent = (n ? ', ' : '') + part[1];
+            tile.statusEl.appendChild(el);
+        });
     },
 
     // A width runs from a sixth of the columns to all of them.

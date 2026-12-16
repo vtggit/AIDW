@@ -589,8 +589,9 @@
  * press changes the tile's own node in place — no redraw, no re-read — so
  * the pressed button keeps the focus. Where the tiles do not stand on the
  * dashboard's columns (the card under 56 rem, as beside the open pane) the
- * width step is not offered; at the 900 px narrow breakpoint, where each
- * tile takes a whole row, only the place step stands.
+ * tracks reset every placement, so neither the width nor the height step is
+ * offered; at the 900 px narrow breakpoint, where each tile takes a whole
+ * row, only the place step stands.
  */
 
 /* The dashboard's headline row: the name, and — for an admin, on a
@@ -612,8 +613,8 @@
 /* The mode's bar: sticky, so it stays in view while the tiles scroll
  * under it. On a desktop screen the grid scrolls on its own and the bar
  * sticks to its top; at 900 px and below the page itself scrolls, under
- * the shell's sticky top bar, which the bar's inline top offset clears
- * (js/arrange.js). */
+ * the shell's sticky top bar, whose height the bar's inline top offset
+ * holds to as the viewport changes (js/arrange.js). */
 .wh-arrange-bar {
     position: sticky;
     top: 0;
@@ -719,9 +720,19 @@
 /* The steps stand only where their placement can be expressed. */
 
 /* Where the tiles no longer stand on the dashboard's columns (the card
-   under 56 rem), a width says nothing: the width step is not offered. */
+   under 56 rem) the grid drops to two tracks and resets every placement,
+   of columns and of rows alike: neither a width nor a height says anything
+   there, so neither step is offered and the status line names neither. */
 @container wh-dash (max-width: 56rem) {
-    .wh-arrange-step[data-step="width"] {
+    .wh-arrange-step[data-step="width"],
+    .wh-arrange-step[data-step="height"] {
+        display: none;
+    }
+
+    /* The status line drops the same two standings: it names each in a
+       part of its own, addressable as the step rows are. */
+    .wh-arrange-status [data-part="width"],
+    .wh-arrange-status [data-part="height"] {
         display: none;
     }
 }
@@ -734,10 +745,21 @@
         display: none;
     }
 
-    /* The bar sticks to the page's top, so the page must be its scroll
-       box: an ancestor whose overflow computes to a scroll box would
-       swallow the stick. `clip` clips as `hidden` does, without
-       becoming one — sideways overflow of the page is gone either way. */
+    .wh-arrange-status [data-part="width"],
+    .wh-arrange-status [data-part="height"] {
+        display: none;
+    }
+
+    /* The shell's top bar and the mode's bar both stick while the page
+       scrolls, and a stick is measured against the nearest scroll box: an
+       ancestor whose overflow computes to one swallows the stick, so the
+       bars would scroll away with the tiles. `clip` clips as `hidden` does
+       — the page still carries no sideways scroll — without becoming one,
+       and so keeps both bars where they stand. */
+    body[data-aidw-page="dashboards"] .aidw-shell {
+        overflow: clip;
+    }
+
     body[data-aidw-page="dashboards"] .aidw-main,
     body[data-aidw-page="dashboards"] main.wh-main {
         overflow-x: clip;
