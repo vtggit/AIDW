@@ -7,11 +7,13 @@
 // the clock fixed by Playwright's clock at 2026-10-13 12:00 UTC and
 // proves, in the Load sequences run history and the Ingestion runs:
 //   AC-1  a failed sequence run started at 07:30:00 and finished at
-//         07:30:42 shows "took 42 s"; a failed Ingestion run shows the
-//         same "took 42 s" for the same span; a completed run still
-//         shows its duration ("took 5 min 30 s") in both tools; a
-//         failed run with no finish time shows no duration in either
-//         tool; a running run still shows "running for" its age with
+//         07:30:42 shows "took 42 s"; a failed Ingestion run's Took
+//         cell reads "42 s" for the same span; a completed run still
+//         shows its duration — "took 5 min 30 s" in the sequences
+//         history and "5 min 30 s" in the Ingestion Took cell; a
+//         failed run with no finish time shows no duration in the
+//         sequences history, and the Ingestion Took cell reads an em
+//         dash; a running run still shows "running for" its age with
 //         no "took" anywhere in the row.  The "running for" and
 //         "waiting for" ages are otherwise unchanged.
 
@@ -296,20 +298,22 @@ test('issue814 freeform', async ({ page }) => {
   await pipelineRow.click();
   await expect(page.locator('[data-testid="ingestion-runs"] [data-testid="ingestion-run-row"]')).toHaveCount(3);
 
-  // The failed run with both stamps: "took 42 s", whatever its status.
+  // The failed run with both stamps: the Took cell reads "42 s",
+  // whatever its status.
   const ingFailedRow = page.locator('[data-testid="ingestion-run-row"][data-id="ing-814-failed"]');
   await expect(ingFailedRow.locator('[data-testid="ingestion-run-status"]')).toHaveText('failed');
-  await expect(ingFailedRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('took 42 s');
+  await expect(ingFailedRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('42 s');
 
   // The completed run still shows its duration.
   const ingDoneRow = page.locator('[data-testid="ingestion-run-row"][data-id="ing-814-completed"]');
   await expect(ingDoneRow.locator('[data-testid="ingestion-run-status"]')).toHaveText('completed');
-  await expect(ingDoneRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('took 5 min 30 s');
+  await expect(ingDoneRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('5 min 30 s');
 
-  // The failed run without a finish time: no duration, no "took".
+  // The failed run without a finish time: the Took cell reads an em
+  // dash, where it once had no duration cell — and no "took".
   const ingFailedOpenRow = page.locator('[data-testid="ingestion-run-row"][data-id="ing-814-failed-open"]');
   await expect(ingFailedOpenRow.locator('[data-testid="ingestion-run-status"]')).toHaveText('failed');
-  await expect(ingFailedOpenRow.locator('[data-testid="ingestion-run-duration"]')).toHaveCount(0);
+  await expect(ingFailedOpenRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('\u2014');
   await expect(ingFailedOpenRow).not.toContainText('took');
 
   // The Ingestion tool fits 1440x900: the document does not scroll.

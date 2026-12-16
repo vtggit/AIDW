@@ -5,10 +5,12 @@
  *   • the pipeline region (#ingestion-pipeline-table-wrap, on top, about
  *     three fifths of the tool's height): the pipeline table's header row
  *     pins to the top of the region while its rows scroll under it
- *   • the runs region (#ingestion-runs, under it): the chosen pipeline's
- *     runs scroll on their own, under the fixed "Pipeline runs" heading
- *     that sits above the region in studio.html (the panel script
- *     replaces the region's content, so the heading lives outside it)
+ *   • the runs region (#ingestion-runs, under it): the chosen
+ *     pipeline's runs table scrolls on its own, its header row pinned
+ *     to the top of the region, under the fixed "Pipeline runs"
+ *     heading that sits above the region in studio.html (the panel
+ *     script replaces the region's content, so the heading lives
+ *     outside it)
  *
  * On a desktop screen (901 px and up) the tool fits the window: the
  * document and the main region do not scroll — only the two regions do.
@@ -23,8 +25,8 @@
  * 960 px column it has.
  *
  * At 900 px and below the regions stack at their natural height and the
- * page scrolls vertically (never sideways); the table scrolls sideways
- * inside the pipeline region when it is wider than the region.
+ * page scrolls vertically (never sideways); each table scrolls
+ * sideways inside its own region when it is wider than the region.
  *
  * Colours, radii and spacing come from app/css/tokens.css — no raw
  * colour values.
@@ -170,35 +172,46 @@
     color: var(--color-ink);
 }
 
+/* On a narrow screen the runs table scrolls sideways inside the
+ * region (overflow: auto, never the page); and with no top padding
+ * the region's pinned header row meets the region's top edge, so no
+ * run shows above it. */
 #ingestion-runs {
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: auto;
     background: var(--color-surface);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
-    padding: var(--space-2) var(--space-4);
+    padding: 0 var(--space-4) var(--space-2);
     font-size: 0.875rem;
     color: var(--color-ink-secondary);
 }
 
-.wh-ingestion-run-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-4);
-    min-width: 0;
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid var(--color-border-subtle);
+/* The runs table's counts line up down each column: the Read,
+ * Written and Suppressed cells sit right-aligned in the mono face
+ * with tabular figures, so equal counts end at the same place; each
+ * completeness note takes a line of its own; and a run's error
+ * detail sits flush under its row's cells. */
+.wh-ingestion-runs-table th.is-num,
+.wh-ingestion-runs-table td.is-num {
+    text-align: right;
+}
+
+.wh-ingestion-runs-table td.is-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--color-ink);
 }
 
-.wh-ingestion-run-row > * {
-    min-width: 0;
-    overflow-wrap: anywhere;
+.wh-ingestion-run-notes > span {
+    display: block;
 }
 
-.wh-ingestion-run-error {
-    margin: 0 0 var(--space-2) var(--space-5);
+.wh-ingestion-run-row.has-error > td {
+    border-bottom: none;
+}
+
+.wh-ingestion-runs-table td.wh-ingestion-run-error {
+    padding-top: 0;
     color: var(--color-risk);
     font-size: 0.8125rem;
     white-space: pre-wrap;

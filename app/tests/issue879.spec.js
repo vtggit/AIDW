@@ -15,8 +15,9 @@
 //   AC-1  after selecting the pipeline, the capped run shows the cap
 //         note with its exact text and no skipped note; the run that
 //         skipped three keyless rows shows "Skipped (no key): 3" and
-//         no cap note; the other two runs show neither note; all four
-//         still show Read: 600, Written: 597 and Suppressed: 0
+//         no cap note; the other two runs show neither note; and all
+//         four still read 600, 597 and 0 in Read, Written and
+//         Suppressed
 
 const { test, expect } = require('@playwright/test');
 
@@ -220,8 +221,8 @@ test('issue879 freeform', async ({ page }) => {
 
   // All four runs keep the Read, Written and Suppressed counts.
   for (let i = 0; i < rows.length; i++) {
-    await expect(rows[i].locator('[data-testid="ingestion-run-read"]')).toHaveText('Read: 600');
-    await expect(rows[i].locator('[data-testid="ingestion-run-written"]')).toHaveText('Written: 597');
-    await expect(rows[i].locator('[data-testid="ingestion-run-suppressed"]')).toHaveText('Suppressed: 0');
+    await expect(rows[i].locator('[data-testid="ingestion-run-read"]')).toHaveText('600');
+    await expect(rows[i].locator('[data-testid="ingestion-run-written"]')).toHaveText('597');
+    await expect(rows[i].locator('[data-testid="ingestion-run-suppressed"]')).toHaveText('0');
   }
 });
