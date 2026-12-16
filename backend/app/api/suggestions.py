@@ -9,6 +9,7 @@ from app.dashboard.service import accept_suggestion, dismiss_suggestion
 from app.models.dashboard_items import DashboardItemResponse
 from app.models.suggestions import (
     SuggestionCreate,
+    SuggestionOutcomes,
     SuggestionResponse,
     SuggestionUpdate,
 )
@@ -16,6 +17,7 @@ from app.repositories.suggestions_postgres_repository import (
     SuggestionPostgresRepository,
 )
 from app.services.suggestions_service import SuggestionService
+from app.suggestion.outcomes import suggestion_outcomes
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
 
@@ -33,6 +35,16 @@ def list_suggestions(
     service: SuggestionService = Depends(get_service),
 ):
     return service.list_suggestions()
+
+
+@router.get("/outcomes", response_model=SuggestionOutcomes)
+def get_suggestion_outcomes(
+    _user: AuthUser = Depends(require_authenticated_user),
+):
+    """What became of the suggestions, per kind — open to any signed-in user, as the
+    list is. Registered ahead of the ``{entity_id}`` routes, so "outcomes" is never
+    read as a suggestion id."""
+    return suggestion_outcomes()
 
 
 @router.post("", response_model=SuggestionResponse, status_code=status.HTTP_201_CREATED)
