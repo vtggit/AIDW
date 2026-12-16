@@ -9,11 +9,14 @@
  *     create that answers with no source object is refused at the first step —
  *     then refreshes the whole app (the inbox and PII panels populate from
  *     discovery's side effects).
- *     A submit with a blank name or endpoint posts nothing: one alert
- *     directly after the form says which field is missing, the missing
- *     fields carry the invalid mark pointing at it, and the focus lands
- *     on the first missing field; a value typed into a marked field lifts
- *     its marks, and the last one to lift takes the alert with it.
+ *     A refused submit posts nothing: one alert directly after the form
+ *     says what is wrong — which field is blank, or that the endpoint is
+ *     not a web address — the refused fields carry the invalid mark
+ *     pointing at it, and the focus lands on the first field needing a
+ *     value (the endpoint when only its address is malformed); a value
+ *     typed into a marked field lifts its marks, and the last one to lift
+ *     takes the alert with it.  An accepted endpoint reaches the
+ *     connection as typed, without its outer spaces.
  *     The form stays at the top of the tool; it is admin-only (data-requires-role)
  *     and leaves the DOM for a non-admin.
  *   • List — every registered source in ONE line: name, type badge, endpoint,
@@ -67,7 +70,8 @@ const Sources = {
                 if (submit) submit.remove();
             } else {
                 // The browser's validation UI must not speak for the form:
-                // a blank submit gets the form's own one-line alert.
+                // a blank submit, and an endpoint that is not a web
+                // address, get the form's own one-line alert.
                 form.noValidate = true;
                 form.addEventListener('submit', (e) => this._onSubmit(e));
                 form.addEventListener('input', (e) => this._onFieldInput(e));
@@ -272,17 +276,54 @@ const Sources = {
         line.textContent = (!name && !endpoint)
             ? 'Enter a source name and an endpoint URL.'
             : (!name ? 'Enter a source name.' : 'Enter an endpoint URL.');
-        for (const [input, missing] of [[nameEl, !name], [endpointEl, !endpoint]]) {
-            if (!input) continue;
-            if (missing) {
-                input.setAttribute('aria-invalid', 'true');
-                input.setAttribute('aria-describedby', 'source-form-error');
-            } else {
-                input.removeAttribute('aria-invalid');
-                input.removeAttribute('aria-describedby');
-            }
-        }
+        this._markField(nameEl, !name);
+        this._markField(endpointEl, !endpoint);
         (name ? endpointEl : nameEl).focus();
+    },
+
+    /**
+     * The endpoint that is not a web address: the form's line says so, the
+     * endpoint alone carries the invalid mark and described-by — the name
+     * holds a value, so it keeps neither — and the focus lands on the
+     * endpoint.
+     */
+    _showEndpointAddressError(nameEl, endpointEl) {
+        const line = this._formErrorLine();
+        if (!line) return;
+        line.textContent = 'Enter the endpoint URL as a web address that starts with https:// or http://.';
+        this._markField(nameEl, false);
+        this._markField(endpointEl, true);
+        endpointEl.focus();
+    },
+
+    /** The invalid mark pointing at the form's alert line: on a refused
+     *  field, off the fields it no longer concerns. */
+    _markField(input, isInvalid) {
+        if (!input) return;
+        if (isInvalid) {
+            input.setAttribute('aria-invalid', 'true');
+            input.setAttribute('aria-describedby', 'source-form-error');
+        } else {
+            input.removeAttribute('aria-invalid');
+            input.removeAttribute('aria-describedby');
+        }
+    },
+
+    /**
+     * The endpoint the form accepts: an absolute URL whose scheme is http
+     * or https, in any case, and which has a host.  A bare host, a
+     * relative or protocol-relative reference and any other scheme fail
+     * here; the parsing is on the trimmed value.
+     */
+    _isWebAddress(endpoint) {
+        let url;
+        try {
+            url = new URL(endpoint);
+        } catch (err) {
+            return false;
+        }
+        const scheme = url.protocol.toLowerCase();
+        return (scheme === 'http:' || scheme === 'https:') && url.host !== '';
     },
 
     /** Remove the form's validation line, if it is there. */
@@ -336,6 +377,10 @@ const Sources = {
         const endpoint = endpointEl.value.trim();
         if (!name || !endpoint) {
             this._showFormError(nameEl, endpointEl, name, endpoint);
+            return;
+        }
+        if (!this._isWebAddress(endpoint)) {
+            this._showEndpointAddressError(nameEl, endpointEl);
             return;
         }
         this._clearFormError();
