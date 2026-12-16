@@ -10,7 +10,7 @@ class DashboardCreate(BaseModel):
 
     description: str | None = Field(default=None)
 
-    name: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=255)
 
 
 class DashboardUpdate(BaseModel):
@@ -24,7 +24,7 @@ class DashboardUpdate(BaseModel):
 
     description: str | None = Field(default=None)
 
-    name: str = Field(default=None, min_length=1)
+    name: str = Field(default=None, min_length=1, max_length=255)
 
 
 class DashboardResponse(BaseModel):

@@ -168,6 +168,39 @@ def create_app() -> FastAPI:
             },
         )
 
+    @application.exception_handler(psycopg2.errors.StringDataRightTruncation)
+    async def string_data_right_truncation_handler(
+        request: Request, exc: psycopg2.errors.StringDataRightTruncation
+    ):
+        """A value did not fit its column (SQLSTATE 22001) — e.g. past varchar(255).
+
+        That is a bad-input (client) error, so return 422 with the driver's primary
+        message instead of the generic 5xx. More specific than the ``psycopg2.Error``
+        handler below, so Starlette's MRO resolution picks this one.
+        """
+        from app.observability.logging import get_request_id
+
+        request_id = get_request_id()
+        diag = getattr(exc, "diag", None)
+        message = (
+            getattr(diag, "message_primary", None)
+            or "a value was too long for its column"
+        )
+        logger.warning(
+            "value too long during request %s %s — %s request_id=%s",
+            request.method,
+            request.url.path,
+            message,
+            request_id,
+        )
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": f"Invalid value: {message}",
+                "request_id": request_id,
+            },
+        )
+
     @application.exception_handler(psycopg2.Error)
     async def database_error_handler(request: Request, exc: psycopg2.Error):
         """Handle PostgreSQL connection and query errors.

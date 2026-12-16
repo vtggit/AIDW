@@ -14,12 +14,12 @@ class DashboardItemCreate(BaseModel):
 
     dashboard_id: str | None = Field(default=None)
     source_suggestion_id: str | None = Field(default=None)
-    title: str | None = Field(default=None)
+    title: str | None = Field(default=None, max_length=255)
     item_type: str | None = Field(default=None)
     aggregation: str | None = Field(default=None)
     position: int | None = Field(default=None)
 
-    name: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=255)
 
 
 class DashboardItemUpdate(BaseModel):
@@ -33,12 +33,12 @@ class DashboardItemUpdate(BaseModel):
 
     dashboard_id: str | None = Field(default=None)
     source_suggestion_id: str | None = Field(default=None)
-    title: str | None = Field(default=None)
+    title: str | None = Field(default=None, max_length=255)
     item_type: str | None = Field(default=None)
     aggregation: str | None = Field(default=None)
     position: int | None = Field(default=None)
 
-    name: str | None = Field(default=None)
+    name: str | None = Field(default=None, max_length=255)
 
 
 class DashboardItemResponse(BaseModel):

@@ -39,25 +39,29 @@ def test_source_connections_crud(client, admin_headers, user_headers):
     """Full create -> read -> update(PUT) -> list -> delete round-trip; every field persists."""
     r = client.post(
         "/api/source-connections",
-        json={"name": "v1", "endpoint": "v1", "protocol_version": "v1"},
+        json={
+            "name": "v1",
+            "endpoint": "https://v1.example/odata",
+            "protocol_version": "v1",
+        },
         headers=admin_headers,
     )
     assert r.status_code == 201
     created = r.json()
     entity_id = created["id"]
     assert created["name"] == "v1"
-    assert created["endpoint"] == "v1"
+    assert created["endpoint"] == "https://v1.example/odata"
     assert created["protocol_version"] == "v1"
     got = client.get(f"/api/source-connections/{entity_id}", headers=user_headers)
     assert got.status_code == 200 and got.json()["id"] == entity_id
     upd = client.put(
         f"/api/source-connections/{entity_id}",
-        json={"name": "n2", "endpoint": "v2"},
+        json={"name": "n2", "endpoint": "https://v2.example/odata"},
         headers=admin_headers,
     )
     assert upd.status_code == 200
     updated = upd.json()
-    assert updated["name"] == "n2" and updated["endpoint"] == "v2"
+    assert updated["name"] == "n2" and updated["endpoint"] == "https://v2.example/odata"
     listing = client.get("/api/source-connections", headers=user_headers)
     assert any(x["id"] == entity_id for x in listing.json())
     dele = client.delete(f"/api/source-connections/{entity_id}", headers=admin_headers)
