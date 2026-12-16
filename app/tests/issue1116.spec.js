@@ -286,7 +286,10 @@ test('issue1116 freeform', async ({ page }) => {
   ]);
   expect(popDownload.suggestedFilename(), 'the file is named after the title')
     .toBe('q4-freight-north-east.csv');
-  const popCsv = await fs.promises.readFile(await popDownload.path(), 'utf8');
+  const popBytes = await fs.promises.readFile(await popDownload.path());
+  expect(Array.from(popBytes.subarray(0, 3)), 'the file opens with the UTF-8 byte order mark')
+    .toEqual([0xef, 0xbb, 0xbf]);
+  const popCsv = popBytes.subarray(3).toString('utf8');
   expect(popCsv, 'the file is the table, RFC 4180, CRLF line endings')
     .toBe(POP_CSV);
   const popLines = popCsv.split('\r\n');
@@ -343,7 +346,10 @@ test('issue1116 freeform', async ({ page }) => {
   ]);
   expect(hostileDownload.suggestedFilename(), 'the hostile file is named after its title')
     .toBe('hostile-axis.csv');
-  const hostileCsv = await fs.promises.readFile(await hostileDownload.path(), 'utf8');
+  const hostileBytes = await fs.promises.readFile(await hostileDownload.path());
+  expect(Array.from(hostileBytes.subarray(0, 3)), 'the hostile file opens with the mark')
+    .toEqual([0xef, 0xbb, 0xbf]);
+  const hostileCsv = hostileBytes.subarray(3).toString('utf8');
   expect(hostileCsv, 'the hostile header stands behind the apostrophe')
     .toBe(HOSTILE_CSV);
   expect(hostileCsv.split('\r\n')[0], 'the header row')

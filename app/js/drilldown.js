@@ -173,17 +173,39 @@ const Drilldown = {
     return this._csvCell(s, true);
   },
 
+  /** The window part of an exported file's name, from the answer's
+   * `period`: `_<from>_to_<to>` when the read answers on both ends,
+   * `_from_<from>` when it answers on the start alone, `_until_<to>`
+   * when on the end alone, and nothing when it answers on neither — no
+   * `period` at all (the read asked for no window), a null one (the data
+   * holds no date field the window could limit), or an object whose ends
+   * are no text. The ends go into a file name, so the characters a file
+   * name cannot hold drop out. */
+  _csvWindowPart(period) {
+    if (period === null || typeof period !== 'object') return '';
+    const end = (v) => (v === null || v === undefined
+      ? '' : String(v).trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ''));
+    const from = end(period.from);
+    const to = end(period.to);
+    if (from !== '' && to !== '') return `_${from}_to_${to}`;
+    if (from !== '') return `_from_${from}`;
+    if (to !== '') return `_until_${to}`;
+    return '';
+  },
+
   /** The CSV's file name: the title lowercased, every run of the
    * characters outside a-z and 0-9 one hyphen, the edge hyphens trimmed,
-   * the rest capped at 64 characters and .csv on the end — a title that
-   * leaves nothing to name the file stands as dashboard-item.csv. */
-  _csvFilename(title) {
+   * the rest capped at 64 characters — a title that leaves nothing to
+   * name the file stands as dashboard-item.csv — then the window the
+   * answer stands on, whole after the cap, and .csv on the end. */
+  _csvFilename(title, period) {
     const t = (title === null || title === undefined) ? '' : String(title);
     const base = t.toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 64);
-    return `${base === '' ? 'dashboard-item' : base}.csv`;
+    const stem = base === '' ? 'dashboard-item' : base;
+    return `${stem}${this._csvWindowPart(period)}.csv`;
   },
 
   /** The CSV the Export CSV control saves, RFC 4180: the header row the
@@ -200,22 +222,25 @@ const Drilldown = {
 
   /** Save the pane's values as a CSV file named after the title the
    * pane's heading shows — a rename saved into the heading names the
-   * file without a re-read — the bytes as one Blob, one object URL, a
-   * temporary <a download> that stands in the body's string-built DOM
-   * like everything else here, clicks itself and is removed, and the
-   * URL revoked after the click — the browser does the saving, the pane
-   * only hands it the bytes. */
+   * file without a re-read — and after the window the answer stands on:
+   * the CSV behind a UTF-8 byte order mark, the two held as separate
+   * parts of one Blob so a spreadsheet reads the file as UTF-8, one
+   * object URL, a temporary <a download> that stands in the body's
+   * string-built DOM like everything else here, clicks itself and is
+   * removed, and the URL revoked after the click — the browser does the
+   * saving, the pane only hands it the bytes. */
   _exportCsv(d) {
     const item = (d && typeof d === 'object') ? d : {};
     const points = this._seriesPoints(item.series || []);
-    const blob = new Blob([this._buildCsv(item, points)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob(['\uFEFF', this._buildCsv(item, points)],
+      { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const body = document.getElementById('drilldown-body');
     body.insertAdjacentHTML('beforeend', '<a class="dd-csv-link"></a>');
     const link = body.lastElementChild;
     const heading = body.querySelector('h3');
     link.href = url;
-    link.download = this._csvFilename(heading ? heading.textContent : item.title);
+    link.download = this._csvFilename(heading ? heading.textContent : item.title, item.period);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
