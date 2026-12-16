@@ -4,7 +4,8 @@
  * Renders the two halves of the differentiator loop and wires the accept/dismiss actions:
  *   • Inbox     — GET /suggestions, show the 'suggested' ones with Accept / Dismiss buttons;
  *                 an admin's Accept targets the dashboard chosen in the top bar's selector,
- *                 whose GET /dashboards runs in parallel and never blocks the list.
+ *                 whose GET /dashboards runs in parallel, never blocks the list, and fills
+ *                 the selector only when it answers a list.
  *   • Dashboards— GET /dashboards + /dashboard-items, show accepted items grouped by dashboard,
  *                 then fill each item's chart from GET /dashboard-items/{id}/data (sampled,
  *                 suppression-filtered series; SVG drawn in-house, no chart library).
@@ -114,16 +115,20 @@ const Warehouse = {
             el.innerHTML = Warehouse._suggestionsSkeleton();
         }
         // The selector's dashboards read runs in parallel with the inbox's
-        // own read, and its answer — whatever it is — fills the select:
-        // the inbox's render never waits on it, so a refused or broken
-        // read leaves the selector on its default option.
+        // own read, so the inbox's render never waits on it. Only an answer
+        // that is a list fills the select: a read that refuses, that never
+        // answers, or that answers something other than a list leaves the
+        // options and the admin's choice standing, and the next Accept goes
+        // to the dashboard chosen then.
         if (target) {
             const generation = (this._targetGeneration = (this._targetGeneration || 0) + 1);
             ApiClient.get('/dashboards')
                 .catch(() => ({ ok: false }))
                 .then((res) => {
                     if (generation !== this._targetGeneration) return;
-                    this._populateTargetDashboards(res && res.ok ? (res.data || []) : []);
+                    if (res && res.ok && Array.isArray(res.data)) {
+                        this._populateTargetDashboards(res.data);
+                    }
                 });
         }
         const res = await ApiClient.get('/suggestions');
@@ -177,7 +182,7 @@ const Warehouse = {
     },
 
     /**
-     * Fill the select from a dashboards read's answer: the "Default
+     * Fill the select from a dashboards read that answered a list: the "Default
      * dashboard" option first, then one inert option per dashboard (the
      * name, or the id where the name is missing), keeping the current
      * choice when the new list still holds it.
