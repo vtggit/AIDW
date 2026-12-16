@@ -2447,6 +2447,56 @@
         }
       }
     },
+    "/api/suggestions/outcomes": {
+      "get": {
+        "tags": [
+          "suggestions"
+        ],
+        "summary": "Get Suggestion Outcomes",
+        "description": "What became of the suggestions, per kind \u2014 open to any signed-in user, as the\nlist is. Registered ahead of the ``{entity_id}`` routes, so \"outcomes\" is never\nread as a suggestion id.",
+        "operationId": "get_suggestion_outcomes_api_suggestions_outcomes_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionOutcomes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suggestions/{entity_id}": {
       "get": {
         "tags": [
@@ -16438,6 +16488,139 @@
         "type": "object",
         "title": "SuggestionFieldUpdate",
         "description": "Request model for updating a suggestion_field (all fields optional)."
+      },
+      "SuggestionOutcomeCounts": {
+        "properties": {
+          "made": {
+            "type": "integer",
+            "title": "Made",
+            "default": 0
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "default": 0
+          },
+          "stale": {
+            "type": "integer",
+            "title": "Stale",
+            "default": 0
+          },
+          "dismissed": {
+            "type": "integer",
+            "title": "Dismissed",
+            "default": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "title": "Accepted",
+            "default": 0
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept",
+            "default": 0
+          },
+          "changed": {
+            "type": "integer",
+            "title": "Changed",
+            "default": 0
+          },
+          "retitled": {
+            "type": "integer",
+            "title": "Retitled",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "SuggestionOutcomeCounts",
+        "description": "The counts one kind of suggestion reaches: every suggestion made of it, the ones\nopen, stale, dismissed and accepted, and, of the accepted ones, the tiles that kept\nthe suggestion, changed it, or were retitled from it."
+      },
+      "SuggestionOutcomeKind": {
+        "properties": {
+          "made": {
+            "type": "integer",
+            "title": "Made",
+            "default": 0
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "default": 0
+          },
+          "stale": {
+            "type": "integer",
+            "title": "Stale",
+            "default": 0
+          },
+          "dismissed": {
+            "type": "integer",
+            "title": "Dismissed",
+            "default": 0
+          },
+          "accepted": {
+            "type": "integer",
+            "title": "Accepted",
+            "default": 0
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept",
+            "default": 0
+          },
+          "changed": {
+            "type": "integer",
+            "title": "Changed",
+            "default": 0
+          },
+          "retitled": {
+            "type": "integer",
+            "title": "Retitled",
+            "default": 0
+          },
+          "item_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Type"
+          },
+          "aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregation"
+          }
+        },
+        "type": "object",
+        "title": "SuggestionOutcomeKind",
+        "description": "The counts of one kind: the item type and aggregation the kind is made of, a\nnull part for a suggestion that names none."
+      },
+      "SuggestionOutcomes": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionOutcomeKind"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "total": {
+            "$ref": "#/components/schemas/SuggestionOutcomeCounts"
+          }
+        },
+        "type": "object",
+        "title": "SuggestionOutcomes",
+        "description": "What became of the suggestions: the counts per kind, sorted by item type then\naggregation with a null part ahead of any value, and the totals summed over the\nkinds."
       },
       "SuggestionResponse": {
         "properties": {
