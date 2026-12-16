@@ -9,6 +9,19 @@
  * client-side pipeline_id filter stays as a guard, newest started_at
  * first, runs without a started_at last).
  *
+ * The runs stand in a table (a .wh-ingestion-table
+ * .wh-ingestion-runs-table element, data-testid "ingestion-runs-table")
+ * with the columns Status, Trigger, Started, Finished, Took, Read,
+ * Written, Suppressed and Notes, one row per run in the order given.
+ * Started and Finished read their stamp through TimeFormat (the
+ * server's original value in the stamp's title); Took reads the time
+ * between the start and the finish, and Read, Written and Suppressed
+ * read their count with thousands separators; a missing or non-finite
+ * numeric value reads an em dash.  A run's completeness notes stand in
+ * its Notes cell, and a run with an error detail marks its row
+ * has-error and puts the detail in a row of its own right after the
+ * run's row.
+ *
  * An empty list shows the shared empty state in place of the line: one
  * .wh-empty-state element (data-testid "<name>-empty") with a
  * h3.wh-empty-state-title and a p.wh-empty-state-copy whose one
@@ -90,6 +103,10 @@
  */
 'use strict';
 
+// The figure for a count that reads no number (null, a missing value
+// or a non-finite numeric value).
+const EM_DASH = '\u2014';
+
 const Ingestion = {
     // Pipeline ids whose "Run now" request is currently open.  The flag
     // lives here, not on the row's DOM, because a table re-render
@@ -111,10 +128,17 @@ const Ingestion = {
         return String(value);
     },
 
-    /** Count label: null/undefined -> '' (neutral), value -> "Read: 1200". */
-    _countLabel(prefix, value) {
-        if (value === null || value === undefined) return '';
-        return prefix + ': ' + String(value);
+    /** Figure for a count: a finite number reads with thousands
+     *  separators (toLocaleString('en-US'), so 5000 reads "5,000");
+     *  null, a missing value, or a non-finite numeric value (NaN,
+     *  Infinity, -Infinity) reads an em dash; any other value reads
+     *  as text.  Never throws. */
+    _figure(value) {
+        if (value === null || value === undefined) return EM_DASH;
+        if (typeof value === 'number') {
+            return Number.isFinite(value) ? value.toLocaleString('en-US') : EM_DASH;
+        }
+        return String(value);
     },
 
     /** Completeness notes for a run row: a "Stopped at the row cap:
@@ -441,41 +465,62 @@ const Ingestion = {
         return this._text(value);
     },
 
-    /** "took <span>" for a run that carries both a start and a finish
-     *  time and a computable span — whatever its status (completed,
-     *  failed or any other finished status the server sends); ''
-     *  otherwise.  The span is the time between started and finished. */
-    _durationSpan(run) {
-        if (typeof TimeFormat === 'undefined' || TimeFormat === null) return '';
-        const duration = TimeFormat.span(run.started_at, run.finished_at);
-        if (duration === '') return '';
-        return '<span data-testid="ingestion-run-duration">took ' + this._esc(duration) + '</span>';
+    /** The run's took figure: the span TimeFormat.span returns for
+     *  the start and finish ("5 min 30 s"), or an em dash when there
+     *  is no span (a missing or unreadable time, or the finish before
+     *  the start) or TimeFormat is not loaded.  Never throws. */
+    _took(run) {
+        if (typeof TimeFormat === 'undefined' || TimeFormat === null) return EM_DASH;
+        const span = TimeFormat.span(run.started_at, run.finished_at);
+        return span === '' ? EM_DASH : span;
     },
 
+    /** The runs table: one <table class="wh-ingestion-table
+     *  wh-ingestion-runs-table" data-testid="ingestion-runs-table"> —
+     *  a header row of the nine columns (Status, Trigger, Started,
+     *  Finished, Took, Read, Written, Suppressed, Notes; Read, Written
+     *  and Suppressed classed is-num) and one body row per run, in the
+     *  order given.  A run with an error detail marks its row
+     *  has-error and puts the detail in a row of its own
+     *  (wh-ingestion-run-error-row) right after the run's row. */
     _renderRunRows(runs) {
-        let html = '';
+        let html =
+            '<table class="wh-ingestion-table wh-ingestion-runs-table" data-testid="ingestion-runs-table">'
+            + '<thead><tr>'
+            + '<th scope="col">Status</th>'
+            + '<th scope="col">Trigger</th>'
+            + '<th scope="col">Started</th>'
+            + '<th scope="col">Finished</th>'
+            + '<th scope="col">Took</th>'
+            + '<th scope="col" class="is-num">Read</th>'
+            + '<th scope="col" class="is-num">Written</th>'
+            + '<th scope="col" class="is-num">Suppressed</th>'
+            + '<th scope="col">Notes</th>'
+            + '</tr></thead><tbody>';
         for (let i = 0; i < runs.length; i++) {
             const run = runs[i] || {};
             const detail = this._text(run.error_detail);
-            html += '<div class="wh-ingestion-run-row" data-testid="ingestion-run-row" data-id="'
+            html += '<tr class="wh-ingestion-run-row' + (detail !== '' ? ' has-error' : '') + '" data-testid="ingestion-run-row" data-id="'
                 + this._esc(this._text(run.id)) + '">'
-                + '<span data-testid="ingestion-run-status">' + this._esc(this._text(run.status)) + '</span>'
-                + '<span data-testid="ingestion-run-trigger">' + this._esc(this._text(run.trigger)) + '</span>'
-                + '<span data-testid="ingestion-run-started" title="' + this._esc(this._text(run.started_at)) + '">'
-                    + this._esc(this._stamp(run.started_at)) + '</span>'
-                + '<span data-testid="ingestion-run-finished" title="' + this._esc(this._text(run.finished_at)) + '">'
-                    + this._esc(this._stamp(run.finished_at)) + '</span>'
-                + this._durationSpan(run)
-                + '<span data-testid="ingestion-run-read">' + this._esc(this._countLabel('Read', run.rows_read)) + '</span>'
-                + '<span data-testid="ingestion-run-written">' + this._esc(this._countLabel('Written', run.rows_written)) + '</span>'
-                + '<span data-testid="ingestion-run-suppressed">' + this._esc(this._countLabel('Suppressed', run.rows_suppressed)) + '</span>'
-                + this._completenessSpans(run)
-                + '</div>';
+                + '<td data-testid="ingestion-run-status">' + this._esc(this._text(run.status)) + '</td>'
+                + '<td data-testid="ingestion-run-trigger">' + this._esc(this._text(run.trigger)) + '</td>'
+                + '<td data-testid="ingestion-run-started" title="' + this._esc(this._text(run.started_at)) + '">'
+                    + this._esc(this._stamp(run.started_at)) + '</td>'
+                + '<td data-testid="ingestion-run-finished" title="' + this._esc(this._text(run.finished_at)) + '">'
+                    + this._esc(this._stamp(run.finished_at)) + '</td>'
+                + '<td data-testid="ingestion-run-duration">' + this._esc(this._took(run)) + '</td>'
+                + '<td class="is-num" data-testid="ingestion-run-read">' + this._esc(this._figure(run.rows_read)) + '</td>'
+                + '<td class="is-num" data-testid="ingestion-run-written">' + this._esc(this._figure(run.rows_written)) + '</td>'
+                + '<td class="is-num" data-testid="ingestion-run-suppressed">' + this._esc(this._figure(run.rows_suppressed)) + '</td>'
+                + '<td class="wh-ingestion-run-notes" data-testid="ingestion-run-notes">' + this._completenessSpans(run) + '</td>'
+                + '</tr>';
             if (detail !== '') {
-                html += '<div class="wh-ingestion-run-error" data-testid="ingestion-run-error">'
-                    + this._esc(detail) + '</div>';
+                html += '<tr class="wh-ingestion-run-error-row">'
+                    + '<td class="wh-ingestion-run-error" data-testid="ingestion-run-error" colspan="9">'
+                    + this._esc(detail) + '</td></tr>';
             }
         }
+        html += '</tbody></table>';
         return html;
     },
 

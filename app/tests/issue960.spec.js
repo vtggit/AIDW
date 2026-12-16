@@ -285,8 +285,10 @@ test('issue960 freeform', async ({ page }) => {
   await expect(pipeFirst).not.toHaveAttribute('data-selected');
   await expect.poll(() => pathOf(runsUrls[runsUrls.length - 1]), 'the second pipeline\'s runs are requested')
     .toBe('/api/runs?pipeline_id=pipe-960-2');
-  await expect(page.locator('[data-testid="ingestion-runs"]'), 'the second pipeline\'s run rendered')
-    .toContainText('Read: 500');
+  await expect(
+    page.locator('[data-testid="ingestion-runs"] [data-testid="ingestion-run-read"]'),
+    'the second pipeline\'s run rendered'
+  ).toHaveText('500');
 
   // Space on the focused first row: the mark moves to it, its runs are
   // requested, and the key's default action did not scroll the page.
@@ -300,8 +302,10 @@ test('issue960 freeform', async ({ page }) => {
   await expect(pipeSecond).not.toHaveAttribute('aria-selected');
   await expect.poll(() => pathOf(runsUrls[runsUrls.length - 1]), 'the first pipeline\'s runs are requested')
     .toBe('/api/runs?pipeline_id=pipe-960-1');
-  await expect(page.locator('[data-testid="ingestion-runs"]'), 'the first pipeline\'s run rendered')
-    .toContainText('Read: 1000');
+  await expect(
+    page.locator('[data-testid="ingestion-runs"] [data-testid="ingestion-run-read"]'),
+    'the first pipeline\'s run rendered'
+  ).toHaveText('1,000');
 
   // The second row's Enable/Disable toggles the pipeline (PUT, 200) and
   // reloads the table; the redrawn first row is still selected and

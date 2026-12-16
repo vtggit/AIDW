@@ -313,9 +313,9 @@ test('issue692 freeform', async ({ page }) => {
   await expect(runsArea.locator('[data-testid="ingestion-run-trigger"]')).toHaveText('schedule');
   await expect(runsArea.locator('[data-testid="ingestion-run-started"]')).toHaveText('2026-10-01 02:00 UTC');
   await expect(runsArea.locator('[data-testid="ingestion-run-finished"]')).toHaveText('2026-10-01 02:04 UTC');
-  await expect(runsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText('Read: 900');
-  await expect(runsArea.locator('[data-testid="ingestion-run-written"]')).toHaveText('Written: 900');
-  await expect(runsArea.locator('[data-testid="ingestion-run-suppressed"]')).toHaveText('Suppressed: 0');
+  await expect(runsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText('900');
+  await expect(runsArea.locator('[data-testid="ingestion-run-written"]')).toHaveText('900');
+  await expect(runsArea.locator('[data-testid="ingestion-run-suppressed"]')).toHaveText('0');
   await expect(runsArea.locator('[data-testid="ingestion-run-error"]')).toHaveCount(0);
   await expect(runsArea).not.toContainText('2026-09-10T02:00:00');
   await expect(runsArea).not.toContainText('2026-09-20T02:00:00');
@@ -335,9 +335,9 @@ test('issue692 freeform', async ({ page }) => {
     '2026-09-20 02:10 UTC',
     '2026-09-10 02:05 UTC',
   ]);
-  await expect(runsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText(['Read: 120', 'Read: 5000']);
-  await expect(runsArea.locator('[data-testid="ingestion-run-written"]')).toHaveText(['Written: 0', 'Written: 4800']);
-  await expect(runsArea.locator('[data-testid="ingestion-run-suppressed"]')).toHaveText(['Suppressed: 0', 'Suppressed: 200']);
+  await expect(runsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText(['120', '5,000']);
+  await expect(runsArea.locator('[data-testid="ingestion-run-written"]')).toHaveText(['0', '4,800']);
+  await expect(runsArea.locator('[data-testid="ingestion-run-suppressed"]')).toHaveText(['0', '200']);
   await expect(runsArea.locator('[data-testid="ingestion-run-error"]')).toHaveCount(1);
   await expect(runsArea.locator('[data-testid="ingestion-run-error"]')).toHaveText('Connection refused by source');
   await expect(runsArea).not.toContainText('2026-10-01T02:00:00');
@@ -453,10 +453,10 @@ test('issue692 freeform', async ({ page }) => {
     '\u2014',
   ]);
   await expect(ghostRunsArea.locator('[data-testid="ingestion-run-status"]')).toHaveText(['completed', 'running']);
-  // Error detail renders as inert text; null counts render empty.
+  // Error detail renders as inert text; null counts read an em dash.
   await expect(ghostRunsArea.locator('[data-testid="ingestion-run-error"]')).toHaveCount(1);
   await expect(ghostRunsArea.locator('[data-testid="ingestion-run-error"]')).toHaveText('<b onclick=window.__errPwned=1>bold</b>');
-  await expect(ghostRunsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText(['', '']);
+  await expect(ghostRunsArea.locator('[data-testid="ingestion-run-read"]')).toHaveText(['\u2014', '\u2014']);
   await expect(ghostRunsArea.locator('[data-testid="ingestion-run-finished"]')).toHaveText(['\u2014', '\u2014']);
 
   // Nothing executable was injected — the payloads render as text.

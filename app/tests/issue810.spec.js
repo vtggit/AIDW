@@ -27,7 +27,8 @@
 //         start shows "waiting for" plus its age from when it was
 //         created, or no age when that is missing, with no "Invalid
 //         Date", "NaN" or "undefined" anywhere in the list; an
-//         Ingestion run shows both readable stamps and its "took" span;
+//         Ingestion run shows both readable stamps and its took figure
+//         ("5 min 30 s");
 //         a Data retention run shows its readable created stamp; a run
 //         whose start is <img src=x onerror=window.__pwned=1> renders
 //         as inert text (window.__pwned stays undefined); the Load
@@ -392,7 +393,7 @@ test('issue810 freeform', async ({ page }) => {
   await expect(ingRow.locator('[data-testid="ingestion-run-started"]')).toHaveText('2026-10-13 06:00 UTC');
   await expect(ingRow.locator('[data-testid="ingestion-run-started"]')).toHaveAttribute('title', '2026-10-13 06:00:00+00');
   await expect(ingRow.locator('[data-testid="ingestion-run-finished"]')).toHaveText('2026-10-13 06:05 UTC');
-  await expect(ingRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('took 5 min 30 s');
+  await expect(ingRow.locator('[data-testid="ingestion-run-duration"]')).toHaveText('5 min 30 s');
 
   // The Ingestion tool fits 1440x900: the document does not scroll.
   await assertNoDocumentScroll(page, 'Ingestion');
