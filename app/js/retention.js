@@ -60,13 +60,15 @@
  *     (dataset_id is null when scope is "class"), then closes the form and
  *     reloads the policies table; a failure keeps the form open and shows
  *     the response's detail (or "Could not save the policy.").
- *   • a "Cancel" button (data-testid "retention-form-cancel") beside the
- *     form's Save button: pressing it, or Escape anywhere inside the open
- *     form, closes it without sending a request and restores the last
- *     rendered policies list — the table or the empty state — with the
- *     focus back on the edited row's Edit button or, when adding, on Add
- *     policy (and when the edited row is no longer on screen); the
- *     table's own read runs only when no list was rendered yet.
+ *   • a "Cancel" button (data-testid "retention-form-cancel") after the
+ *     form's Save button, in one wrapping row: pressing it, or Escape
+ *     anywhere inside the open form, closes it without sending a request
+ *     and restores the last rendered policies list — the table or the
+ *     empty state — with the focus back on the edited row's Edit button
+ *     or, when adding, on Add policy (and when the edited row is no
+ *     longer on screen).  While no list stands — none rendered yet, or
+ *     the last policies read failed — the table's own read runs first
+ *     and the focus goes there once it answers.
  *   • a "Delete" button (data-requires-role="admin") per policy row;
  *     clicking it replaces the row's actions with "Delete <name>?" plus
  *     "Confirm delete" and "Cancel".  Confirm sends
@@ -78,7 +80,9 @@
  *     (issue #699) that opens the same
  *     data-testid="retention-policy-form" as "Add policy", pre-filled
  *     with the policy's current name, table class, action, retention
- *     period, scope, dataset and enabled state; saving puts
+ *     period, scope, dataset and enabled state — a policy whose dataset
+ *     is not among the loaded datasets keeps it, offered under its raw
+ *     id, so a save cannot move the policy to another dataset; saving puts
  *     PUT /api/retention-policies/<id> with exactly the fields the
  *     create request sends; success closes the form and reloads the
  *     table, a failure keeps it open and shows the same
@@ -460,21 +464,22 @@ const Retention = {
             + datasetOptions + '</select></label></div>'
             + '<div class="wh-retention-field"><label><input type="checkbox"'
             + ' data-testid="retention-form-enabled" checked> Enabled</label></div>'
-            + '<button type="button" data-action="cancel-policy"'
-            + ' data-testid="retention-form-cancel">Cancel</button> '
+            + '<div class="wh-retention-form-actions">'
             + '<button type="submit" data-testid="retention-form-save">Save policy</button>'
+            + '<button type="button" data-action="cancel-policy"'
+            + ' data-testid="retention-form-cancel">Cancel</button>'
+            + '</div>'
             + '</form>'
             + '<div class="wh-retention-form-error" data-testid="retention-form-error" hidden></div>';
     },
 
     /** Pre-fill the add/edit form with the policy's current values
      *  (issue #699): name, table class, action, retention period, scope,
-     *  dataset and enabled state.  The fixed-option selects (table class,
-     *  action) offer the policy's actual value when it is not among their
-     *  options (e.g. a legacy value), so the form stays consistent with
-     *  the policy and a save cannot substitute another value; the other
-     *  selects keep their current choice when the policy's value has no
-     *  matching option (e.g. a deleted dataset). */
+     *  dataset and enabled state.  The table class, the action and the
+     *  dataset offer the policy's own value when no option matches it (a
+     *  legacy value; a dataset that is deleted or whose list is still
+     *  out), so the form shows what the policy holds and a save cannot
+     *  substitute another value. */
     _prefillForm(form, policy) {
         /** Set `select` to `value` when an option matches it.  With
          *  offerMissing, a non-empty value with no matching option is
@@ -512,7 +517,11 @@ const Retention = {
             '[data-testid="retention-form-scope"]',
             policy && policy.scope === 'dataset' ? 'dataset' : 'class'
         );
-        setSelect('[data-testid="retention-form-dataset"]', policy && policy.dataset_id);
+        // The dataset select lists the loaded datasets, which need not hold
+        // the policy's own; offering it under its raw id keeps the form on
+        // that dataset, so saving the rest of the policy cannot silently
+        // move it to another one.
+        setSelect('[data-testid="retention-form-dataset"]', policy && policy.dataset_id, true);
         const enabledInput = form.querySelector('[data-testid="retention-form-enabled"]');
         if (enabledInput) {
             enabledInput.checked = this._enabledBoolean(policy && policy.is_enabled);
@@ -785,8 +794,8 @@ const Retention = {
         // goes to the skeleton.
         let runsForPolicyId = null;
         // The policies list the table last rendered (null before the
-        // first successful read): closing the open form restores it
-        // instead of sending another read.
+        // first successful read and again after a failed one): closing
+        // the open form restores it instead of sending another read.
         let lastPolicies = null;
         // The id of the policy the open form edits (null when adding):
         // closing the form returns the focus to that row's Edit button.
@@ -849,6 +858,11 @@ const Retention = {
             if (seq !== policiesSeq) return null; // a newer read superseded this one
             tableHost.removeAttribute('aria-busy');
             if (!res.ok) {
+                // A failed read leaves no trustworthy list on screen, so
+                // the one the table last drew is forgotten: closing a form
+                // opened from this note reads again instead of redrawing
+                // rows that may no longer exist.
+                lastPolicies = null;
                 showPoliciesError(res);
                 return res;
             }
@@ -949,21 +963,10 @@ const Retention = {
             if (nameInput) nameInput.focus();
         };
 
-        /** Close the open add/edit form without sending a request:
-         *  restore the last rendered policies list (the table or the
-         *  empty state) and return the focus to the edited row's Edit
-         *  button, or to the Add policy button when adding — or when
-         *  the edited row is no longer on screen.  The table's own
-         *  read runs only when no list was rendered yet. */
-        const closeForm = () => {
-            if (!tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
-            const editedId = formPolicyId;
-            if (lastPolicies === null) {
-                reloadTable();
-                return;
-            }
-            tableHost.removeAttribute('aria-busy');
-            renderTable(lastPolicies);
+        /** The focus's home once the add/edit form is closed: the edited
+         *  row's Edit button, or the Add policy button when adding — or
+         *  when that row is not on screen. */
+        const focusFormOpener = (editedId) => {
             let focusTarget = null;
             if (editedId !== null) {
                 const row = tableHost.querySelector(
@@ -978,6 +981,28 @@ const Retention = {
                 focusTarget = tableHost.querySelector('[data-testid="retention-add-policy"]');
             }
             if (focusTarget) focusTarget.focus();
+        };
+
+        /** Close the open add/edit form without sending a request:
+         *  restore the last rendered policies list (the table or the
+         *  empty state) and return the focus to the edited row's Edit
+         *  button, or to the Add policy button when adding — or when
+         *  the edited row is no longer on screen.  While no list stands
+         *  — none rendered yet, or the last policies read failed — the
+         *  table's own read runs first and the focus goes there once it
+         *  answers; an answer a newer read superseded leaves the region,
+         *  and the focus, to that read. */
+        const closeForm = async () => {
+            if (!tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
+            const editedId = formPolicyId;
+            if (lastPolicies === null) {
+                // null: a newer read owns the region, so it draws and focuses.
+                if ((await reloadTable()) === null) return;
+            } else {
+                tableHost.removeAttribute('aria-busy');
+                renderTable(lastPolicies);
+            }
+            focusFormOpener(editedId);
         };
 
         const actionsCellOf = (row) =>
@@ -1239,28 +1264,19 @@ const Retention = {
         });
 
         // The late /api/datasets answer: fold its names into
-        // datasetNameById and, when the policies table is on screen,
-        // re-render it so the Dataset column shows the names; the
-        // currently selected row keeps its selection.  The open form,
-        // the skeleton and the error note are never replaced by the
-        // late answer.
+        // datasetNameById and rewrite only the Dataset cell of every row
+        // on screen, so an open row confirmation, the selection, the
+        // typed input and the focus all stay where they are.  The open
+        // form, the skeleton and the error note hold no rows, so the
+        // answer leaves them alone.
         const applyDatasetNames = (names) => {
             names.forEach((name, id) => { datasetNameById.set(id, name); });
-            if (!Array.isArray(lastPolicies) || lastPolicies.length === 0) return;
-            if (tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
-            if (!tableHost.querySelector('[data-testid="retention-policy-row"]')) return;
-            const selected = tableHost.querySelector(
-                '[data-testid="retention-policy-row"][data-selected="true"]'
-            );
-            const selectedId = selected ? selected.getAttribute('data-id') : null;
-            renderTable(lastPolicies);
-            if (selectedId === null) return;
             const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
             for (let i = 0; i < rows.length; i++) {
-                if (rows[i].getAttribute('data-id') === selectedId) {
-                    selectRow(rows[i]);
-                    return;
-                }
+                const cell = rows[i].querySelector('[data-testid="retention-policy-dataset"]');
+                const policy = policyById.get(String(rows[i].getAttribute('data-id')));
+                if (!cell || !policy) continue;
+                cell.textContent = this._datasetLabel(policy.dataset_id, datasetNameById);
             }
         };
 

@@ -254,18 +254,36 @@
     font-size: 0.875rem;
 }
 
-.wh-retention-form button[type="submit"] {
-    align-self: flex-start;
+/* The form's buttons stand in one row that wraps when the screen is
+ * narrow: "Save policy" first, then "Cancel" as a secondary button —
+ * the surface background behind a hairline border instead of the accent
+ * fill, and Save's own touch target, font size and corner radius. */
+.wh-retention-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+}
+
+.wh-retention-form-actions button {
     min-height: var(--touch-min);
     padding: 0 var(--space-5);
     border: 1px solid var(--color-accent);
     border-radius: var(--radius-control);
-    background: var(--color-accent);
-    color: var(--color-accent-contrast);
     font: inherit;
     font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
+}
+
+.wh-retention-form-actions button[type="submit"] {
+    background: var(--color-accent);
+    color: var(--color-accent-contrast);
+}
+
+.wh-retention-form-actions button[type="button"] {
+    border-color: var(--color-border);
+    background: var(--color-surface);
+    color: var(--color-ink);
 }
 
 .wh-retention-form-error {
