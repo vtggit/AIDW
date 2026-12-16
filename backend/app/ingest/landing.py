@@ -115,36 +115,41 @@ def _kept_row_ids(
     )
 
 
-def _period_row_ids(
-    cur: Any,
-    dataset_id: str,
-    period: time_grain.Period,
+# The window over a dated row set (see ``_dated_source``): both ends inclusive, so a row whose
+# field names the first or the last day of the window counts.  It reads the ``day`` column of
+# the single relation it filters, at whatever level that relation sits.
+_WINDOW = " WHERE day BETWEEN %s AND %s"
+
+
+def _dated_source(
+    field: str,
+    source: str,
+    source_params: list[object],
     where_sql: str,
     where_params: list[object],
-) -> tuple[str, ...]:
-    """Landed row ids whose *period* field names a date inside the period's bounds.
+) -> tuple[str, list[object]]:
+    """(from_sql, params): *source*'s rows as ``ip(day, payload)``, ``day`` the date *field* names.
 
-    *where_sql*/*where_params* already carry the dataset scope and the suppression
-    exclusion.  The row is dated by the SQL twin of ``named_date`` over
-    ``period.field``, so the same shapes, clock/calendar checks and MIN_YEAR..MAX_YEAR
-    bounds apply: a placeholder date (0001-01-01) names no day and is left out even
-    when the window's first end is open.  Both ends of the window are inclusive.
+    ``day`` is the SQL twin of ``named_date`` — ``named_date_sql`` over ``strip_text_sql`` of
+    the field — so the same shapes, clock/calendar checks and MIN_YEAR..MAX_YEAR bounds
+    apply, and a text that names no day (a 0001-01-01 placeholder, prose, NULL) answers NULL.
+    A window is then ``_WINDOW`` on a row of this source.
+
+    *source* is the relation to read, aliased ``ip``, with the params it binds —
+    ``ingested_payloads ip`` for the landed rows; *where_sql* with *where_params*, when given,
+    is the predicate that scopes it (the dataset and the suppression exclusion).  The strip is
+    a subquery of its own and ``OFFSET 0`` keeps PostgreSQL from folding it into the
+    expressions that read ``s``, so a row's text is stripped once however often the statement
+    dates it.  The params answer the placeholders in the order the text binds them.
     """
-    first, last = period.bounds()
     day_sql, day_params = time_grain.named_date_sql()
     strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
-    query = (
-        "SELECT id FROM (SELECT rows_.id, " + day_sql + " AS day "
-        "FROM (SELECT ip.id, " + strip_sql + " AS s "
-        "FROM ingested_payloads ip WHERE " + where_sql + ") rows_) per_row "
-        "WHERE day IS NOT NULL AND day >= %s AND day <= %s"
+    scope = f" WHERE {where_sql}" if where_sql else ""
+    from_sql = (
+        f"(SELECT {day_sql} AS day, ip.payload FROM "
+        f"(SELECT ip.payload, {strip_sql} AS s FROM {source}{scope} OFFSET 0) ip) ip"
     )
-    cur.execute(
-        query,
-        [*day_params, period.field, *strip_params, *where_params, first, last],
-    )
-    # A tuple, so the caller's ``ip.id IN %s`` binds it as (…), not ARRAY[…].
-    return tuple(r["id"] for r in cur.fetchall())
+    return from_sql, [*day_params, field, *strip_params, *source_params, *where_params]
 
 
 def aggregate_series(
@@ -194,9 +199,9 @@ def aggregate_series(
     ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
 
     # Placeholder order is TEXTUAL in psycopg2: the bucket query binds
-    # label(dimension) -> agg(measure x3, x6 for avg) -> where(dataset_id, ids), so the
-    # measure params must sit between dimension and the where params — binding
-    # them onto a shared list in build order was run 9's TypeError.
+    # label(dimension) -> agg(measure x4, x8 for avg) -> scope(dataset_id, ids) ->
+    # window(first, last), so the measure params must sit between dimension and the scope
+    # params — binding them onto a shared list in build order was run 9's TypeError.
     where_clauses: list[str] = ["ip.dataset_id = %s"]
     where_params: list[object] = [dataset_id]
 
@@ -213,29 +218,20 @@ def aggregate_series(
 
     where_sql = " AND ".join(where_clauses)
     # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
-    # period.  The buckets and the total span the period too, when one is requested.
-    full_clauses = list(where_clauses)
-    full_params = list(where_params)
+    # period.  The buckets and the total span the period too, when one is requested: the
+    # statement that adds the rows up dates each row by ``period.field``, in the subquery
+    # ``_dated_source`` opens to strip that row's text once — so a window costs the two
+    # dates it binds instead of the ids of the rows it holds.
+    from_sql = f"FROM ingested_payloads ip WHERE {where_sql}"
+    from_params: list[object] = list(where_params)
+    window = ""
+    window_params: list[object] = []
     if period is not None:
-        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
-        if not in_period:
-            cur.execute(
-                "SELECT MAX(ingested_at) AS max_ingested "
-                "FROM ingested_payloads ip WHERE " + where_sql,
-                where_params,
-            )
-            row = cur.fetchone()
-            return {
-                "series": [],
-                "total_rows": 0,
-                "buckets_total": 0,
-                "refreshed_at": (
-                    row["max_ingested"].isoformat() if row["max_ingested"] else None
-                ),
-            }
-        full_clauses.append("ip.id IN %s")
-        full_params.append(in_period)
-    full_sql = " AND ".join(full_clauses)
+        source, from_params = _dated_source(
+            period.field, "ingested_payloads ip", [], where_sql, where_params
+        )
+        from_sql = f"FROM {source}"
+        window, window_params = _WINDOW, list(period.bounds())
 
     case_expr, case_params = _number_case("ip", measure)
     measure_params: list[object] = []
@@ -253,12 +249,14 @@ def aggregate_series(
 
     bucket_query = f"""
         SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
-        FROM ingested_payloads ip
-        WHERE {full_sql}
+        {from_sql}
+        {window}
         GROUP BY label
         ORDER BY val DESC, label ASC
     """
-    cur.execute(bucket_query, [dimension] + measure_params + full_params)
+    cur.execute(
+        bucket_query, [dimension] + measure_params + from_params + window_params
+    )
     buckets = cur.fetchall()
     if agg == "avg":
         # a bucket whose rows hold no number has no average: it leaves the series
@@ -277,8 +275,8 @@ def aggregate_series(
         key=lambda b: (-float(b["val"]) if b["val"] is not None else 0.0, b["label"])
     )
 
-    total_query = f"SELECT COUNT(*) AS n FROM ingested_payloads ip WHERE {full_sql}"
-    cur.execute(total_query, full_params)
+    total_query = f"SELECT COUNT(*) AS n {from_sql}{window}"
+    cur.execute(total_query, from_params + window_params)
     total_rows = cur.fetchone()["n"]
 
     refresh_query = f"SELECT MAX(ingested_at) AS max_ingested FROM ingested_payloads ip WHERE {where_sql}"
@@ -363,26 +361,21 @@ def aggregate_total(
 
     where_sql = " AND ".join(where_clauses)
     # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
-    # period.  The figure spans the period too, when one is requested.
-    full_clauses = list(where_clauses)
-    full_params = list(where_params)
+    # period.  The figure spans the period too, when one is requested: the statement that
+    # adds the rows up dates each row by ``period.field``, in the subquery
+    # ``_dated_source`` opens to strip that row's text once — so a window costs the two
+    # dates it binds instead of the ids of the rows it holds, and a window holding no row is
+    # answered by that same statement.
+    from_sql = f"FROM ingested_payloads ip WHERE {where_sql}"
+    from_params: list[object] = list(where_params)
+    window = ""
+    window_params: list[object] = []
     if period is not None:
-        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
-        if not in_period:
-            cur.execute(
-                "SELECT MAX(ingested_at) AS max_ingested "
-                "FROM ingested_payloads ip WHERE " + where_sql,
-                where_params,
-            )
-            refreshed = cur.fetchone()["max_ingested"]
-            return {
-                "value": 0 if agg == "count" else (0.0 if agg == "sum" else None),
-                "total_rows": 0,
-                "refreshed_at": refreshed.isoformat() if refreshed else None,
-            }
-        full_clauses.append("ip.id IN %s")
-        full_params.append(in_period)
-    full_sql = " AND ".join(full_clauses)
+        source, from_params = _dated_source(
+            period.field, "ingested_payloads ip", [], where_sql, where_params
+        )
+        from_sql = f"FROM {source}"
+        window, window_params = _WINDOW, list(period.bounds())
 
     measure_params: list[object] = []
     if agg == "count":
@@ -394,9 +387,8 @@ def aggregate_total(
         measure_params = case_params
 
     cur.execute(
-        f"SELECT {agg_expr} AS val, COUNT(*) AS n "
-        f"FROM ingested_payloads ip WHERE {full_sql}",
-        measure_params + full_params,
+        f"SELECT {agg_expr} AS val, COUNT(*) AS n {from_sql}{window}",
+        measure_params + from_params + window_params,
     )
     row = cur.fetchone()
     cur.execute(
@@ -438,9 +430,9 @@ def aggregate_time_series(
     landed — so the payloads never leave it; a row naming no date is counted, never
     charted.  A measure is a number when ``aggregate_series`` takes it for one, and only
     then: the same extraction, so the two cannot diverge.
-    With a *period*, only the rows whose field names a date inside its bounds are charted
-    — undated rows excluded, so ``undated_rows`` is 0 — and the axis spans the window's
-    ends, not the rows'.  *refreshed_at* still marks the dataset's newest non-suppressed
+    With a *period*, only the rows its field dates inside its bounds are charted, and the
+    axis spans the window's ends, not the rows'; a window over the charted field leaves no
+    undated row.  *refreshed_at* still marks the dataset's newest non-suppressed
     row, inside or out of the window.
 
     Returns the keys of ``aggregate_series`` — ``series`` (chronological ``[label, value]``
@@ -464,14 +456,10 @@ def aggregate_time_series(
             "undated_rows": 0,
         }
 
-    # Placeholder order is TEXTUAL in psycopg2: day -> number -> strip(field, pattern) ->
-    # where(dataset_id, ids).
-    day_sql, day_params = time_grain.named_date_sql()
     if measure is None:
         num_sql, num_params = "NULL::numeric", []
     else:
-        num_sql, num_params = _number_case("rows_", measure)
-    strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
+        num_sql, num_params = _number_case("ip", measure)
 
     where_sql = "ip.dataset_id = %s"
     where_params: list[object] = [dataset_id]
@@ -479,42 +467,42 @@ def aggregate_time_series(
         where_sql += " AND ip.id IN %s"
         where_params.append(kept)
 
-    # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
-    # period.  The chart spans the period too, when one is requested — pre-filtered to
-    # the in-period rows, so every row it charts names a date and undated_rows is 0.
-    full_where_sql = where_sql
-    full_where_params = list(where_params)
+    # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the period.
+    # The chart spans the period too, when one is requested, in the one statement that adds
+    # the rows up: ``_dated_source`` opens the subquery that strips a row's text once and
+    # dates it by *dimension* for its bucket, and the window keeps the rows that same text
+    # puts inside its bounds — a window over another field narrows the rows by that field's
+    # own text first.  undated_rows is counted over the rows the window leaves, so a date
+    # outside the window is never one of them.
+    source, source_params = _dated_source(
+        dimension, "ingested_payloads ip", [], where_sql, where_params
+    )
+    window = ""
+    window_params: list[object] = []
     if period is not None:
-        in_period = _period_row_ids(cur, dataset_id, period, where_sql, where_params)
-        if not in_period:
-            cur.execute(
-                "SELECT MAX(ingested_at) AS max_ingested "
-                "FROM ingested_payloads ip WHERE " + where_sql,
-                where_params,
+        if period.field == dimension:
+            window, window_params = _WINDOW, list(period.bounds())
+        else:
+            windowed, windowed_params = _dated_source(
+                period.field, "ingested_payloads ip", [], where_sql, where_params
             )
-            refreshed = cur.fetchone()["max_ingested"]
-            return {
-                "series": [],
-                "total_rows": 0,
-                "buckets_total": 0,
-                "refreshed_at": refreshed.isoformat() if refreshed else None,
-                "grain": None,
-                "undated_rows": 0,
-            }
-        full_where_sql = where_sql + " AND ip.id IN %s"
-        full_where_params = where_params + [in_period]
+            source, source_params = _dated_source(
+                dimension,
+                f"(SELECT ip.payload FROM {windowed}{_WINDOW}) ip",
+                [*windowed_params, *period.bounds()],
+                "",
+                [],
+            )
 
+    # Placeholder order is TEXTUAL in psycopg2: number -> dated source (strip, scope) ->
+    # window.
     query = (
         "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
         "COUNT(num) AS num_count "
-        "FROM (SELECT " + day_sql + " AS day, " + num_sql + " AS num "
-        "FROM (SELECT payload, " + strip_sql + " AS s "
-        "FROM ingested_payloads ip WHERE " + full_where_sql + ") rows_) per_row "
-        "GROUP BY day"
+        f"FROM (SELECT ip.day AS day, {num_sql} AS num FROM {source}) per_row"
+        f"{window} GROUP BY day"
     )
-    cur.execute(
-        query, (*day_params, *num_params, dimension, *strip_params, *full_where_params)
-    )
+    cur.execute(query, [*num_params, *source_params, *window_params])
 
     daily: list[tuple[date, int, float, int]] = []
     undated_rows = 0
