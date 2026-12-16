@@ -10174,6 +10174,7 @@
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
             "minLength": 1,
             "title": "Name"
           }
@@ -10245,7 +10246,8 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -10288,6 +10290,7 @@
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
             "minLength": 1,
             "title": "Name"
           }
@@ -10874,7 +10877,8 @@
           "title": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -10918,7 +10922,8 @@
           "name": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -11008,6 +11013,7 @@
           },
           "name": {
             "type": "string",
+            "maxLength": 255,
             "minLength": 1,
             "title": "Name"
           }
@@ -15580,7 +15586,8 @@
           "endpoint": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -15740,7 +15747,8 @@
           "endpoint": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
