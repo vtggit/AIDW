@@ -5,6 +5,16 @@
  * when a policy row is selected, that policy's sweep runs
  * (GET /api/retention-runs, filtered by policy_id, newest created_at first).
  *
+ * The runs stand in a table (a .wh-retention-table
+ * .wh-retention-runs-table element, data-testid "retention-runs-table")
+ * with the columns Run, Trigger, Status, Purged, Anonymized and Ran at,
+ * one row per run in the order given.  Ran at reads its stamp through
+ * TimeFormat (the server's original value in the stamp's title), and
+ * Purged and Anonymized read their count with thousands separators;
+ * a missing count or creation time reads an em dash.  A run with an
+ * error detail marks its row has-error and puts the detail in a row of
+ * its own right after the run's row.
+ *
  * An empty list shows the shared empty state in place of the line: one
  * .wh-empty-state element (data-testid "<name>-empty") with a
  * h3.wh-empty-state-title ("No retention policies yet" or "No runs for
@@ -160,10 +170,16 @@ const Retention = {
         return this._text(value);
     },
 
-    /** Count label: null/undefined -> '' (neutral), value -> "Purged: 1200". */
-    _countLabel(prefix, value) {
-        if (value === null || value === undefined) return '';
-        return prefix + ': ' + String(value);
+    /** Figure for a run's count: a finite number with thousands
+     *  separators (toLocaleString('en-US'), so 1200 reads "1,200");
+     *  null or a missing value an em dash; any other value as text.
+     *  Never throws. */
+    _figure(value) {
+        if (value === null || value === undefined) return '\u2014';
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            return value.toLocaleString('en-US');
+        }
+        return String(value);
     },
 
     /** Normalize a run's created_at to a finite number (newer = larger):
@@ -670,26 +686,43 @@ const Retention = {
         return html;
     },
 
+    /** The runs table: one <table class="wh-retention-table
+     *  wh-retention-runs-table" data-testid="retention-runs-table"> — a
+     *  header row of the six columns (Run, Trigger, Status, Purged,
+     *  Anonymized, Ran at; Purged and Anonymized classed is-num) and one
+     *  body row per run, in the order given.  A run with an error detail
+     *  marks its row has-error and puts the detail in a row of its own
+     *  (wh-retention-run-error-row) right after the run's row. */
     _renderRunRows(runs) {
-        let html = '';
+        let html = '<table class="wh-retention-table wh-retention-runs-table" data-testid="retention-runs-table">';
+        html += '<thead><tr>'
+            + '<th scope="col">Run</th>'
+            + '<th scope="col">Trigger</th>'
+            + '<th scope="col">Status</th>'
+            + '<th scope="col" class="is-num">Purged</th>'
+            + '<th scope="col" class="is-num">Anonymized</th>'
+            + '<th scope="col">Ran at</th>'
+            + '</tr></thead><tbody>';
         for (let i = 0; i < runs.length; i++) {
             const run = runs[i] || {};
             const detail = this._text(run.error_detail);
-            html += '<div class="wh-retention-run-row" data-testid="retention-run-row" data-id="'
+            html += '<tr class="wh-retention-run-row' + (detail !== '' ? ' has-error' : '') + '" data-testid="retention-run-row" data-id="'
                 + this._esc(this._text(run.id)) + '">'
-                + '<span data-testid="retention-run-name">' + this._esc(this._text(run.name)) + '</span>'
-                + '<span data-testid="retention-run-trigger">' + this._esc(this._text(run.trigger)) + '</span>'
-                + '<span data-testid="retention-run-status">' + this._esc(this._text(run.status)) + '</span>'
-                + '<span data-testid="retention-run-purged">' + this._esc(this._countLabel('Purged', run.records_purged)) + '</span>'
-                + '<span data-testid="retention-run-anonymized">' + this._esc(this._countLabel('Anonymized', run.records_anonymized)) + '</span>'
-                + '<span data-testid="retention-run-created" title="' + this._esc(this._text(run.created_at)) + '">'
-                    + this._esc(this._stamp(run.created_at)) + '</span>'
-                + '</div>';
-                if (detail !== '') {
-                    html += '<div class="wh-retention-run-error" data-testid="retention-run-error">'
-                    + this._esc(detail) + '</div>';
-                }
+                + '<td data-testid="retention-run-name">' + this._esc(this._text(run.name)) + '</td>'
+                + '<td data-testid="retention-run-trigger">' + this._esc(this._text(run.trigger)) + '</td>'
+                + '<td data-testid="retention-run-status">' + this._esc(this._text(run.status)) + '</td>'
+                + '<td class="is-num" data-testid="retention-run-purged">' + this._esc(this._figure(run.records_purged)) + '</td>'
+                + '<td class="is-num" data-testid="retention-run-anonymized">' + this._esc(this._figure(run.records_anonymized)) + '</td>'
+                + '<td data-testid="retention-run-created" title="' + this._esc(this._text(run.created_at)) + '">'
+                    + this._esc(this._stamp(run.created_at)) + '</td>'
+                + '</tr>';
+            if (detail !== '') {
+                html += '<tr class="wh-retention-run-error-row">'
+                    + '<td class="wh-retention-run-error" data-testid="retention-run-error" colspan="6">'
+                    + this._esc(detail) + '</td></tr>';
+            }
         }
+        html += '</tbody></table>';
         return html;
     },
 

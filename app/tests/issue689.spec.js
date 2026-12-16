@@ -255,8 +255,8 @@ test('issue689 freeform', async ({ page }) => {
   await expect(runsArea.locator('[data-testid="retention-run-name"]')).toHaveText('Weekly anonymize');
   await expect(runsArea.locator('[data-testid="retention-run-trigger"]')).toHaveText('schedule');
   await expect(runsArea.locator('[data-testid="retention-run-status"]')).toHaveText('completed');
-  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText('Purged: 0');
-  await expect(runsArea.locator('[data-testid="retention-run-anonymized"]')).toHaveText('Anonymized: 42');
+  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText('0');
+  await expect(runsArea.locator('[data-testid="retention-run-anonymized"]')).toHaveText('42');
   await expect(runsArea.locator('[data-testid="retention-run-created"]')).toHaveText('2026-10-01 02:00 UTC');
   await expect(runsArea.locator('[data-testid="retention-run-error"]')).toHaveCount(0);
   await expect(runsArea).not.toContainText('Nightly purge');
@@ -271,7 +271,7 @@ test('issue689 freeform', async ({ page }) => {
   expect(runNames).toEqual(['Manual purge', 'Nightly purge']);
   await expect(runsArea.locator('[data-testid="retention-run-error"]')).toHaveCount(1);
   await expect(runsArea.locator('[data-testid="retention-run-error"]')).toHaveText('Timeout connecting to warehouse');
-  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText(['Purged: 0', 'Purged: 1200']);
+  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText(['0', '1,200']);
   await expect(runsArea).not.toContainText('Weekly anonymize');
 
   // AC-3: the panel=retention deep link lands on the retention tool: it

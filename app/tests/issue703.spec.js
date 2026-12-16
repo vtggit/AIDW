@@ -311,8 +311,8 @@ test('issue703 freeform', async ({ page }) => {
   await expect(runsArea.locator('[data-testid="retention-run-row"]')).toHaveCount(1);
   await expect(runsArea.locator('[data-testid="retention-run-name"]')).toHaveText('Manual sweep (issue703)');
   await expect(runsArea.locator('[data-testid="retention-run-status"]')).toHaveText('succeeded');
-  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText('Purged: 12');
-  await expect(runsArea.locator('[data-testid="retention-run-anonymized"]')).toHaveText('Anonymized: 0');
+  await expect(runsArea.locator('[data-testid="retention-run-purged"]')).toHaveText('12');
+  await expect(runsArea.locator('[data-testid="retention-run-anonymized"]')).toHaveText('0');
 
   // AC-1/AC-2: the anonymize policy's confirmation reads "This
   // anonymizes ..."; its sweep is refused with a 409, which shows the
