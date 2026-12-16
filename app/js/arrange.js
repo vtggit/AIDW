@@ -35,6 +35,14 @@
  * puts back the order and the sizes from before and sends nothing. When the
  * mode ends, the header has its button back, with the focus on it.
  *
+ * What stands to act on the grid while the mode is on asks it first, and a
+ * refusal puts "Save or cancel the arrangement first." in the bar's alert,
+ * moves the focus to the bar and answers true, so the ask acts on nothing:
+ * the other dashboards' management controls (js/dashboard_manage.js), a
+ * tile of another dashboard (js/drilldown.js) and the arrange press of
+ * another dashboard. A save still out is a terminating state, and the mode
+ * answers false there: the ask goes on where the mode is about to end.
+ *
  * A re-render of the grid while the mode is on (a refresh, a list retry)
  * ends it without sending: the unsaved order and size changes are discarded,
  * and when the dashboard remains rendered the header's button stands again,
@@ -90,6 +98,18 @@ const Arrange = {
         return !!card && card.getAttribute('data-id') === this._dashboardId;
     },
 
+    /** The mode's refusal for what stands to act on the grid while it is
+     * on: the bar's alert takes the standing sentence, the focus moves to
+     * the bar, and true comes back, so the ask acts on nothing. False
+     * where the mode is off, and where a save is out — the mode ends with
+     * the save's answer then, and the ask may go. */
+    refuses() {
+        if (!this._active || this._busy) return false;
+        this._alert.textContent = 'Save or cancel the arrangement first.';
+        this._bar.focus();
+        return true;
+    },
+
     // ---- the mode's controls ------------------------------------------------
 
     _onClick(e) {
@@ -110,7 +130,10 @@ const Arrange = {
 
     _start(btn) {
         if (this._busy) return;
-        if (this._active) this._end('discarded');
+        // The arrangement in hand is asked about before a new one starts:
+        // where it refuses, the press stands on its bar, and the one in
+        // hand is not dropped.
+        if (this._active && this.refuses()) return;
         const card = btn.closest('.dashboard-card');
         const itemsEl = card ? card.querySelector('.wh-items') : null;
         if (!itemsEl) return;

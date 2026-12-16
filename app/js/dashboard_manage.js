@@ -42,6 +42,12 @@
  * button and a saved rename to the card's Rename, the card looked up by
  * its id in the list that has just reloaded.
  *
+ * While an arrangement stands unsaved (js/arrange.js), opening a form or
+ * confirmation, submitting a form, and confirming a delete all ask the
+ * mode first and act on nothing where it refuses — the bar's alert and
+ * the focus take the word instead, and a form or confirmation that stood
+ * before the mode kept standing.
+ *
  * A role change that settles without a reload takes every management
  * control with it — the header's button, an open create or rename form,
  * an open confirmation, and any per-card Rename, Delete or Arrange tiles
@@ -90,6 +96,15 @@ const DashboardManage = {
         } catch (e) {
             return false;
         }
+    },
+
+    /** The arrange mode's refusal for an admin action (js/arrange.js):
+     * true stands the mode's sentence on the bar's alert with the focus
+     * on the bar, and the action goes nowhere. */
+    _arrangeRefuses() {
+        return typeof Arrange !== 'undefined'
+            && typeof Arrange.refuses === 'function'
+            && Arrange.refuses() === true;
     },
 
     /** A role that changed in place: re-assert the header's button and,
@@ -165,6 +180,9 @@ const DashboardManage = {
         e.stopPropagation();
         // A control the role no longer holds sends nothing.
         if (!this._isAdmin()) return;
+        // The arrangement in hand is asked about before a card's control
+        // opens: a refusal stands on its bar, and nothing opens.
+        if (this._arrangeRefuses()) return;
         const card = btn.closest ? btn.closest('.dashboard-card') : null;
         if (!card) return;
         if (action === 'rename-dashboard') this._openRename(card);
@@ -176,6 +194,9 @@ const DashboardManage = {
         if (!form) return;
         e.preventDefault();
         if (!this._isAdmin()) return;
+        // The arrangement in hand is asked about before a send goes out:
+        // a refusal stands on its bar, and nothing sends.
+        if (this._arrangeRefuses()) return;
         const id = form.getAttribute('data-testid');
         if (id === 'dashboard-create-form') this._submitCreate(form);
         else if (id === 'dashboard-rename-form') this._submitRename(form);
@@ -195,6 +216,9 @@ const DashboardManage = {
     // ---- the create form ----------------------------------------------------
 
     _openCreateForm() {
+        // The arrangement in hand is asked about before the form opens:
+        // a refusal stands on its bar, and nothing opens.
+        if (this._arrangeRefuses()) return;
         const grid = document.getElementById('dashboards');
         if (!grid || this._isOut('create')
             || grid.querySelector('[data-testid="dashboard-create-form"]')) return;
@@ -335,6 +359,9 @@ const DashboardManage = {
     },
 
     async _confirmDelete(box) {
+        // The arrangement in hand is asked about before the write goes
+        // out: a refusal stands on its bar, and nothing sends.
+        if (this._arrangeRefuses()) return;
         const error = box.querySelector('[data-testid="dash-delete-error"]');
         const button = box.querySelector('[data-testid="dash-delete-confirm-btn"]');
         const id = box.getAttribute('data-dashboard-id') || '';

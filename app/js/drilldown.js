@@ -599,13 +599,16 @@ const Drilldown = {
     const grid = document.getElementById('dashboards');
     // A click anywhere in a tile opens it — the tile's title button
     // (Enter and Space among the rest, as the click they fire) and the
-    // chart. While the arrange mode holds the tile's dashboard (js/arrange.js)
-    // a tile opens nothing: the mode owns the grid then, and its own
-    // controls stop their clicks before they reach here.
+    // chart. The arrange mode (js/arrange.js) answers first, its own
+    // controls stopping their clicks before they reach here: a tile of
+    // the dashboard it holds opens nothing, the mode owning the grid,
+    // and a tile of another dashboard opens nothing where the mode
+    // refuses.
     grid.addEventListener('click', (e) => {
       const item = e.target.closest('.wh-item');
       if (!item) return;
       if (typeof Arrange !== 'undefined' && Arrange.modeHolds(item)) return;
+      if (typeof Arrange !== 'undefined' && Arrange.refuses()) return;
       const id = item.getAttribute('data-id');
       this.open(id);
     });
