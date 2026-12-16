@@ -8,11 +8,12 @@
  *     policy table's header row pins to the top of the region while its
  *     rows scroll under it; a policy form opened from "Add policy" or a
  *     row's "Edit" takes the region's place and scrolls inside it
- *   • the runs region (#retention-runs, under it): the chosen policy's
- *     sweep runs scroll on their own, under the fixed "Sweep runs"
+ *   • the runs region (#retention-runs, under it): the chosen
+ *     policy's runs table scrolls on its own, its header row pinned
+ *     to the top of the region, under the fixed "Sweep runs"
  *     heading that sits above the region in studio.html (the panel
- *     script replaces the region's content, so the heading lives outside
- *     it)
+ *     script replaces the region's content, so the heading lives
+ *     outside it)
  *
  * On a desktop screen (901 px and up) the tool fits the window: the
  * document and the main region do not scroll — only the two regions do.
@@ -25,7 +26,7 @@
  *
  * At 900 px and below the regions stack at their natural height and the
  * page scrolls vertically (never sideways); the table scrolls sideways
- * inside the policy region when it is wider than the region.
+ * inside its own region when it is wider than the region.
  *
  * Colours, radii and spacing come from app/css/tokens.css — no raw
  * colour values.
@@ -306,33 +307,48 @@
     color: var(--color-ink);
 }
 
+/* On a narrow screen the runs table scrolls sideways inside the
+ * region (overflow: auto, never the page); and with no top padding
+ * the region's pinned header row meets the region's top edge, so no
+ * run shows above it. */
 #retention-runs {
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: auto;
     background: var(--color-surface);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
-    padding: var(--space-2) var(--space-4);
+    padding: 0 var(--space-4) var(--space-2);
     font-size: 0.875rem;
     color: var(--color-ink-secondary);
 }
 
-.wh-retention-run-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-4);
-    min-width: 0;
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid var(--color-border-subtle);
+/* The runs table's counts line up down each column: the Purged and
+ * Anonymized cells sit right-aligned in the mono face with tabular
+ * figures, so equal counts end at the same place; a run's error
+ * detail takes a row of its own right under its run's row. */
+.wh-retention-runs-table th.is-num,
+.wh-retention-runs-table td.is-num {
+    text-align: right;
+}
+
+.wh-retention-runs-table td.is-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     color: var(--color-ink);
 }
 
-.wh-retention-run-row > * {
-    min-width: 0;
-    overflow-wrap: anywhere;
+.wh-retention-run-row.has-error > td {
+    border-bottom: none;
 }
 
+.wh-retention-runs-table td.wh-retention-run-error {
+    padding-top: 0;
+    color: var(--color-risk);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+}
+
+/* The shared error note style for a run's error detail outside the
+ * runs table: the sweep result's and the sweep confirmation's notes. */
 .wh-retention-run-error {
     margin: 0 0 var(--space-2) var(--space-5);
     color: var(--color-risk);
