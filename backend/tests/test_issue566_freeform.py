@@ -241,20 +241,26 @@ def test_issue566_freeform(
     # crash with a TypeError unpacking None
     # ------------------------------------------------------------------
     vanished_run_id = _insert_run()
-    vanished_reads = {"n": 0}
+    vanished_deleted = {"done": False}
 
-    def get_by_id_vanish_after_update(entity_id):
+    def get_by_id_vanish_on_completed(entity_id):
         row = original_get_by_id(entity_id)
-        if entity_id == vanished_run_id and row is not None:
-            vanished_reads["n"] += 1
-            # The second read is the post-UPDATE confirmation inside
-            # _run_repo.update(); delete the row right after it so the
-            # service's final read observes the vanished row.
-            if vanished_reads["n"] == 2:
-                _delete_run(entity_id)
+        if (
+            entity_id == vanished_run_id
+            and row is not None
+            and row["status"] == "completed"
+            and not vanished_deleted["done"]
+        ):
+            # The final status is written straight to the table, so the first
+            # read that finds the run completed is the service's final read:
+            # delete the row right after it and answer None, as a deletion
+            # between the status write and that read would.
+            vanished_deleted["done"] = True
+            _delete_run(entity_id)
+            return None
         return row
 
-    monkeypatch.setattr(seq_exec._run_repo, "get_by_id", get_by_id_vanish_after_update)
+    monkeypatch.setattr(seq_exec._run_repo, "get_by_id", get_by_id_vanish_on_completed)
     with pytest.raises(HTTPException) as excinfo:
         seq_exec.execute_sequence_run(vanished_run_id)
     assert 500 <= excinfo.value.status_code < 600

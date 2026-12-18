@@ -1,5 +1,6 @@
 """Service for executing sequence runs step-by-step."""
 
+import logging
 from datetime import datetime, timezone
 
 import psycopg2
@@ -12,12 +13,46 @@ from app.repositories.sequence_runs_postgres_repository import (
     SequenceRunPostgresRepository,
 )
 
+logger = logging.getLogger(__name__)
+
 _run_repo = SequenceRunPostgresRepository()
 _run_step_repo = SequenceRunStepPostgresRepository()
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _touch_running_run(run_id: str) -> bool:
+    """Refresh the run's updated_at heartbeat while it is still running.
+
+    The worker's reaper reads updated_at to decide whether the executor is
+    alive, so the executor refreshes it at the end of every step. Answers
+    whether a row changed: no row means the run stopped being running while
+    the step ran (the worker failed it, or it was deleted) and the executor
+    must stop.
+    """
+    with get_cursor() as cur:
+        cur.execute(
+            "UPDATE sequence_runs SET updated_at = %s "
+            "WHERE id = %s AND status = 'running'",
+            (_now_iso(), run_id),
+        )
+        return cur.rowcount > 0
+
+
+def _finish_run(run_id: str, final_status: str) -> None:
+    """Write the run's final status with finished_at and the heartbeat, fenced
+    on the run still being running: a run the reaper already failed (or that
+    was deleted) is left exactly as it stands."""
+    now = _now_iso()
+    with get_cursor() as cur:
+        cur.execute(
+            "UPDATE sequence_runs "
+            "SET status = %s, finished_at = %s, updated_at = %s "
+            "WHERE id = %s AND status = 'running'",
+            (final_status, now, now, run_id),
+        )
 
 
 def _require_final_run(final_run: dict | None, run_id: str) -> dict:
@@ -38,17 +73,26 @@ def execute_sequence_run(run_id: str) -> dict:
     """Execute a pending sequence run.
 
     1. Verify the run exists and is in 'pending' status (409 otherwise).
-    2. Mark the run as 'running' with started_at.
+    2. Mark the run as 'running' with started_at, stamping updated_at as the
+       claim time — the worker's reaper reads updated_at as the executor's
+       heartbeat, so a run that waited long as pending must not look stale
+       the moment it starts.
     3. Fetch all steps for the run's sequence, ordered by order_index.
     4. For each step:
        a. Create a sequence_run_steps row with status='pending'.
        b. Attempt to trigger the pipeline via the ingest service directly.
-       c. On success: mark step 'success' with finished_at.
-       d. On failure (any exception): mark step 'failed' with finished_at,
+       c. When the pipeline returns or raises, refresh the run's updated_at
+          before writing anything about the step.
+       d. On success: mark step 'success' with finished_at.
+       e. On failure (any exception): mark step 'failed' with finished_at,
           then mark all remaining steps as 'skipped', mark run as 'failed',
           and return immediately.
-    5. If all steps succeed: mark run as 'completed' with finished_at.
-    6. Return the final run state including its steps.
+    5. A refresh that changes no row — the worker failed the run while the
+       step ran, or the run was deleted — stops the executor: one warning
+       naming the run and the step, no further step, and nothing more
+       written to the run or its steps.
+    6. If all steps succeed: mark run as 'completed' with finished_at.
+    7. Return the final run state including its steps.
 
     Returns a dict representing the run (with an added 'steps' key) even when steps failed.
 
@@ -89,15 +133,19 @@ def execute_sequence_run(run_id: str) -> dict:
     # 2. Atomically claim the run: pending → running.
     # The status column is nullable with no default; a run created through the
     # API has status NULL, which COALESCE treats as 'pending'.
+    # updated_at is stamped with the claim because the worker's reaper reads
+    # it as the executor's heartbeat: a run that waited long as pending must
+    # not be reaped the moment it starts.
     now = _now_iso()
     with get_cursor() as cur:
         cur.execute(
             "UPDATE sequence_runs "
             "SET status = 'running', "
-            "started_at = COALESCE(started_at, %s) "
+            "started_at = COALESCE(started_at, %s), "
+            "updated_at = %s "
             "WHERE id = %s "
             "AND COALESCE(status, 'pending') = 'pending'",
-            (now, run_id),
+            (now, now, run_id),
         )
         claimed = cur.rowcount > 0
 
@@ -138,12 +186,13 @@ def execute_sequence_run(run_id: str) -> dict:
 
     if not steps:
         # No steps to execute — mark as completed immediately
-        _run_repo.update(run_id, {"status": "completed", "finished_at": now})
+        _finish_run(run_id, "completed")
         final_run = _require_final_run(_run_repo.get_by_id(run_id), run_id)
         return {**final_run, "steps": []}
 
     # 4. Process each step
     failed = False
+    stopped = False
     for idx, step in enumerate(steps):
         if failed:
             break
@@ -185,14 +234,37 @@ def execute_sequence_run(run_id: str) -> dict:
                     "start_run returned a non-succeeded run body "
                     f"(pipeline_id={pipeline_id!r})"
                 )
-            # 4c. Success
+            # 4c. Refresh the heartbeat before writing anything about the
+            # step; a run that is no longer running stops the executor (5).
+            if not _touch_running_run(run_id):
+                logger.warning(
+                    "sequence run %s is no longer running after step %s: "
+                    "executor stops, nothing more is written",
+                    run_id,
+                    step_name,
+                )
+                stopped = True
+                break
+            # 4d. Success
             step_finish = _now_iso()
             _run_step_repo.update(
                 run_step_id, {"status": "success", "finished_at": step_finish}
             )
 
         except Exception:
-            # 4d. Failure — mark this step as failed
+            # The pipeline raised — refresh the heartbeat before writing
+            # anything about the step; a run that is no longer running
+            # stops the executor (5).
+            if not _touch_running_run(run_id):
+                logger.warning(
+                    "sequence run %s is no longer running after step %s: "
+                    "executor stops, nothing more is written",
+                    run_id,
+                    step_name,
+                )
+                stopped = True
+                break
+            # 4e. Failure — mark this step as failed
             step_finish = _now_iso()
             _run_step_repo.update(
                 run_step_id, {"status": "failed", "finished_at": step_finish}
@@ -215,16 +287,14 @@ def execute_sequence_run(run_id: str) -> dict:
                 _run_step_repo.create(rem_run_step_data)
 
             # Mark the run as failed
-            fail_time = _now_iso()
-            _run_repo.update(run_id, {"status": "failed", "finished_at": fail_time})
+            _finish_run(run_id, "failed")
             failed = True
 
-    # 5. If all steps succeeded, mark run as completed
-    if not failed:
-        complete_time = _now_iso()
-        _run_repo.update(run_id, {"status": "completed", "finished_at": complete_time})
+    # 6. If all steps succeeded, mark run as completed
+    if not failed and not stopped:
+        _finish_run(run_id, "completed")
 
-    # 6. Fetch final run state with its steps
+    # 7. Fetch final run state with its steps
     final_run = _require_final_run(_run_repo.get_by_id(run_id), run_id)
 
     # Fetch all run_steps for this run
