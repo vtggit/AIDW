@@ -1,6 +1,6 @@
 """DashboardItem data models."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class DashboardItemCreate(BaseModel):
@@ -61,3 +61,54 @@ class DashboardItemResponse(BaseModel):
     name: str
     created_at: str
     updated_at: str
+
+
+class DashboardItemChartField(BaseModel):
+    """One field of a tile's dataset, as its chart definition lists it."""
+
+    id: str
+    name: str
+    data_type: str | None = None
+    kind: str
+    is_key: bool
+    withheld: bool
+
+
+class DashboardItemChartDataset(BaseModel):
+    """The dataset a tile's chart draws from."""
+
+    id: str
+    name: str
+
+
+class DashboardItemChart(BaseModel):
+    """A tile's chart: its type and aggregation, its dataset and fields, and
+    the measure and grouping axes it was given."""
+
+    item_id: str
+    item_type: str | None = None
+    aggregation: str | None = None
+    dataset: DashboardItemChartDataset
+    measure_field_id: str | None = None
+    group_by_field_id: str | None = None
+    fields: list[DashboardItemChartField]
+
+
+class DashboardItemChartUpdate(BaseModel):
+    """A change to a tile's chart: the aggregation, the measure and grouping
+    fields, and a new title.  The aggregation is a plain string so an
+    unknown one is refused in words by the change itself."""
+
+    aggregation: str
+    measure_field_id: str | None = None
+    group_by_field_id: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+
+    @field_validator("title")
+    @classmethod
+    def _title_without_nul(cls, value: str | None) -> str | None:
+        # a NUL byte would stop the driver on the write; refuse it as a
+        # validation error, like any other malformed body
+        if value is not None and "\x00" in value:
+            raise ValueError("title must not contain a NUL byte")
+        return value
