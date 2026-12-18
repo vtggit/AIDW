@@ -189,7 +189,9 @@ def _guarded_create_connection(address, timeout=None, source_address=None):
     The answer's addresses are then tried in order, by address, and the
     first socket that connects is returned: the timeout is set only
     when *timeout* is a number, *source_address* is bound when one is
-    given, and each socket that failed is closed.  The name is never
+    given, and each socket that failed is closed.  An address whose
+    socket cannot even be made, as an IPv6 one on a machine without
+    IPv6, counts as one that failed.  The name is never
     resolved again — the socket must connect to the very address the
     policy checked, so the name cannot resolve to one address for the
     check and another for the connection.  When no address connects the
@@ -204,15 +206,17 @@ def _guarded_create_connection(address, timeout=None, source_address=None):
         raise OSError("name resolution returned no addresses")
     last_error: OSError | None = None
     for family, socktype, proto, _canonname, sockaddr in infos:
-        sock = socket.socket(family, socktype, proto)
+        sock = None
         try:
+            sock = socket.socket(family, socktype, proto)
             if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
                 sock.settimeout(timeout)
             if source_address is not None:
                 sock.bind(source_address)
             sock.connect(sockaddr)
         except OSError as exc:
-            sock.close()
+            if sock is not None:
+                sock.close()
             last_error = exc
             continue
         return sock

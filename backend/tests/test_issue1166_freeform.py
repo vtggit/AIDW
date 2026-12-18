@@ -18,8 +18,10 @@ among allowed ones denies the name.  Names resolving to ``fe80::1``,
 link-local, and unspecified, and no denial message names the resolved
 address.  A name resolving to 127.0.0.1 the first
 time and to 169.254.169.254 on any later lookup fetches the body,
-resolved exactly once.  In strict mode a name resolving to 127.0.0.1 is
-denied as loopback unless the name sits in ``EGRESS_ALLOWED_HOSTS``.
+resolved exactly once.  A name with an IPv6 and an IPv4 address fetches
+the body over the second where the machine makes no IPv6 socket.  In
+strict mode a name resolving to 127.0.0.1 is denied as loopback unless
+the name sits in ``EGRESS_ALLOWED_HOSTS``.
 A redirect whose target resolves to 169.254.169.254 is denied naming
 the target, with only the first hop reaching the double.  A guarded
 HTTPS connection to a name resolving to 127.0.0.1 wraps the checked
@@ -49,6 +51,7 @@ _V6_LINK = "v6link.example.test"
 _MAPPED = "mapped.example.test"
 _ZERO = "zero.example.test"
 _ONCE = "once.example.test"
+_BOTH = "both.example.test"
 _STRICT = "strict.example.test"
 _STRICT_OK = "strictok.example.test"
 _APP = "app.example.test"
@@ -227,6 +230,21 @@ def test_issue1166_freeform(monkeypatch):
         assert body == _DATA_BODY
         assert resolver.calls[_ONCE] == 1
         assert double.requests == [("/data", f"{_ONCE}:{double.port}")]
+
+        # On a machine without IPv6 no socket can be made for the first
+        # address, and the fetch goes on to the second.
+        resolver.add(_BOTH, ["2001:db8::1", _LOOPBACK])
+        make_socket = socket.socket
+
+        def without_ipv6(family=socket.AF_INET, *args, **kwargs):
+            if family == socket.AF_INET6:
+                raise OSError(97, "Address family not supported by protocol")
+            return make_socket(family, *args, **kwargs)
+
+        with monkeypatch.context() as patched:
+            patched.setattr("app.egress.http.socket.socket", without_ipv6)
+            assert fetch_bytes(url(_BOTH)) == _DATA_BODY
+        assert double.requests.pop() == ("/data", f"{_BOTH}:{double.port}")
 
         # Strict mode: the name resolving to 127.0.0.1 is denied as
         # loopback by its resolved address.
