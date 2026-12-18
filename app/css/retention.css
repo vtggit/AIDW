@@ -188,6 +188,14 @@
     color: var(--color-ink);
 }
 
+/* The delete confirmation's consequence sentence: a line of its own —
+ * a block with a small margin above and below — in the row's own ink. */
+.wh-retention-delete-consequence {
+    display: block;
+    margin: var(--space-2) 0;
+    color: var(--color-ink);
+}
+
 .wh-retention-sweep-confirm input {
     min-height: var(--touch-min);
     padding: 0 var(--space-2);
@@ -253,6 +261,14 @@
     color: var(--color-ink);
     font: inherit;
     font-size: 0.875rem;
+}
+
+/* The Enabled box's hint: a quiet line under the box in the same field —
+ * no margin, a smaller type and the secondary ink. */
+.wh-retention-hint {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
 }
 
 /* The form's buttons stand in one row that wraps when the screen is

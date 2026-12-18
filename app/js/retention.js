@@ -64,7 +64,11 @@
  *
  * Admin controls (issue #729, rendered only when Auth.isAdmin() is true):
  *   • "Add policy" button (data-requires-role="admin") that opens the form
- *     data-testid="retention-policy-form"; saving posts
+ *     data-testid="retention-policy-form"; the form's Enabled box starts
+ *     unchecked — a new policy starts off — and the hint _ENABLED_HINT
+ *     (set as text) stands under the box in the same field, the box's
+ *     aria-describedby pointing at the hint's id; when a policy's Edit
+ *     opens the form the box shows the policy's own state.  Saving posts
  *     POST /api/retention-policies with exactly { name, table_class,
  *     action, retention_period_days, scope, dataset_id, is_enabled }
  *     (dataset_id is null when scope is "class"), then closes the form and
@@ -80,8 +84,10 @@
  *     the last policies read failed — the table's own read runs first
  *     and the focus goes there once it answers.
  *   • a "Delete" button (data-requires-role="admin") per policy row;
- *     clicking it replaces the row's actions with "Delete <name>?" plus
- *     "Confirm delete" and "Cancel".  Confirm sends
+ *     clicking it replaces the row's actions with "Delete <name>?", the
+ *     consequence sentence _DELETE_CONSEQUENCE (set as text) in a span of
+ *     its own on a line of its own, plus "Confirm delete" and "Cancel".
+ *     Confirm sends
  *     DELETE /api/retention-policies/<id> and reloads the table; Cancel
  *     restores the row unchanged without sending a request.  Cancel and
  *     a failed delete both restore the row's full actions, so the Edit
@@ -274,6 +280,20 @@ const Retention = {
 
     // ---- admin controls (issue #729) ----------------------------------------
 
+    /** The Enabled box's hint in the add/edit form: a new policy starts
+     *  off, and once on the worker applies it on its next pass; a purge
+     *  permanently deletes the records it covers.  Set as text, never
+     *  HTML. */
+    _ENABLED_HINT:
+        'A new policy starts off. Once on, the worker applies it on its next pass; a purge permanently deletes the records it covers.',
+
+    /** The delete confirmation's consequence: the policy's sweeps stop,
+     *  so the records it covers are kept unless another policy covers
+     *  them; its past runs stay in the run history.  Set as text, never
+     *  HTML. */
+    _DELETE_CONSEQUENCE:
+        'Its sweeps stop, so the records it covers are kept unless another policy covers them; its past runs stay in the run history.',
+
     _TABLE_CLASSES: [
         'connection_tests',
         'runs',
@@ -346,12 +366,20 @@ const Retention = {
             + label + '</button>';
     },
 
-    /** Inline delete confirmation: the text "Delete <name>?" plus the
-     *  "Confirm delete" and "Cancel" buttons (name escaped). */
+    /** Inline delete confirmation: the question "Delete <name>?" (name
+     *  escaped) in its own span, the consequence sentence
+     *  _DELETE_CONSEQUENCE (set as text) in a span of its own on a line of
+     *  its own, then the "Confirm delete" and "Cancel" buttons.  Its
+     *  sibling in the module is the form's Enabled hint _ENABLED_HINT
+     *  (set as text), standing under the Enabled box in the same field,
+     *  the box's aria-describedby pointing at the hint's id. */
     _renderDeleteConfirm(policy) {
         const name = this._text(policy && policy.name);
         return '<span data-testid="retention-policy-delete-text">Delete '
             + this._esc(name) + '?</span> '
+            + '<span class="wh-retention-delete-consequence"'
+            + ' data-testid="retention-policy-delete-consequence">'
+            + this._esc(this._DELETE_CONSEQUENCE) + '</span> '
             + '<button type="button" data-action="delete-confirm"'
             + ' data-testid="retention-policy-delete-confirm">Confirm delete</button> '
             + '<button type="button" data-action="delete-cancel"'
@@ -447,8 +475,12 @@ const Retention = {
 
     /** The add-policy form plus its (initially hidden) error note.
      *  `datasetsFailed` (GET /api/datasets failed) disables the dataset
-     *  select; scope=class stays usable.  The form is novalidate so the
-     *  JS validation below surfaces problems in
+     *  select; scope=class stays usable.  The Enabled box carries no
+     *  checked attribute (a new policy starts off), and the hint
+     *  _ENABLED_HINT (set as text) stands under the box in the same
+     *  field, the box's aria-describedby pointing at the hint's id; an
+     *  edit pre-fills the box with the policy's own state.  The form is
+     *  novalidate so the JS validation below surfaces problems in
      *  data-testid="retention-form-error" instead of a native bubble. */
     _renderForm(datasets, datasetsFailed) {
         const optionHtml = (values) => values
@@ -479,7 +511,11 @@ const Retention = {
             + '<select data-testid="retention-form-dataset"' + datasetDisabled + '>'
             + datasetOptions + '</select></label></div>'
             + '<div class="wh-retention-field"><label><input type="checkbox"'
-            + ' data-testid="retention-form-enabled" checked> Enabled</label></div>'
+            + ' data-testid="retention-form-enabled"'
+            + ' aria-describedby="retention-form-enabled-hint"> Enabled</label>'
+            + '<p class="wh-retention-hint" id="retention-form-enabled-hint"'
+            + ' data-testid="retention-form-enabled-hint">'
+            + this._esc(this._ENABLED_HINT) + '</p></div>'
             + '<div class="wh-retention-form-actions">'
             + '<button type="submit" data-testid="retention-form-save">Save policy</button>'
             + '<button type="button" data-action="cancel-policy"'

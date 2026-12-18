@@ -14,8 +14,8 @@
 //         anonymize), a required number period with minimum 1, a scope
 //         select (class, dataset), a dataset select filled from
 //         GET /api/datasets (each name as label, its id as value) shown
-//         only when scope is dataset, and an Enabled checkbox checked by
-//         default; saving posts POST /api/retention-policies with exactly
+//         only when scope is dataset, and an Enabled checkbox starting
+//         unchecked; saving posts POST /api/retention-policies with exactly
 //         { name, table_class, action, retention_period_days (a number),
 //         scope, dataset_id, is_enabled } — the chosen dataset's id when
 //         dataset-scoped, null when class-scoped; an empty name or a period
@@ -265,8 +265,8 @@ test('issue729 freeform', async ({ page }) => {
   expect(await form.locator('[data-testid="retention-form-period"]').getAttribute('type')).toBe('number');
   expect(await form.locator('[data-testid="retention-form-period"]').getAttribute('required')).not.toBeNull();
   expect(await form.locator('[data-testid="retention-form-period"]').getAttribute('min')).toBe('1');
-  // ... Enabled is checked by default ...
-  await expect(form.locator('[data-testid="retention-form-enabled"]')).toBeChecked();
+  // ... Enabled starts unchecked (a new policy starts off) ...
+  await expect(form.locator('[data-testid="retention-form-enabled"]')).not.toBeChecked();
   // ... and the dataset select is hidden while scope is class.
   await expect(form.locator('[data-testid="retention-form-dataset"]')).toBeHidden();
 
@@ -289,6 +289,8 @@ test('issue729 freeform', async ({ page }) => {
     { label: 'Payments', value: 'ds-payments' },
   ]);
   await form.locator('[data-testid="retention-form-dataset"]').selectOption('ds-payments');
+  // Tick the box so the save posts is_enabled true.
+  await form.locator('[data-testid="retention-form-enabled"]').check();
   await form.locator('[data-testid="retention-form-save"]').click();
 
   await expect.poll(() => retentionPosts()).toHaveLength(1);
