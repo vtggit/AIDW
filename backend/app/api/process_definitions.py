@@ -38,10 +38,10 @@ def list_process_definitions(
 )
 def create_process_definition(
     payload: ProcessDefinitionCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: ProcessDefinitionService = Depends(get_service),
 ):
-    return service.create_process_definition(payload)
+    return service.create_process_definition(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=ProcessDefinitionResponse)
@@ -63,10 +63,12 @@ def get_process_definition(
 def update_process_definition(
     entity_id: str,
     payload: ProcessDefinitionUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: ProcessDefinitionService = Depends(get_service),
 ):
-    entity = service.update_process_definition(entity_id, payload)
+    entity = service.update_process_definition(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -78,10 +80,12 @@ def update_process_definition(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_process_definition(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: ProcessDefinitionService = Depends(get_service),
 ):
-    if not service.delete_process_definition(entity_id):
+    if not service.delete_process_definition(
+        entity_id, actor=user.username or user.sub
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"ProcessDefinition '{entity_id}' not found.",
