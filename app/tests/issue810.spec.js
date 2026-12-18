@@ -20,7 +20,7 @@
 //         min", "8 min 0 s") — plus an empty string for a missing
 //         value and for an end before the start.
 //   AC-2  a finished sequence run (started 07:30:17, finished
-//         07:30:39) shows the stamp "2026-10-13 07:30 UTC", "took 22 s"
+//         07:30:39) shows the stamp "2026-10-13 07:30 UTC", "22 s"
 //         and the server's original start value in the stamp's title;
 //         a sequence run still running since 2026-10-05 21:14 UTC shows
 //         "running for 7 d 14 h" and no "took"; a pending run with no
@@ -346,11 +346,11 @@ test('issue810 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="sequence-runs"] [data-testid="run-row"]')).toHaveCount(5);
 
   // The finished run: the readable start stamp (the server's original
-  // value in its title), "took 22 s", the readable finished stamp.
+  // value in its title), "22 s", the readable finished stamp.
   const doneRow = page.locator('[data-testid="run-row"][data-id="run-810-done"]');
   await expect(doneRow.locator('[data-testid="run-started"]')).toHaveText('2026-10-13 07:30 UTC');
   await expect(doneRow.locator('[data-testid="run-started"]')).toHaveAttribute('title', SPACE_FORM_START);
-  await expect(doneRow.locator('[data-testid="run-duration"]')).toHaveText('took 22 s');
+  await expect(doneRow.locator('[data-testid="run-duration"]')).toHaveText('22 s');
   await expect(doneRow).not.toContainText('running for');
 
   // The still-running run: "running for 7 d 14 h" from its start, and

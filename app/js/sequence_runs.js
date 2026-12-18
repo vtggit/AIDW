@@ -26,58 +26,81 @@ const SequenceRuns = {
   },
 
   /**
-   * The row's time cells: a readable start stamp (its title keeps the
-   * server's original value), "took <span>" for a finished run, the
-   * finished run's readable finished stamp, and — for a run that has
-   * not finished yet — "running for <age>" once it has started, or
-   * "waiting for <age>" from when it was created (the label alone when
-   * the run carries no created time).
+   * The run's time cells for the runs table: `{ started, finished,
+   * took }`, the three `<td>` elements a row holds after its name and
+   * status cells.  The Started cell holds the readable start stamp
+   * (the server's original value in its title), the Finished cell the
+   * readable finish stamp, and the Took cell the run's age while it
+   * has not finished ("running for" from its start, "waiting for"
+   * from its creation, the label alone when it carries no created
+   * time), and otherwise the span between the two stamps, with no
+   * "took" before it.  A cell with nothing to show reads an em dash
+   * (—): Started with no start, Finished with no finish, Took for a
+   * finished run without both stamps, and Took when both stamps exist
+   * but the computed span is empty.  Without TimeFormat loaded,
+   * Started and Finished hold the server's raw values as text inside
+   * their run-started and run-finished spans (testids and titles
+   * kept), and Took an em dash.
    */
-  _runTimes(run, effectiveStatus, now) {
-    if (typeof TimeFormat === 'undefined' || TimeFormat === null) {
-      // A page that loads this module without time_format.js keeps the
-      // plain raw-timestamp row.
-      const startedAt = run.started_at ? ` ${this._esc(run.started_at)}` : '';
-      const finishedAt = run.finished_at ? ` ${this._esc(run.finished_at)}` : '';
-      if (startedAt || finishedAt) {
-        return `<div>${startedAt}${finishedAt}</div>`;
-      }
-      return '';
-    }
+  _timeCells(run, effectiveStatus, now) {
+    // The em dash is a constant of this method alone: every Studio
+    // script shares one global scope, so a name at the top of this
+    // script would collide with another script's.
+    const EM_DASH = '\u2014';
     const startedAt = run.started_at;
     const finishedAt = run.finished_at;
-    let times = '';
-    if (this._hasValue(startedAt)) {
-      times += `<span data-testid="run-started" title="${this._esc(startedAt)}">${this._esc(TimeFormat.stamp(startedAt))}</span>`;
-    }
-    if (this._hasValue(startedAt) && this._hasValue(finishedAt)) {
-      const duration = TimeFormat.span(startedAt, finishedAt);
-      if (duration !== '') {
-        times += `<span data-testid="run-duration">took ${this._esc(duration)}</span>`;
+    const hasTimeFormat = typeof TimeFormat !== 'undefined' && TimeFormat !== null;
+
+    const stampCell = (testId, value) => {
+      if (!this._hasValue(value)) {
+        return '<td><span data-testid="' + testId + '">' + EM_DASH + '</span></td>';
       }
-    }
-    if (this._hasValue(finishedAt)) {
-      times += `<span title="${this._esc(finishedAt)}">${this._esc(TimeFormat.stamp(finishedAt))}</span>`;
-    }
-    if (effectiveStatus === 'running' || effectiveStatus === 'pending') {
-      const created = run.created_at;
+      const text = hasTimeFormat ? this._esc(TimeFormat.stamp(value)) : this._esc(value);
+      return '<td><span data-testid="' + testId + '" title="' + this._esc(value) + '">'
+        + text + '</span></td>';
+    };
+
+    let took;
+    if (!hasTimeFormat) {
+      took = '<td>' + EM_DASH + '</td>';
+    } else if (effectiveStatus === 'running' || effectiveStatus === 'pending') {
       let ageValue = '';
       let label = 'waiting for';
       if (this._hasValue(startedAt)) {
         label = 'running for';
         ageValue = TimeFormat.age(startedAt, now);
-      } else if (this._hasValue(created)) {
-        ageValue = TimeFormat.age(created, now);
+      } else if (this._hasValue(run.created_at)) {
+        ageValue = TimeFormat.age(run.created_at, now);
       }
-      times += `<span data-testid="run-age">${this._esc(this._agePhrase(label, ageValue))}</span>`;
+      took = '<td><span data-testid="run-age">'
+        + this._esc(this._agePhrase(label, ageValue)) + '</span></td>';
+    } else if (this._hasValue(startedAt) && this._hasValue(finishedAt)) {
+      const duration = TimeFormat.span(startedAt, finishedAt);
+      took = duration === ''
+        ? '<td>' + EM_DASH + '</td>'
+        : '<td><span data-testid="run-duration">' + this._esc(duration) + '</span></td>';
+    } else {
+      took = '<td>' + EM_DASH + '</td>';
     }
-    return times;
+    return {
+      started: stampCell('run-started', startedAt),
+      finished: stampCell('run-finished', finishedAt),
+      took,
+    };
   },
 
   /**
-   * The history's empty state: one .wh-empty-state element (data-testid
-   * "runs-empty") holding the h3.wh-empty-state-title "No runs yet" and
-   * the p.wh-empty-state-copy's one sentence, with nothing in it to
+   * The run history: one .wh-runs-region element (data-testid
+   * "runs-region") holding one .wh-runs-table element (data-testid
+   * "runs-table") — a header row naming the five columns (Run, Status,
+   * Started, Finished, Took) and one .wh-run-row element (data-testid
+   * "run-row") per run, in the order given, its cells the run's name
+   * (td data-testid "run-name"), its status pill and the time cells
+   * `_timeCells` returns.
+   * With no runs the history's empty state: one .wh-empty-state
+   * element (data-testid "runs-empty") holding the
+   * h3.wh-empty-state-title "No runs yet" and the
+   * p.wh-empty-state-copy's one sentence, with nothing in it to
    * press.  Styled by the shared empty state alone.
    */
   renderRuns(runs) {
@@ -88,21 +111,32 @@ const SequenceRuns = {
         + '</div>';
     }
     const now = new Date();
-    let html = '';
+    let rows = '';
     for (let i = 0; i < runs.length; i++) {
       const run = runs[i] || {};
       const effectiveStatus = this._effectiveStatus(run.status);
+      const cells = this._timeCells(run, effectiveStatus, now);
 
-      html += `<div class="wh-run-row" data-testid="run-row" data-id="${this._esc(run.id)}">`;
-      html += `${this._esc(run.name)}`;
-      html += `<span data-testid="run-status" data-status="${this._esc(effectiveStatus)}">${this._esc(effectiveStatus)}</span>`;
-      const times = this._runTimes(run, effectiveStatus, now);
-      if (times !== '') {
-        html += times;
-      }
-      html += `</div>`;
+      rows += `<tr class="wh-run-row" data-testid="run-row" data-id="${this._esc(run.id)}">`;
+      rows += `<td data-testid="run-name">${this._esc(run.name)}</td>`;
+      rows += `<td><span data-testid="run-status" data-status="${this._esc(effectiveStatus)}">${this._esc(effectiveStatus)}</span></td>`;
+      rows += cells.started;
+      rows += cells.finished;
+      rows += cells.took;
+      rows += `</tr>`;
     }
-    return html;
+    return '<div class="wh-runs-region" data-testid="runs-region">'
+      + '<table class="wh-runs-table" data-testid="runs-table">'
+      + '<thead><tr>'
+      + '<th scope="col">Run</th>'
+      + '<th scope="col">Status</th>'
+      + '<th scope="col">Started</th>'
+      + '<th scope="col">Finished</th>'
+      + '<th scope="col">Took</th>'
+      + '</tr></thead>'
+      + '<tbody>' + rows + '</tbody>'
+      + '</table>'
+      + '</div>';
   },
 
   /**
