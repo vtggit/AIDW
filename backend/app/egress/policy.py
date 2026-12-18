@@ -32,6 +32,14 @@ even when that host is loopback, link-local, or ``0.0.0.0``.
 Everything else — RFC1918 private addresses (``10.0.0.0/8``,
 ``172.16.0.0/12``, ``192.168.0.0/16``), public IP literals, and ordinary
 hostnames — passes in every mode, including ``EGRESS_POLICY=strict``.
+
+Resolved addresses
+------------------
+:func:`validate_destination` never resolves a name — it judges only the
+host as written.  The egress client applies the same rules after
+resolution: before it connects, it checks every address a name resolved
+to with :func:`validate_resolved_address`, so one denied address refuses
+the fetch.
 """
 
 from __future__ import annotations
@@ -164,10 +172,10 @@ def _denied_reason(host: str, strict: bool) -> str | None:
         return "empty or missing host"
 
     if host == _UNSPECIFIED_V4:
-        return "unspecified address 0.0.0.0"
+        return "unspecified IPv4 address"
 
     if host == "::":
-        return "unspecified address ::"
+        return "unspecified IPv6 address"
 
     if _is_ip_like(host) and not _is_canonical_ipv4(host):
         return "non-canonical IP-like address"
@@ -191,15 +199,15 @@ def _denied_reason(host: str, strict: bool) -> str | None:
         v6 = None
     if v6 is not None and v6.version == 6:
         if v6 == _UNSPECIFIED_V6:
-            return "unspecified address ::"
+            return "unspecified IPv6 address"
         if v6 in _LINK_LOCAL_V6:
             return "link-local IPv6 address (fe80::/10)"
         if strict and v6 in _LOOPBACK_V6_NET:
-            return "loopback IPv6 address (::1)"
+            return "loopback IPv6 address"
         mapped_v4 = v6.ipv4_mapped
         if mapped_v4 is not None:
             if mapped_v4 == ipaddress.ip_address(_UNSPECIFIED_V4):
-                return "unspecified address 0.0.0.0"
+                return "unspecified IPv4 address"
             if mapped_v4 in _LINK_LOCAL_V4:
                 return "link-local IPv4 address (169.254.0.0/16)"
             if strict and mapped_v4 in _LOOPBACK_V4:
@@ -218,6 +226,25 @@ def _denied_reason(host: str, strict: bool) -> str | None:
             or normalized == _LOOPBACK_HOSTNAME + ".localdomain"
         ):
             return "loopback hostname 'localhost'"
+    return None
+
+
+def _unclassifiable_reason(address: object) -> str | None:
+    """Denial reason when a resolved *address* cannot be parsed or classified.
+
+    Returns None only when *address* is a plain IPv4 or IPv6 literal
+    (an IPv4-mapped IPv6 literal included), so the literal denial rules
+    can judge it.  Anything else — no address at all, a non-string, a
+    scoped IPv6 address, or a name — is denied instead of guessed at.
+    """
+    if address is None:
+        return "no address was resolved"
+    if not isinstance(address, str) or "%" in address:
+        return "unclassifiable resolved address"
+    try:
+        ipaddress.ip_address(address)
+    except ValueError:
+        return "unclassifiable resolved address"
     return None
 
 
@@ -279,3 +306,35 @@ def validate_destination(url: str) -> None:
     reason = _denied_reason(host, strict)
     if reason is not None:
         raise EgressDestinationDenied(f"Egress destination denied: {reason} ({host!r})")
+
+
+def validate_resolved_address(host: str, address: str) -> None:
+    """Judge one resolved *address* of *host* against the egress policy.
+
+    A host exempted by name in ``EGRESS_ALLOWED_HOSTS`` (read at call
+    time, compared case-insensitively, as :func:`validate_destination`
+    does) is exempt for every address it resolves to.  Otherwise the
+    address is judged with the rules for an IP literal written as the
+    host — covering IPv4, IPv6, and IPv4-mapped IPv6 alike — and
+    RFC1918 private addresses pass, as they do when written.  An
+    address that cannot be parsed or classified, including a scoped
+    IPv6 address and no address at all, is denied.
+
+    Args:
+        host: The destination name as written.
+        address: One of the addresses the name resolved to.
+
+    Raises:
+        EgressDestinationDenied: When the address is denied.  The
+            message names *host* and the denial reason, never the
+            resolved address.
+    """
+    allowed = _allowed_hosts()
+    if isinstance(host, str) and host.lower() in {h.lower() for h in allowed}:
+        return
+    reason = _unclassifiable_reason(address) or _denied_reason(address, _is_strict())
+    if reason is not None:
+        raise EgressDestinationDenied(
+            f"Egress destination denied: '{host}' "
+            f"resolves to a denied address ({reason})"
+        )

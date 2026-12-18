@@ -45,6 +45,12 @@ Security notes:
       http), a port change, or a host change all drop the header.  A
       malformed or unparseable redirect port is treated as an origin
       mismatch and the header is omitted.
+    * Every connection the fetch makes is opened through a guarded
+      handler: the destination name is resolved once, and every address
+      it resolved to is checked against the egress policy before any
+      socket opens.  A host, or a redirect target's host, denied as
+      written or by an address it resolves to raises
+      :class:`EgressDestinationDenied` instead of a request.
     * A timeout or transport failure (``TimeoutError``, ``socket.timeout``,
       non-HTTP ``urllib.error.URLError``, other ``OSError``) raises
       :class:`EgressTransportError` with a message of the form
@@ -58,8 +64,10 @@ from __future__ import annotations
 
 import base64
 import contextvars
+import http.client
 import logging
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -73,7 +81,7 @@ from app.egress import (
     SecretRefInvalid,
     SecretUnavailable,
 )
-from app.egress.policy import validate_destination
+from app.egress.policy import validate_destination, validate_resolved_address
 from app.egress.secrets import resolve_secret
 
 logger = logging.getLogger(__name__)
@@ -169,6 +177,89 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+def _guarded_create_connection(address, timeout=None, source_address=None):
+    """Open a TCP connection to *address*, a ``(host, port)`` pair.
+
+    The name is resolved exactly once, and every address in the answer
+    is checked with :func:`validate_resolved_address` before any socket
+    opens — one denied address refuses the connection, so the client
+    cannot fall back to another address the same name resolved to.
+    The answer's addresses are then tried in order, by address, and the
+    first socket that connects is returned: the timeout is set only
+    when *timeout* is a number, *source_address* is bound when one is
+    given, and each socket that failed is closed.  An address whose
+    socket cannot even be made, as an IPv6 one on a machine without
+    IPv6, counts as one that failed.  The name is never
+    resolved again — the socket must connect to the very address the
+    policy checked, so the name cannot resolve to one address for the
+    check and another for the connection.  When no address connects the
+    last connection error is raised, and when the answer is empty an
+    ``OSError`` is raised.
+    """
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    for info in infos:
+        validate_resolved_address(host, info[4][0])
+    if not infos:
+        raise OSError("name resolution returned no addresses")
+    last_error: OSError | None = None
+    for family, socktype, proto, _canonname, sockaddr in infos:
+        sock = None
+        try:
+            sock = socket.socket(family, socktype, proto)
+            if isinstance(timeout, (int, float)) and not isinstance(timeout, bool):
+                sock.settimeout(timeout)
+            if source_address is not None:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+        except OSError as exc:
+            if sock is not None:
+                sock.close()
+            last_error = exc
+            continue
+        return sock
+    raise last_error
+
+
+class _GuardedHTTPConnection(http.client.HTTPConnection):
+    """An ``HTTPConnection`` whose sockets are opened through the guard.
+
+    The stock ``connect`` is kept; only the socket factory it calls is
+    replaced, so every connection is resolved and policy-checked before
+    any socket opens.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _guarded_create_connection
+
+
+class _GuardedHTTPSConnection(http.client.HTTPSConnection):
+    """An ``HTTPSConnection`` whose sockets are opened through the guard.
+
+    The stock ``connect`` is kept, so TLS still wraps the checked socket
+    for the host name and the certificate is checked against the name.
+    """
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _guarded_create_connection
+
+
+class _GuardedHTTPHandler(urllib.request.HTTPHandler):
+    """An ``HTTPHandler`` that opens every connection through the guard."""
+
+    def do_open(self, http_class, req, **http_conn_args):
+        return super().do_open(_GuardedHTTPConnection, req, **http_conn_args)
+
+
+class _GuardedHTTPSHandler(urllib.request.HTTPSHandler):
+    """An ``HTTPSHandler`` that opens every connection through the guard."""
+
+    def do_open(self, http_class, req, **http_conn_args):
+        return super().do_open(_GuardedHTTPSConnection, req, **http_conn_args)
 
 
 def _effective_origin(url: str) -> tuple[str, str, int] | None:
@@ -426,12 +517,19 @@ def fetch_bytes(url: str, timeout: int = 30) -> bytes:
     effective origin; otherwise it is omitted.  A malformed or
     unparseable redirect port is treated as an origin mismatch.
 
+    Every connection the fetch makes — the first request and every
+    redirect hop — is opened through the guarded handlers, which
+    resolve the destination once and check every resolved address
+    against the egress policy before a socket opens.
+
     A URL that resolves to no credential, or to a credential whose
     ``auth_scheme`` is unsupported, performs the anonymous fetch the
     pre-egress callers performed (no ``Authorization`` header) rather
     than failing closed before the request.
 
     Raises:
+        EgressDestinationDenied: for a host, or a redirect target's
+            host, denied as written or by an address it resolves to.
         EgressAuthError: on HTTP 401 or 403.
         EgressTransportError: on a timeout or transport failure
         (``TimeoutError``, ``socket.timeout``, non-HTTP ``urllib.error.URLError``,
@@ -465,7 +563,13 @@ def fetch_bytes(url: str, timeout: int = 30) -> bytes:
             # An unsupported auth_scheme falls through to an anonymous fetch
             # (no Authorization header) rather than failing closed.
 
-    opener = urllib.request.build_opener(_NoRedirectHandler)
+    # The first request and every redirect hop connect through the
+    # guarded handlers: each destination name is resolved once, and
+    # every resolved address is checked against the egress policy
+    # before any socket opens.
+    opener = urllib.request.build_opener(
+        _NoRedirectHandler, _GuardedHTTPHandler, _GuardedHTTPSHandler
+    )
     current_url = url
     max_hops = 3
     hop_count = 0
