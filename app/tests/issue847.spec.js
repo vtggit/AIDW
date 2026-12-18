@@ -11,7 +11,7 @@
 //     ingested_payloads, field_profiles, in that order
 //   * filling the form with the name "Purge payloads", the table class
 //     ingested_payloads, the action purge and the period 30, leaving the
-//     scope at its default (class) and the Enabled checkbox checked, and
+//     scope at its default (class), ticking the Enabled checkbox, and
 //     pressing Save sends exactly one POST /api/retention-policies whose
 //     JSON body is exactly
 //     { "name": "Purge payloads", "table_class": "ingested_payloads",
@@ -176,7 +176,8 @@ test('issue847 freeform', async ({ page }) => {
   ]);
 
   // Fill the form: the new table class and a purge action, the scope left
-  // at its default (class) and the Enabled checkbox left checked.
+  // at its default (class); the Enabled box starts unchecked and is
+  // ticked before the save.
   await form.locator('[data-testid="retention-form-name"]').fill('Purge payloads');
   await form
     .locator('[data-testid="retention-form-table-class"]')
@@ -184,7 +185,9 @@ test('issue847 freeform', async ({ page }) => {
   await form.locator('[data-testid="retention-form-action"]').selectOption('purge');
   await form.locator('[data-testid="retention-form-period"]').fill('30');
   await expect(form.locator('[data-testid="retention-form-scope"]')).toHaveValue('class');
-  await expect(form.locator('[data-testid="retention-form-enabled"]')).toBeChecked();
+  await expect(form.locator('[data-testid="retention-form-enabled"]')).not.toBeChecked();
+  // Tick the box so the save posts is_enabled true.
+  await form.locator('[data-testid="retention-form-enabled"]').check();
 
   // Saving sends exactly one POST /api/retention-policies with exactly the
   // mandated fields.
