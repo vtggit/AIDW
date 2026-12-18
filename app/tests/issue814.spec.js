@@ -1,21 +1,19 @@
 'use strict';
 
-// Proof for issue #814 — Studio's run lists show "took <span>" for every
-// finished run, whatever its status.
+// Proof for issue #814 — Studio's run lists show how long every finished
+// run took, whatever its status.
 //
 // Boots studio.html against mocked /api/** responses (no backend) with
 // the clock fixed by Playwright's clock at 2026-10-13 12:00 UTC and
 // proves, in the Load sequences run history and the Ingestion runs:
-//   AC-1  a failed sequence run started at 07:30:00 and finished at
-//         07:30:42 shows "took 42 s"; a failed Ingestion run's Took
-//         cell reads "42 s" for the same span; a completed run still
-//         shows its duration — "took 5 min 30 s" in the sequences
-//         history and "5 min 30 s" in the Ingestion Took cell; a
-//         failed run with no finish time shows no duration in the
-//         sequences history, and the Ingestion Took cell reads an em
-//         dash; a running run still shows "running for" its age with
-//         no "took" anywhere in the row.  The "running for" and
-//         "waiting for" ages are otherwise unchanged.
+//   AC-1  a failed sequence run from 07:30:00 to 07:30:42 reads "42 s"
+//         in the sequences history's Took cell, and so does the failed
+//         Ingestion run's Took cell; a completed run shows "5 min 30 s"
+//         in either Took cell; a failed run with no finish time shows
+//         no duration, and its Took cell reads an em dash in either;
+//         a running run still shows "running for" its age, with no
+//         "took" anywhere in the row; the ages are otherwise
+//         unchanged.
 
 const { test, expect } = require('@playwright/test');
 
@@ -49,8 +47,8 @@ const ADMIN_TOKEN = 'issue814-admin-token';
 const FIXED_TIME = '2026-10-13T12:00:00Z';
 
 // The finished runs' stamps, in the two forms the server sends: the
-// failed run ran 07:30:00 -> 07:30:42 ("took 42 s"), the completed run
-// 08:00:00 -> 08:05:30 ("took 5 min 30 s").
+// failed run ran 07:30:00 -> 07:30:42 ("42 s"), the completed run
+// 08:00:00 -> 08:05:30 ("5 min 30 s").
 const FAILED_START = '2026-10-13 07:30:00+00';
 const FAILED_FINISH = '2026-10-13T07:30:42+00:00';
 const DONE_START = '2026-10-13 08:00:00+00';
@@ -263,15 +261,15 @@ test('issue814 freeform', async ({ page }) => {
   await page.locator('[data-testid="sequence-row"][data-id="seq-814"]').click();
   await expect(page.locator('[data-testid="sequence-runs"] [data-testid="run-row"]')).toHaveCount(4);
 
-  // The failed run with both stamps: "took 42 s", whatever its status.
+  // The failed run with both stamps: "42 s", whatever its status.
   const failedRow = page.locator('[data-testid="run-row"][data-id="run-814-failed"]');
   await expect(failedRow.locator('[data-testid="run-status"]')).toHaveText('failed');
-  await expect(failedRow.locator('[data-testid="run-duration"]')).toHaveText('took 42 s');
+  await expect(failedRow.locator('[data-testid="run-duration"]')).toHaveText('42 s');
 
   // The completed run still shows its duration.
   const doneRow = page.locator('[data-testid="run-row"][data-id="run-814-completed"]');
   await expect(doneRow.locator('[data-testid="run-status"]')).toHaveText('completed');
-  await expect(doneRow.locator('[data-testid="run-duration"]')).toHaveText('took 5 min 30 s');
+  await expect(doneRow.locator('[data-testid="run-duration"]')).toHaveText('5 min 30 s');
 
   // The failed run without a finish time: no duration, no "took".
   const failedOpenRow = page.locator('[data-testid="run-row"][data-id="run-814-failed-open"]');

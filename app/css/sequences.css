@@ -56,7 +56,10 @@
 }
 
 .seq-list-pane {
-    flex: 0 1 40%;
+    /* The list keeps a minority of the width: at 1440 px the detail
+     * pane must stay wide enough that the runs table's 560 px minimum
+     * fits its region without sideways scrolling. */
+    flex: 0 1 30%;
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -247,17 +250,58 @@
     background: var(--color-border);
 }
 
-/* --- Run history: run rows and their step rows ------------------------- */
+/* --- Run history: the runs table and the run's step rows ---------------- */
 
-.wh-run-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    padding: var(--space-3) 0;
+/* The runs region scrolls both ways: down through the runs once there
+ * are more than about eight, so the Execute button under it stays
+ * near, and sideways on a narrow screen — never the pane or the page.
+ * With no top padding the pinned header row meets the region's top
+ * edge, so no run shows above it. */
+.wh-runs-region {
+    max-height: 22rem;
+    overflow: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+    padding: 0 var(--space-3) var(--space-2);
+}
+
+/* The runs table: the header row is pinned, and each column's cells
+ * start under its heading.  The table's minimum width is wider than a
+ * narrow screen's region, so the region scrolls the table sideways
+ * there instead of squeezing the five columns to unreadable widths. */
+.wh-runs-table {
+    width: 100%;
+    min-width: 560px;
+    /* The borders stay separate so the pinned header row keeps its
+     * bottom border: with collapsed borders it would scroll away. */
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.wh-runs-table th,
+.wh-runs-table td {
+    text-align: left;
+    vertical-align: middle;
+    padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.wh-runs-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--color-surface);
+    color: var(--color-ink-secondary);
+    font-weight: 600;
+}
+
+.wh-runs-table td {
     color: var(--color-ink);
+}
+
+/* A long run name breaks rather than widening its column. */
+.wh-runs-table td[data-testid="run-name"] {
     overflow-wrap: anywhere;
 }
 
