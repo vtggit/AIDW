@@ -174,6 +174,8 @@ def test_app_env():
         "DB_NAME": _TEST_DB_NAME,
         "AUTH_MODE": "development",
         "AUTH_DEV_TOKEN": "dev-secret-token",
+        # Many tests load a dataset whose only date is an order date, and go on from it
+        "INGEST_CHANGE_FIELD": "any-date",
     }
 
 
