@@ -43,9 +43,9 @@ def test_issue455_freeform(client, admin_headers, user_headers, monkeypatch):
     original_update = FeedCredentialPostgresRepository.update
     calls = []
 
-    def recording_update(self, entity_id, data):
+    def recording_update(self, entity_id, data, actor=None):
         calls.append(data)
-        return original_update(self, entity_id, data)
+        return original_update(self, entity_id, data, actor=actor)
 
     monkeypatch.setattr(FeedCredentialPostgresRepository, "update", recording_update)
 

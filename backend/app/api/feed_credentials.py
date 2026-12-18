@@ -57,16 +57,16 @@ def list_feed_credentials(
 )
 def create_feed_credential(
     payload: FeedCredentialCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: FeedCredentialService = Depends(get_service),
 ):
-    return service.create_feed_credential(payload)
+    return service.create_feed_credential(payload, actor=user.username or user.sub)
 
 
 @router.post("/{entity_id}/rotate", response_model=FeedCredentialRotateResponse)
 def rotate_feed_credential(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: FeedCredentialService = Depends(get_service),
 ):
     """Rotate a feed credential's key.
@@ -74,7 +74,8 @@ def rotate_feed_credential(
     Generates a fresh key, persists only its SHA-256 digest and 8-char prefix,
     and answers through ``FeedCredentialRotateResponse`` with the updated
     record plus the plaintext key exactly once. The plaintext is never
-    persisted and never logged.
+    persisted and never logged. The rotation is audited as an update of
+    ``key_hash, key_prefix``; no key material reaches the trail.
     """
     existing = service.get_feed_credential(entity_id)
     if existing is None:
@@ -90,6 +91,7 @@ def rotate_feed_credential(
     updated = service.update_feed_credential(
         entity_id,
         FeedCredentialUpdate(key_hash=key_hash, key_prefix=key_prefix),
+        actor=user.username or user.sub,
     )
     if updated is None:
         raise HTTPException(
@@ -121,10 +123,12 @@ def get_feed_credential(
 def update_feed_credential(
     entity_id: str,
     payload: FeedCredentialUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: FeedCredentialService = Depends(get_service),
 ):
-    entity = service.update_feed_credential(entity_id, payload)
+    entity = service.update_feed_credential(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -136,10 +140,10 @@ def update_feed_credential(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_feed_credential(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: FeedCredentialService = Depends(get_service),
 ):
-    if not service.delete_feed_credential(entity_id):
+    if not service.delete_feed_credential(entity_id, actor=user.username or user.sub):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"FeedCredential '{entity_id}' not found.",
