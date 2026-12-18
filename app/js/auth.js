@@ -174,16 +174,38 @@ const Auth = {
     },
 
     /**
+     * Answer whether the token this tab holds under the key
+     * 'aicrm_token' in sessionStorage is a JWT, i.e. has at least
+     * three `.`-separated parts.  Refuses the easy answer when the
+     * store cannot be read: a throwing read is answered as a held JWT
+     * (true), so nothing arriving in the URL is adopted — the same
+     * fail-closed posture as the pending-login state.
+     */
+    _holdsJwt() {
+        try {
+            const token = sessionStorage.getItem('aicrm_token');
+            return !!token && token.split('.').length >= 3;
+        } catch {
+            // Fail closed: a read that throws must not open the gate.
+            return true;
+        }
+    },
+
+    /**
      * If the URL contains an access_token in the hash fragment
      * (common after an OIDC implicit-flow redirect), decide whether this
      * tab may adopt it.  The pending-login state set by login()
      * (aicrm_oidc_state) is single-use and is consumed before anything
      * else; if reading it throws, the token is not adopted.  The URL is
-     * cleaned whether or not the token is adopted.  A JWT — the only
-     * token kind production auth accepts — is stored only when the
-     * hash's state equals the consumed state, in every auth mode, so a
-     * stateless or foreign JWT is never stored whether or not the
-     * backend's auth mode can be learned.  Any other token (a
+     * cleaned whether or not the token is adopted.  A token that is not
+     * a JWT (fewer than three `.`-separated parts) arriving while this
+     * tab already holds a JWT under 'aicrm_token' is refused in every
+     * auth mode — it is not stored, so the token in the URL never
+     * displaces the session this tab is already signed in with.  A JWT
+     * — the only token kind production auth accepts — is stored only
+     * when the hash's state equals the consumed state, in every auth
+     * mode, so a stateless or foreign JWT is never stored whether or
+     * not the backend's auth mode can be learned.  Any other token (a
      * development token) is stored as before, with the backend's
      * /auth/me as the final gate, unless the auth mode is known to be
      * production.
@@ -221,6 +243,16 @@ const Auth = {
 
             if (!stateReadable) {
                 console.warn('Could not read the pending login state from sessionStorage; the access_token in the URL was ignored.');
+                return;
+            }
+
+            // Refused here: a token that is not a JWT (fewer than three
+            // `.`-separated parts — a development token) arriving while
+            // this tab holds a JWT.  The URL's token must not displace
+            // the session this tab is already signed in with, in every
+            // auth mode, so the held JWT stays the one /auth/me settles.
+            if (token.split('.').length < 3 && this._holdsJwt()) {
+                console.warn('The access_token in the URL was ignored because this tab already holds a signed-in session.');
                 return;
             }
 
