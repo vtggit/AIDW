@@ -8,9 +8,12 @@ from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
 from app.config import ENABLE_INAPI_EGRESS
+from app.dashboard.chart_edit import ChartEditError, chart_definition, set_chart
 from app.dashboard.data_service import ChartDataError, LiveFetchDisabled, item_data
 from app.ingest.time_grain import FIRST_DAY, LAST_DAY
 from app.models.dashboard_items import (
+    DashboardItemChart,
+    DashboardItemChartUpdate,
     DashboardItemCreate,
     DashboardItemResponse,
     DashboardItemUpdate,
@@ -121,6 +124,52 @@ def get_dashboard_item_data(
             "interim in-API egress path)",
         )
     except ChartDataError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+@router.get("/{entity_id}/chart", response_model=DashboardItemChart)
+def get_dashboard_item_chart(
+    entity_id: str,
+    _user: AuthUser = Depends(require_authenticated_user),
+):
+    """The tile's chart for any signed-in user, as the tile's data read is:
+    its type, aggregation and dataset, its measure and grouping axes, and the
+    dataset's fields with their kind and PII standing."""
+    try:
+        return chart_definition(entity_id)
+    except LookupError:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"DashboardItem '{entity_id}' not found.",
+        )
+    except ChartEditError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+@router.put("/{entity_id}/chart", response_model=DashboardItemResponse)
+def set_dashboard_item_chart(
+    entity_id: str,
+    payload: DashboardItemChartUpdate,
+    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+):
+    """Change the tile's chart (admin): its aggregation, measure and grouping
+    fields and title.  The tile's field rows, item type and aggregation are
+    rewritten accordingly and nothing else of the tile changes; a refused
+    change stores nothing."""
+    try:
+        return set_chart(
+            entity_id,
+            payload.aggregation,
+            measure_field_id=payload.measure_field_id,
+            group_by_field_id=payload.group_by_field_id,
+            title=payload.title,
+        )
+    except LookupError:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"DashboardItem '{entity_id}' not found.",
+        )
+    except ChartEditError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
 
 

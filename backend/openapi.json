@@ -3833,6 +3833,132 @@
         }
       }
     },
+    "/api/dashboard-items/{entity_id}/chart": {
+      "get": {
+        "tags": [
+          "dashboard-items"
+        ],
+        "summary": "Get Dashboard Item Chart",
+        "description": "The tile's chart for any signed-in user, as the tile's data read is:\nits type, aggregation and dataset, its measure and grouping axes, and the\ndataset's fields with their kind and PII standing.",
+        "operationId": "get_dashboard_item_chart_api_dashboard_items__entity_id__chart_get",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardItemChart"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "dashboard-items"
+        ],
+        "summary": "Set Dashboard Item Chart",
+        "description": "Change the tile's chart (admin): its aggregation, measure and grouping\nfields and title.  The tile's field rows, item type and aggregation are\nrewritten accordingly and nothing else of the tile changes; a refused\nchange stores nothing.",
+        "operationId": "set_dashboard_item_chart_api_dashboard_items__entity_id__chart_put",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardItemChartUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardItemResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard-item-fields": {
       "get": {
         "tags": [
@@ -10235,6 +10361,188 @@
         ],
         "title": "DashboardCreate",
         "description": "Request model for creating a dashboard."
+      },
+      "DashboardItemChart": {
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "item_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Type"
+          },
+          "aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregation"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DashboardItemChartDataset"
+          },
+          "measure_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measure Field Id"
+          },
+          "group_by_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By Field Id"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardItemChartField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item_id",
+          "dataset",
+          "fields"
+        ],
+        "title": "DashboardItemChart",
+        "description": "A tile's chart: its type and aggregation, its dataset and fields, and\nthe measure and grouping axes it was given."
+      },
+      "DashboardItemChartDataset": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DashboardItemChartDataset",
+        "description": "The dataset a tile's chart draws from."
+      },
+      "DashboardItemChartField": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "data_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Type"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "is_key": {
+            "type": "boolean",
+            "title": "Is Key"
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "is_key",
+          "withheld"
+        ],
+        "title": "DashboardItemChartField",
+        "description": "One field of a tile's dataset, as its chart definition lists it."
+      },
+      "DashboardItemChartUpdate": {
+        "properties": {
+          "aggregation": {
+            "type": "string",
+            "title": "Aggregation"
+          },
+          "measure_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measure Field Id"
+          },
+          "group_by_field_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By Field Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "aggregation"
+        ],
+        "title": "DashboardItemChartUpdate",
+        "description": "A change to a tile's chart: the aggregation, the measure and grouping\nfields, and a new title.  The aggregation is a plain string so an\nunknown one is refused in words by the change itself."
       },
       "DashboardItemCreate": {
         "properties": {
