@@ -1,16 +1,21 @@
-"""FeedCredential API routes."""
+"""FeedCredential API routes.
+
+``key_hash`` is never returned to any caller, admin included; every route
+also answers through a response model, which names no ``key_hash`` and
+drops any field it does not name.
+"""
 
 import hashlib
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import JSONResponse
 
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.models import AuthUser
 from app.models.feed_credentials import (
     FeedCredentialCreate,
     FeedCredentialResponse,
+    FeedCredentialRotateResponse,
     FeedCredentialUpdate,
 )
 from app.repositories.feed_credentials_postgres_repository import (
@@ -38,13 +43,13 @@ def _strip_key_material(entity: dict) -> dict:
     return redacted
 
 
-@router.get("")
+@router.get("", response_model=list[FeedCredentialResponse])
 def list_feed_credentials(
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: FeedCredentialService = Depends(get_service),
 ):
     entities = service.list_feed_credentials()
-    return JSONResponse(content=[_strip_key_material(entity) for entity in entities])
+    return [_strip_key_material(entity) for entity in entities]
 
 
 @router.post(
@@ -58,7 +63,7 @@ def create_feed_credential(
     return service.create_feed_credential(payload)
 
 
-@router.post("/{entity_id}/rotate")
+@router.post("/{entity_id}/rotate", response_model=FeedCredentialRotateResponse)
 def rotate_feed_credential(
     entity_id: str,
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
@@ -67,8 +72,9 @@ def rotate_feed_credential(
     """Rotate a feed credential's key.
 
     Generates a fresh key, persists only its SHA-256 digest and 8-char prefix,
-    and returns the updated record plus the plaintext key exactly once. The
-    plaintext is never persisted and never logged.
+    and answers through ``FeedCredentialRotateResponse`` with the updated
+    record plus the plaintext key exactly once. The plaintext is never
+    persisted and never logged.
     """
     existing = service.get_feed_credential(entity_id)
     if existing is None:
@@ -96,7 +102,7 @@ def rotate_feed_credential(
     return result
 
 
-@router.get("/{entity_id}")
+@router.get("/{entity_id}", response_model=FeedCredentialResponse)
 def get_feed_credential(
     entity_id: str,
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
@@ -108,7 +114,7 @@ def get_feed_credential(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"FeedCredential '{entity_id}' not found.",
         )
-    return JSONResponse(content=_strip_key_material(entity))
+    return _strip_key_material(entity)
 
 
 @router.put("/{entity_id}", response_model=FeedCredentialResponse)

@@ -9421,7 +9421,13 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedCredentialResponse"
+                  },
+                  "title": "Response List Feed Credentials Api Feed Credentials Get"
+                }
               }
             }
           },
@@ -9501,7 +9507,7 @@
           "feed-credentials"
         ],
         "summary": "Rotate Feed Credential",
-        "description": "Rotate a feed credential's key.\n\nGenerates a fresh key, persists only its SHA-256 digest and 8-char prefix,\nand returns the updated record plus the plaintext key exactly once. The\nplaintext is never persisted and never logged.",
+        "description": "Rotate a feed credential's key.\n\nGenerates a fresh key, persists only its SHA-256 digest and 8-char prefix,\nand answers through ``FeedCredentialRotateResponse`` with the updated\nrecord plus the plaintext key exactly once. The plaintext is never\npersisted and never logged.",
         "operationId": "rotate_feed_credential_api_feed_credentials__entity_id__rotate_post",
         "parameters": [
           {
@@ -9535,7 +9541,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FeedCredentialRotateResponse"
+                }
               }
             }
           },
@@ -9591,7 +9599,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/FeedCredentialResponse"
+                }
               }
             }
           },
@@ -12476,6 +12486,89 @@
         ],
         "title": "FeedCredentialResponse",
         "description": "Response model for a feed_credential record.\n\n``key_hash`` is intentionally absent: key material is never returned to\nany caller, admin included."
+      },
+      "FeedCredentialRotateResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "principal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal"
+          },
+          "key_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Prefix"
+          },
+          "revoked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked"
+          },
+          "pii_reader": {
+            "type": "boolean",
+            "title": "Pii Reader",
+            "default": false
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at",
+          "key"
+        ],
+        "title": "FeedCredentialRotateResponse",
+        "description": "The record plus its new key in plaintext, ``key``.\n\nOnly the rotate route answers with this model, exactly once; the key is\nnever stored and never logged."
       },
       "FeedCredentialUpdate": {
         "properties": {

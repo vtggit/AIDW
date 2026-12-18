@@ -62,3 +62,13 @@ class FeedCredentialResponse(BaseModel):
     created_at: str
     updated_at: str
     last_used_at: str | None = None
+
+
+class FeedCredentialRotateResponse(FeedCredentialResponse):
+    """The record plus its new key in plaintext, ``key``.
+
+    Only the rotate route answers with this model, exactly once; the key is
+    never stored and never logged.
+    """
+
+    key: str
