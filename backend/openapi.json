@@ -9507,7 +9507,7 @@
           "feed-credentials"
         ],
         "summary": "Rotate Feed Credential",
-        "description": "Rotate a feed credential's key.\n\nGenerates a fresh key, persists only its SHA-256 digest and 8-char prefix,\nand answers through ``FeedCredentialRotateResponse`` with the updated\nrecord plus the plaintext key exactly once. The plaintext is never\npersisted and never logged.",
+        "description": "Rotate a feed credential's key.\n\nGenerates a fresh key, persists only its SHA-256 digest and 8-char prefix,\nand answers through ``FeedCredentialRotateResponse`` with the updated\nrecord plus the plaintext key exactly once. The plaintext is never\npersisted and never logged. The rotation is audited as an update of\n``key_hash, key_prefix``; no key material reaches the trail.",
         "operationId": "rotate_feed_credential_api_feed_credentials__entity_id__rotate_post",
         "parameters": [
           {

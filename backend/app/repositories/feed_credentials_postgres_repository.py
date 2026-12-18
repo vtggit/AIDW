@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 
 
@@ -19,7 +20,13 @@ def _row_to_dict(row) -> dict:
 
 
 class FeedCredentialPostgresRepository:
-    """PostgreSQL repository for the feed_credentials table."""
+    """PostgreSQL repository for the feed_credentials table.
+
+    Audited writes (create, update, delete) record their audit rows on the
+    write's own cursor, so the write and its trail commit or roll back
+    together; only a statement that changed a row records anything. The
+    trail names the fields an update wrote — key material never reaches it.
+    """
 
     def list_all(self) -> list[dict]:
         with get_cursor() as cur:
@@ -32,7 +39,7 @@ class FeedCredentialPostgresRepository:
             row = cur.fetchone()
             return _row_to_dict(row) if row else None
 
-    def create(self, data: dict) -> dict:
+    def create(self, data: dict, actor: str | None = None) -> dict:
         # ``last_used_at`` is intentionally not written here: new keys start
         # with NULL and the value is set only by the authentication path.
         new_id = data.get("id", _generate_id())
@@ -52,9 +59,15 @@ class FeedCredentialPostgresRepository:
                     now,
                 ),
             )
+            if (
+                actor
+            ):  # same cursor: the write and its audit row commit or roll back together
+                record_audit(cur, actor, "create", "feed_credentials", new_id)
         return self.get_by_id(new_id)
 
-    def update(self, entity_id: str, data: dict) -> dict | None:
+    def update(
+        self, entity_id: str, data: dict, actor: str | None = None
+    ) -> dict | None:
         updatable = (
             "name",
             "principal",
@@ -75,9 +88,21 @@ class FeedCredentialPostgresRepository:
                 f"UPDATE feed_credentials SET {', '.join(set_clauses)} WHERE id = %s",
                 values + [entity_id],
             )
+            if actor and cur.rowcount > 0:  # audit only a write that actually happened
+                record_audit(
+                    cur,
+                    actor,
+                    "update",
+                    "feed_credentials",
+                    entity_id,
+                    detail=", ".join(fields),
+                )
         return self.get_by_id(entity_id)
 
-    def delete(self, entity_id: str) -> bool:
+    def delete(self, entity_id: str, actor: str | None = None) -> bool:
         with get_cursor() as cur:
             cur.execute("DELETE FROM feed_credentials WHERE id = %s", (entity_id,))
-            return cur.rowcount > 0
+            deleted = cur.rowcount > 0
+            if actor and deleted:
+                record_audit(cur, actor, "delete", "feed_credentials", entity_id)
+            return deleted

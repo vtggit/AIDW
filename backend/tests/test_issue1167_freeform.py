@@ -133,7 +133,7 @@ def test_issue1167_freeform(client, admin_headers, user_headers, monkeypatch):
     # three requests below.
     extra_record = {**detail.json(), "key_hash": "0" * 64, "internal_note": "internal"}
 
-    def _patched_update(entity_id, payload):
+    def _patched_update(entity_id, payload, actor=None):
         # The real update path persists the new key material and answers with
         # the updated record; the patch keeps key_hash and internal_note.
         updated = dict(extra_record)

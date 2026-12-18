@@ -18,13 +18,17 @@ class FeedCredentialService:
     def get_feed_credential(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_feed_credential(self, payload: FeedCredentialCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_feed_credential(
+        self, payload: FeedCredentialCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_feed_credential(
-        self, entity_id: str, payload: FeedCredentialUpdate
+        self, entity_id: str, payload: FeedCredentialUpdate, actor: str | None = None
     ) -> dict | None:
-        return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+        return self.repository.update(
+            entity_id, payload.model_dump(exclude_unset=True), actor=actor
+        )
 
-    def delete_feed_credential(self, entity_id: str) -> bool:
-        return self.repository.delete(entity_id)
+    def delete_feed_credential(self, entity_id: str, actor: str | None = None) -> bool:
+        return self.repository.delete(entity_id, actor=actor)
