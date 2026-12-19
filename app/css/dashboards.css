@@ -95,10 +95,10 @@
 
 /* The actions row (the Export CSV control) stands between the chart and
    the table's card, at the right edge of the pane's content: flex,
-   right-aligned, wrapping in the tokens' spacing — the admin's Rename
-   and Remove stand beside the Export CSV on a tile with values to
-   export — the pane's content width is the limit, and the row never
-   reaches past it. */
+   right-aligned, wrapping in the tokens' spacing — the admin's Change
+   chart, Rename and Remove stand beside the Export CSV on a tile with
+   values to export — the pane's content width is the limit, and the row
+   never reaches past it. */
 #drilldown-body .dd-actions {
     display: flex;
     justify-content: flex-end;
@@ -117,11 +117,12 @@
     margin-top: var(--space-2);
 }
 
-/* The admin's rename form and remove confirmation, hidden until their
-   button opens them: they stand directly above the actions row, a
-   token-spaced card of the pane's content width — the input takes the
-   card's full width, the buttons wrap under it, and every control
-   keeps the touch minimum, so nothing reaches past the pane's edge. */
+/* The admin's chart form, rename form and remove confirmation, hidden
+   until their buttons open them: they stand directly above the actions
+   row, a token-spaced card of the pane's content width — the input
+   takes the card's full width, the buttons wrap under it, and every
+   control keeps the touch minimum, so nothing reaches past the pane's
+   edge. */
 #drilldown-body .dd-manage-form,
 #drilldown-body .dd-manage-confirm {
     margin-top: var(--space-3);
@@ -151,6 +152,32 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+/* The chart form's lists take the text input's look: the card's full
+   width and the touch minimum, with the input's border, radius,
+   surface, ink, font family and size. */
+#drilldown-body .dd-manage-form select {
+    display: block;
+    width: 100%;
+    min-height: var(--touch-min);
+    margin: 0 0 var(--space-2);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+}
+
+/* The note naming the fields an active PII flag leaves out of the
+   chart form's lists. */
+#drilldown-body .dd-manage-note {
+    margin: 0 0 var(--space-2);
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
     overflow-wrap: anywhere;
 }
 

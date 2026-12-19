@@ -376,23 +376,40 @@ const Drilldown = {
     return typeof Auth !== 'undefined' && Auth.isAdmin();
   },
 
-  /** The admin's Rename and Remove buttons for the actions row, where
-   * the row's Export CSV stands beside them on an item with values to
+  /** The admin's Change chart, Rename and Remove buttons for the
+   * actions row, which reads Export CSV, Change chart, Rename, Remove
+   * where the row's Export CSV stands on an item with values to
    * export. */
   _manageButtons() {
     if (!this._canManage()) return '';
-    return '<button type="button" class="btn btn-secondary dd-action-btn" data-testid="drilldown-rename-tile">Rename</button>'
+    return '<button type="button" class="btn btn-secondary dd-action-btn" data-testid="drilldown-chart-tile">Change chart</button>'
+      + '<button type="button" class="btn btn-secondary dd-action-btn" data-testid="drilldown-rename-tile">Rename</button>'
       + '<button type="button" class="btn btn-danger dd-action-btn" data-testid="drilldown-remove-tile">Remove</button>';
   },
 
-  /** The admin's hidden inline rename form and remove confirmation,
-   * which the render stands directly above the actions row. The form
-   * is prefilled with the item's current title, escaped — a title is
-   * hostile input until the read says otherwise. */
+  /** The admin's hidden inline forms, which the render stands directly
+   * above the actions row: the chart form first, its Show and Group
+   * by lists staying empty until the Change chart button reads the
+   * tile's chart; then the rename form and the remove confirmation.
+   * Each title input is prefilled with the item's current title,
+   * escaped — a title is hostile input until the read says otherwise.
+   */
   _manageForms(d) {
     if (!this._canManage()) return '';
     const title = (d.title === null || d.title === undefined) ? '' : String(d.title);
-    return '<form class="dd-manage-form" data-testid="tile-rename-form" hidden>'
+    return '<form class="dd-manage-form dd-chart-form" data-testid="tile-chart-form" hidden>'
+      + '<label for="tile-chart-show">Show</label>'
+      + '<select id="tile-chart-show" data-testid="tile-chart-show"></select>'
+      + '<label for="tile-chart-group">Group by</label>'
+      + '<select id="tile-chart-group" data-testid="tile-chart-group"></select>'
+      + '<label for="tile-chart-title">Title</label>'
+      + `<input id="tile-chart-title" type="text" data-testid="tile-chart-title" value="${this._esc(title)}" />`
+      + '<p class="dd-manage-note" data-testid="tile-chart-withheld" hidden></p>'
+      + '<button type="submit" class="btn btn-primary dd-manage-btn" data-testid="tile-chart-save">Save</button>'
+      + '<button type="button" class="btn btn-secondary dd-manage-btn" data-testid="tile-chart-cancel">Cancel</button>'
+      + '<p class="dd-manage-error" role="alert" data-testid="tile-chart-error" hidden></p>'
+      + '</form>'
+      + '<form class="dd-manage-form" data-testid="tile-rename-form" hidden>'
       + '<label for="tile-rename-input">Title</label>'
       + `<input id="tile-rename-input" type="text" data-testid="tile-rename-input" value="${this._esc(title)}" />`
       + '<button type="submit" class="btn btn-primary dd-manage-btn" data-testid="tile-rename-save">Save</button>'
@@ -408,16 +425,210 @@ const Drilldown = {
   },
 
   /**
+   * The chart form's two lists from the tile's chart read, with the
+   * tile's standing choice marked where a list offers it: Show holds
+   * "Count of rows" (value `count`) first, then, in field order, a
+   * "Sum of <name>" and an "Average of <name>" for every number field
+   * that is neither a key nor withheld, valued `sum:<id>` and
+   * `avg:<id>`; Group by holds "No grouping" (the empty value) first,
+   * then every field a PII flag does not withhold, a date field read
+   * "<name> (over time)". A list the tile's choice is not in starts
+   * on its first entry. Every label is escaped text — a field's name
+   * is hostile input until it is text. The read's withheld field
+   * names, in field order, ride back for the note.
+   */
+  _chartOptions(chart) {
+    const c = (chart && typeof chart === 'object') ? chart : {};
+    const aggregation = String(c.aggregation == null ? '' : c.aggregation).toLowerCase();
+    const measureId = (c.measure_field_id === null || c.measure_field_id === undefined)
+      ? '' : String(c.measure_field_id);
+    const groupId = (c.group_by_field_id === null || c.group_by_field_id === undefined)
+      ? '' : String(c.group_by_field_id);
+    const rawFields = Array.isArray(c.fields) ? c.fields : [];
+    const fields = [];
+    for (const raw of rawFields) {
+      if (!raw || typeof raw !== 'object') continue;
+      const fid = (raw.id === null || raw.id === undefined) ? '' : String(raw.id);
+      if (fid === '') continue;
+      fields.push({
+        id: fid,
+        name: String(raw.name == null ? '' : raw.name),
+        kind: String(raw.kind == null ? '' : raw.kind),
+        isKey: raw.is_key === true,
+        withheld: raw.withheld === true,
+      });
+    }
+    const show = [{ label: 'Count of rows', value: 'count' }];
+    for (const field of fields) {
+      if (field.kind !== 'number' || field.isKey || field.withheld) continue;
+      show.push({ label: `Sum of ${field.name}`, value: `sum:${field.id}` });
+      show.push({ label: `Average of ${field.name}`, value: `avg:${field.id}` });
+    }
+    const group = [{ label: 'No grouping', value: '' }];
+    for (const field of fields) {
+      if (field.withheld) continue;
+      group.push({
+        label: field.kind === 'date' ? `${field.name} (over time)` : field.name,
+        value: field.id,
+      });
+    }
+    // The tile's standing choice in the lists' own values: `count`, or
+    // the aggregation with its measure's id, and the grouping's id —
+    // the empty grouping is "No grouping", the list's first entry.
+    const showWanted = (aggregation === 'count') ? 'count'
+      : (aggregation === 'sum' || aggregation === 'avg') ? `${aggregation}:${measureId}`
+      : null;
+    const mark = (list, wanted) => {
+      let marked = false;
+      for (const option of list) {
+        if (wanted !== null && !marked && option.value === wanted) {
+          option.selected = true;
+          marked = true;
+        }
+      }
+      if (!marked) list[0].selected = true;
+    };
+    mark(show, showWanted);
+    mark(group, groupId);
+    const withheld = fields.filter((field) => field.withheld).map((field) => field.name);
+    return { show, group, withheld };
+  },
+
+  /**
    * Wire the admin's controls the render left in the fresh body — the
    * body is rebuilt for every item, so the listeners bind here, to the
    * item the pane shows now.
    */
   _bindManageControls(id) {
     const body = document.getElementById('drilldown-body');
+    const chartForm = body.querySelector('[data-testid="tile-chart-form"]');
+    if (chartForm) this._bindChart(id, body, chartForm);
     const renameForm = body.querySelector('[data-testid="tile-rename-form"]');
     if (renameForm) this._bindRename(id, body, renameForm);
     const removeConfirm = body.querySelector('[data-testid="tile-remove-confirm"]');
     if (removeConfirm) this._bindRemove(id, body, removeConfirm);
+  },
+
+  /**
+   * The chart flow: the Change chart button reads the tile's chart at
+   * every press — the button stands disabled while the read is out,
+   * and an answer the pane has moved on from is dropped — and opens
+   * the form on the answer: the lists filled, the title field reading
+   * the pane's heading, the note naming the fields an active PII flag
+   * leaves out where there are any, Save enabled and the focus on
+   * Show. A failed read opens the form with empty lists, the note
+   * hidden and Save disabled, its message in the error line and the
+   * focus on Cancel. A submit of a blank title shows its fixed
+   * sentence and sends nothing; otherwise the Show value split at its
+   * first colon — `count` sends no measure — and the grouping, empty
+   * for no grouping, PUT the choice with the title. A refused PUT
+   * shows the server's message and keeps the choice where the pane
+   * still shows the item; a success hides the form, re-reads the pane
+   * in place with the focus back on Change chart, and reloads the
+   * dashboards and toasts as a saved rename does. Closing the form —
+   * by its Cancel or by an Escape in it, which stops there so the
+   * pane stays open — hands the focus back to the pane's Change chart
+   * button and sends nothing.
+   */
+  _bindChart(id, body, form) {
+    const showSelect = form.querySelector('[data-testid="tile-chart-show"]');
+    const groupSelect = form.querySelector('[data-testid="tile-chart-group"]');
+    const titleInput = form.querySelector('[data-testid="tile-chart-title"]');
+    const note = form.querySelector('[data-testid="tile-chart-withheld"]');
+    const saveBtn = form.querySelector('[data-testid="tile-chart-save"]');
+    const cancelBtn = form.querySelector('[data-testid="tile-chart-cancel"]');
+    const error = form.querySelector('[data-testid="tile-chart-error"]');
+    const chartBtn = body.querySelector('[data-testid="drilldown-chart-tile"]');
+    const showError = (message) => { error.textContent = message; error.hidden = false; };
+    const clearError = () => { error.textContent = ''; error.hidden = true; };
+    const closeForm = () => {
+      clearError();
+      form.hidden = true;
+      chartBtn.focus();
+    };
+
+    const renderOptions = (list) => list.map((option) =>
+      `<option value="${this._esc(option.value)}"${option.selected ? ' selected' : ''}>${this._esc(option.label)}</option>`
+    ).join('');
+
+    chartBtn.addEventListener('click', async () => {
+      chartBtn.disabled = true;
+      clearError();
+      // The pane's sequence at the press: an answer it no longer stands
+      // on — a newer read, or a move to another item — changes nothing.
+      const seq = this._seq;
+      const res = await ApiClient.get(`/dashboard-items/${encodeURIComponent(id)}/chart`);
+      chartBtn.disabled = false;
+      if (seq !== this._seq) return;
+      form.hidden = false;
+      if (!res.ok) {
+        showSelect.innerHTML = '';
+        groupSelect.innerHTML = '';
+        note.textContent = '';
+        note.hidden = true;
+        saveBtn.disabled = true;
+        showError(res.error || 'Request failed');
+        cancelBtn.focus();
+        return;
+      }
+      const options = this._chartOptions(res.data);
+      showSelect.innerHTML = renderOptions(options.show);
+      groupSelect.innerHTML = renderOptions(options.group);
+      const heading = body.querySelector('h3');
+      titleInput.value = heading ? heading.textContent : '';
+      if (options.withheld.length > 0) {
+        note.textContent = `Left out for an active PII flag: ${options.withheld.join(', ')}.`;
+        note.hidden = false;
+      } else {
+        note.textContent = '';
+        note.hidden = true;
+      }
+      saveBtn.disabled = false;
+      showSelect.focus();
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = String(titleInput.value).trim();
+      if (title === '') {
+        showError('Title is required.');
+        return;
+      }
+      clearError();
+      const showValue = String(showSelect.value);
+      const colon = showValue.indexOf(':');
+      const measure = colon === -1 ? '' : showValue.slice(colon + 1);
+      const groupValue = String(groupSelect.value);
+      const seq = this._seq;
+      const res = await ApiClient.put(`/dashboard-items/${encodeURIComponent(id)}/chart`, {
+        aggregation: colon === -1 ? showValue : showValue.slice(0, colon),
+        measure_field_id: measure === '' ? null : measure,
+        group_by_field_id: groupValue === '' ? null : groupValue,
+        title,
+      });
+      if (!res.ok) {
+        // The pane may have moved on while the PUT was out: the error
+        // stands only where its form still does.
+        if (seq !== this._seq) return;
+        showError(res.error || 'Request failed');
+        return;
+      }
+      if (seq !== this._seq) return;
+      form.hidden = true;
+      this.open(id, { inPlace: true, focus: 'drilldown-chart-tile' });
+      if (typeof Warehouse !== 'undefined') {
+        if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
+        if (typeof Warehouse._toast === 'function') Warehouse._toast('Chart changed.');
+      }
+    });
+
+    cancelBtn.addEventListener('click', closeForm);
+
+    form.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      closeForm();
+    });
   },
 
   /**
@@ -649,8 +860,19 @@ const Drilldown = {
     });
   },
 
+  /**
+   * Open the pane on an item's data read: the skeleton stands while the
+   * read is out, and the answer — or its failure — rebuilds the body
+   * for the item. `inPlace` re-reads the item the pane already shows,
+   * so the panel's place, the focus and the scroll stay where the
+   * press left them instead of standing the pane up from a tile's
+   * press. `focus`, a test id, hands the focus to the control it names
+   * once the read's answer has rebuilt the body — data or the error
+   * state — so a saved change can return it to the control that
+   * triggered the re-read.
+   */
   open(id, options = {}) {
-    const { inPlace = false } = options;
+    const { inPlace = false, focus = null } = options;
     const panel = document.getElementById('drilldown');
     const body = document.getElementById('drilldown-body');
     if (!inPlace) panel.hidden = false;
@@ -685,6 +907,7 @@ const Drilldown = {
         body.removeAttribute('aria-busy');
         if (!res.ok) {
           this._fail(res.error || 'Request failed', id);
+          this._focusAfter(body, focus);
           if (!inPlace) this._toView(panel);
           return;
         }
@@ -697,14 +920,25 @@ const Drilldown = {
           exportBtn.addEventListener('click', () => this._exportCsv(res.data));
         }
         this._bindManageControls(id);
+        this._focusAfter(body, focus);
         if (!inPlace) this._toView(panel);
       })
       .catch((err) => {
         if (seq !== this._seq) return;
         body.removeAttribute('aria-busy');
         this._fail(err.message || 'Unknown error', id);
+        this._focusAfter(body, focus);
         if (!inPlace) this._toView(panel);
       });
+  },
+
+  /** The focus after a re-read: once the read's answer has rebuilt the
+   * body, the control the caller named by its test id takes the focus
+   * where it stands, data or the error state. */
+  _focusAfter(body, testId) {
+    if (testId === null || testId === undefined || String(testId) === '') return;
+    const el = body.querySelector(`[data-testid="${String(testId).replace(/["\\]/g, '')}"]`);
+    if (el) el.focus();
   },
 
   /**
