@@ -523,9 +523,10 @@ const Drilldown = {
    * first colon — `count` sends no measure — and the grouping, empty
    * for no grouping, PUT the choice with the title. A refused PUT
    * shows the server's message and keeps the choice where the pane
-   * still shows the item; a success hides the form, re-reads the pane
-   * in place with the focus back on Change chart, and reloads the
-   * dashboards and toasts as a saved rename does. Closing the form —
+   * still shows the item; a success hides the form there and re-reads
+   * the pane in place with the focus back on Change chart, and it
+   * reloads the dashboards and toasts wherever the pane stands by
+   * then, as a saved rename does. Closing the form —
    * by its Cancel or by an Escape in it, which stops there so the
    * pane stays open — hands the focus back to the pane's Change chart
    * button and sends nothing.
@@ -613,9 +614,12 @@ const Drilldown = {
         showError(res.error || 'Request failed');
         return;
       }
-      if (seq !== this._seq) return;
-      form.hidden = true;
-      this.open(id, { inPlace: true, focus: 'drilldown-chart-tile' });
+      if (seq === this._seq) {
+        form.hidden = true;
+        this.open(id, { inPlace: true, focus: 'drilldown-chart-tile' });
+      }
+      // The change stands on the server either way: the grid is read
+      // again, and the change toasts, also where the pane has moved on.
       if (typeof Warehouse !== 'undefined') {
         if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
         if (typeof Warehouse._toast === 'function') Warehouse._toast('Chart changed.');

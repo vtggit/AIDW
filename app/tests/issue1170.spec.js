@@ -28,6 +28,8 @@
 //     the dashboards and toasts "Chart changed."; `count` with no
 //     grouping sends measure_field_id and group_by_field_id null, and
 //     the pane stands on the one figure with no chart
+//   • a change that is saved after the pane was closed still reads the
+//     dashboards again and toasts, as a saved rename does
 //   • the pane's error state offers the same flow: the form starts on
 //     Count of rows and No grouping where the tile's grouping is not
 //     offered, and the saved change re-reads the pane to a table with
@@ -201,8 +203,9 @@ test('issue1170 freeform', async ({ page }) => {
   let chartReads = 0;
   let dashboardsReads = 0;
   let put422Left = 1;
+  let putGate = null; // a promise that the next PUT's answer waits for
 
-  await page.route('**/api/**', (route) => {
+  await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -256,6 +259,7 @@ test('issue1170 freeform', async ({ page }) => {
         put422Left -= 1;
         return json(422, { detail: PUT_REFUSAL });
       }
+      if (putGate) await putGate;
       item.aggregation = body.aggregation;
       item.measure_field_id = body.measure_field_id == null ? null : body.measure_field_id;
       item.group_by_field_id = body.group_by_field_id == null ? null : body.group_by_field_id;
@@ -470,7 +474,7 @@ test('issue1170 freeform', async ({ page }) => {
   await showSelect.selectOption('count');
   await groupSelect.selectOption({ index: 0 });
   await chartSave.click();
-  expect(chartPuts.length, 'the change sent a third PUT').toBe(3);
+  await expect.poll(() => chartPuts.length, 'the change sent a third PUT').toBe(3);
   expect(chartPuts[2].body, 'count with no grouping sends no measure and no grouping')
     .toEqual({
       aggregation: 'count',
@@ -553,6 +557,30 @@ test('issue1170 freeform', async ({ page }) => {
   await expect(emailRows.nth(2).locator('td')).toHaveText(['UK', '5']);
   await expect(chartForm, 'the form is hidden').toBeHidden();
   await expect(chartBtn, 'the focus goes back to Change chart').toBeFocused();
+
+  // ------------------------------------------------------------------
+  // The pane is closed while a change is still being saved: the change
+  // stands on the server all the same, so the dashboards are read
+  // again and it toasts. The pane stays closed.
+  // ------------------------------------------------------------------
+  await chartBtn.click();
+  await expect(chartForm, 'the form shows again').toBeVisible();
+  await titleInput.fill('Orders by country');
+  let openPutGate = null;
+  putGate = new Promise((resolve) => { openPutGate = resolve; });
+  await chartSave.click();
+  await expect.poll(() => chartPuts.length, 'the change sent a fifth PUT').toBe(5);
+  await page.locator('#drilldown-close').click();
+  await expect(panel, 'the pane closes').toBeHidden();
+  await page.locator('#toast').evaluate((node) => { node.textContent = ''; });
+  const dashboardsReadsBefore = dashboardsReads;
+  openPutGate();
+  await expect.poll(() => dashboardsReads, 'the dashboards were read again')
+    .toBeGreaterThan(dashboardsReadsBefore);
+  await expect(tile(EMAIL_ID).locator('.wh-title'), "the grid's tile reads the new title")
+    .toHaveText('Orders by country');
+  await expect(page.locator('#toast'), 'the change toasts').toHaveText('Chart changed.');
+  await expect(panel, 'the pane stays closed').toBeHidden();
 
   // ------------------------------------------------------------------
   // Identity: a user who is not an admin, booted the same way on a
