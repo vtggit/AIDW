@@ -53,6 +53,7 @@ const NAV_LABELS = [
   'Dashboards',
   'Data sources',
   'Suggestions',
+  'Suggestion outcomes',
   'PII flags',
   'Process wizard',
   'Load sequences',
@@ -139,7 +140,7 @@ test('767_ac_3_data_source', async ({ page }) => {
   // two checks run on the sidebar HTML the shell renders instead.
   const sidebarHtml = await page.evaluate(() => Shell._sidebarHtml());
   for (const panel of [
-    'sources', 'suggestions', 'pii', 'wizard', 'sequences', 'retention', 'ingestion', 'feedkeys', 'audit',
+    'sources', 'suggestions', 'outcomes', 'pii', 'wizard', 'sequences', 'retention', 'ingestion', 'feedkeys', 'audit',
   ]) {
     expect(sidebarHtml.split('data-nav-panel="' + panel + '"').length - 1, 'missing panel in the single definition: ' + panel).toBe(1);
   }
@@ -165,7 +166,7 @@ test('767_ac_3_data_source', async ({ page }) => {
   await page.goto('/index.html');
   await expect(page.locator('[data-testid="sidebar"]')).toBeVisible();
   // The role gate puts the gated item back once auth settles — wait for
-  // it so the rendered shape is the full ten.
+  // it so the rendered shape is the full eleven.
   await expect(page.locator('.aidw-nav-item[data-nav-panel="feedkeys"]')).toBeVisible();
   const dashboardsItems = await itemsOf();
 
@@ -180,6 +181,7 @@ test('767_ac_3_data_source', async ({ page }) => {
     'index.html',
     'studio.html?panel=sources',
     'studio.html?panel=suggestions',
+    'studio.html?panel=outcomes',
     'studio.html?panel=pii',
     'studio.html?panel=wizard',
     'studio.html?panel=sequences',
@@ -209,17 +211,17 @@ test('767_ac_3_data_source (viewer)', async ({ page }) => {
   // leaves the DOM for a non-admin and no role-gated item survives.
   await expect(page.locator('.aidw-nav-item[data-nav-panel="feedkeys"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="sidebar-nav"] [data-requires-role="admin"]')).toHaveCount(0);
-  // The remaining nine items still render from the single definition, in
+  // The remaining ten items still render from the single definition, in
   // the AC's order.
   const navLabels = () =>
     page.evaluate(() =>
       Array.from(document.querySelectorAll('[data-testid="sidebar-nav"] > a')).map((a) => a.textContent.trim()));
-  await expect(page.locator('[data-testid="sidebar-nav"] > .aidw-nav-item')).toHaveCount(9);
+  await expect(page.locator('[data-testid="sidebar-nav"] > .aidw-nav-item')).toHaveCount(10);
   const dashboardsLabels = await navLabels();
   expect(dashboardsLabels).toEqual(NAV_LABELS.filter((l) => l !== 'Feed keys'));
 
   // A full reload on Studio: the page still renders, the admin-only
-  // control is still absent, and the same nine items come from the same
+  // control is still absent, and the same ten items come from the same
   // one definition.
   await page.goto('/studio.html#access_token=' + encodeURIComponent('viewer-token-767'));
   await expect(page.locator('[data-testid="sidebar"]')).toBeVisible();
@@ -228,7 +230,7 @@ test('767_ac_3_data_source (viewer)', async ({ page }) => {
   await expect(page.locator('[data-testid="sidebar"] [data-testid="auth-status"]')).toHaveText('Signed in · user');
   await expect(page.locator('.aidw-nav-item[data-nav-panel="feedkeys"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="sidebar-nav"] [data-requires-role="admin"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="sidebar-nav"] > .aidw-nav-item')).toHaveCount(9);
+  await expect(page.locator('[data-testid="sidebar-nav"] > .aidw-nav-item')).toHaveCount(10);
   const studioLabels = await navLabels();
   expect(studioLabels).toEqual(NAV_LABELS.filter((l) => l !== 'Feed keys'));
   // Both pages rendered the identical sidebar from the single definition.

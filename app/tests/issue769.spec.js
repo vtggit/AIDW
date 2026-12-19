@@ -67,6 +67,7 @@ const VIEWER_TOKEN = 'viewer-token-769';
 const TOOLS = [
   { panel: 'sources', label: 'Data sources', sections: ['sources'] },
   { panel: 'suggestions', label: 'Suggestions', sections: ['suggestions'] },
+  { panel: 'outcomes', label: 'Suggestion outcomes', sections: ['outcomes'] },
   { panel: 'pii', label: 'PII flags', sections: ['pii'] },
   { panel: 'wizard', label: 'Process wizard', sections: ['wizard'] },
   { panel: 'sequences', label: 'Load sequences', sections: ['sequences', 'sequence-runs'] },
@@ -122,7 +123,7 @@ const toolState = (page) =>
       return el.closest('section.wh-panel') || el;
     };
     const out = { title: document.querySelector('.aidw-page-title').textContent };
-    for (const panel of ['sources', 'suggestions', 'pii', 'wizard', 'sequences', 'sequence-runs', 'retention', 'ingestion', 'feedkeys', 'audit']) {
+    for (const panel of ['sources', 'suggestions', 'outcomes', 'pii', 'wizard', 'sequences', 'sequence-runs', 'retention', 'ingestion', 'feedkeys', 'audit']) {
       out[panel] = state(sectionOf(panel));
     }
     return out;

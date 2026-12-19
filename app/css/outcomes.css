@@ -1,0 +1,92 @@
+/* Suggestion outcomes — the Studio tool (app/js/suggestion_outcomes.js):
+ * the counts of what became of each kind of suggestion, in a table that
+ * stands in a card of its own:
+ *
+ *   • the card scrolls internally — vertically up to 28rem, and
+ *     sideways when the table's 760 px minimum is wider than the card —
+ *     so the card always stays within the window; at 1440 px the table
+ *     fits its card without scrolling
+ *   • the header row pins to the top of the card while the rows scroll
+ *   • the names and the Kind heading sit left, a long name breaking
+ *     rather than widening its column; the count headings and the
+ *     figures sit right and stay on one line, in the mono face with
+ *     tabular figures
+ *   • the totals row is bold, with a border above it
+ *
+ * Colours, radii and spacing come from tokens.css only — no raw colour
+ * values.  Every rule here is scoped to the panel's own classes, so
+ * none of it styles another tool.
+ */
+
+/* The region the tool's body fills: the table's card, or the shared
+ * skeleton, empty state or failed-read note. */
+.outcomes-body {
+    padding: var(--space-4);
+}
+
+/* The table's card of its own. */
+.outcomes-region {
+    max-height: 28rem;
+    overflow: auto;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+}
+
+/* The table: full width with a 760 px minimum, so on a narrow screen
+ * it scrolls sideways inside its card while the card stays within the
+ * window; at 1440 px it fits its card.  separate + spacing 0 keeps the
+ * sticky header row's own bottom border pinned with it (collapsed
+ * borders would scroll away). */
+.outcomes-region table {
+    width: 100%;
+    min-width: 760px;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+    color: var(--color-ink);
+}
+
+.outcomes-region th,
+.outcomes-region td {
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border-subtle);
+    white-space: nowrap;
+    text-align: right;
+}
+
+/* The names and the Kind heading (every row's first cell, always a
+ * th): left; a long name breaks rather than widening its column. */
+.outcomes-region th:first-child {
+    text-align: left;
+}
+
+.outcomes-region tbody th[scope="row"] {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-weight: 400;
+}
+
+/* The header row: pinned to the top of the card while the rows scroll. */
+.outcomes-region thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--color-surface);
+    color: var(--color-ink-secondary);
+    font-weight: 600;
+}
+
+/* The figures: one line, the mono face with tabular figures. */
+.outcomes-num {
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-feature-settings: var(--font-feature-tabular);
+}
+
+/* The totals row: bold, with a border above it. */
+.outcomes-total th,
+.outcomes-total td {
+    font-weight: 700;
+    border-top: 1px solid var(--color-border-subtle);
+}

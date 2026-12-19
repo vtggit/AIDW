@@ -1,21 +1,22 @@
 // Proof for issue #942 — the sidebar's Studio links are built from the
-// Shell's one list of Studio tools (Shell.tools) instead of nine
+// Shell's one list of Studio tools (Shell.tools) instead of ten
 // hand-written links:
 //
 // Boots /studio.html with the API mocked through page.route (as
 // app/tests/issue872.spec.js does), signed in as an admin, and checks in
 // the page:
 //   • Shell.tools is an array whose [name, label, requiresRole] triples
-//     are the nine tools in sidebar order: sources "Data sources",
-//     suggestions "Suggestions", pii "PII flags", wizard "Process
+//     are the ten tools in sidebar order: sources "Data sources",
+//     suggestions "Suggestions", outcomes "Suggestion outcomes", pii
+//     "PII flags", wizard "Process
 //     wizard", sequences "Load sequences", retention "Data retention",
 //     ingestion "Ingestion", feedkeys "Feed keys" (admin) and audit
 //     "Audit history";
-//   • Shell._sidebarHtml() contains the Dashboards link, then the nine
+//   • Shell._sidebarHtml() contains the Dashboards link, then the ten
 //     links exactly as the shell writes them, then </nav>;
 //   • pushing {name: 'probe', label: 'Probe <tool> & "co"', panels:
 //     ['probe'], requiresRole: 'admin'} onto Shell.tools adds its link
-//     after the nine, the label escaped (Probe &lt;tool&gt; &amp;
+//     after the ten, the label escaped (Probe &lt;tool&gt; &amp;
 //     &quot;co&quot;) with data-requires-role="admin"; popping it leaves
 //     the markup as before;
 //   • the sidebar on the page has one .aidw-nav-item[data-nav-panel]
@@ -37,10 +38,11 @@ const AUTH_CONFIG = { authEnabled: true, authMode: 'development', issuer: '', cl
 const ADMIN_ME = { authenticated: true, user: { id: 1, username: 'admin', roles: ['admin'] } };
 const VIEWER_ME = { authenticated: true, user: { id: 9, username: 'user', roles: ['user'] } };
 
-// The nine Studio tools in sidebar order: [name, label, requiresRole].
+// The ten Studio tools in sidebar order: [name, label, requiresRole].
 const TOOLS = [
   ['sources', 'Data sources', null],
   ['suggestions', 'Suggestions', null],
+  ['outcomes', 'Suggestion outcomes', null],
   ['pii', 'PII flags', null],
   ['wizard', 'Process wizard', null],
   ['sequences', 'Load sequences', null],
@@ -110,7 +112,7 @@ test('issue942 freeform', async ({ page }) => {
   await page.goto(`/studio.html#access_token=${ADMIN_TOKEN}`);
   await expect(page.locator('#auth-status')).toContainText('Signed in · admin');
   // The role gate puts the admin-only Feed keys link back once auth
-  // settles — wait for it so the rendered sidebar is the full nine.
+  // settles — wait for it so the rendered sidebar is the full ten.
   await expect(page.locator('.aidw-nav-item[data-nav-panel="feedkeys"]')).toHaveCount(1);
 
   // The whole in-page proof runs in one callback; the hostile probe
@@ -140,12 +142,12 @@ test('issue942 freeform', async ({ page }) => {
 
   expect(proof.toolsIsArray, 'Shell.tools is an array').toBe(true);
   expect(proof.triples, 'the [name, label, requiresRole] triples in sidebar order').toEqual(TOOLS);
-  expect(proof.base, 'the Dashboards link, then the nine links, then </nav>')
+  expect(proof.base, 'the Dashboards link, then the ten links, then </nav>')
     .toContain(DASHBOARDS_LINK + STUDIO_LINKS + '</nav>');
 
-  // The pushed probe gains its link after the nine, the label escaped
+  // The pushed probe gains its link after the ten, the label escaped
   // and its role gate kept...
-  expect(proof.withProbe, 'the probe link after the nine').toContain(STUDIO_LINKS + PROBE_LINK);
+  expect(proof.withProbe, 'the probe link after the ten').toContain(STUDIO_LINKS + PROBE_LINK);
   expect(proof.withProbe, 'the probe label escaped').toContain('Probe &lt;tool&gt; &amp; &quot;co&quot;');
   // ...and popping it leaves the markup as before.
   expect(proof.restored, 'the markup after the pop').toBe(proof.base);
