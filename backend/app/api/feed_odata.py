@@ -539,7 +539,9 @@ def _render_page_response(
 
     Shared by the SQL page query (unfiltered/unsorted reads) and the
     full-read path (``$filter``/``$orderby``) so both produce byte-for-byte
-    identical bodies: the same ``value`` (including any ``$select``
+    identical bodies: the same ``@odata.context`` (the set alone without
+    ``$select``, the set with the selected properties in parentheses in
+    ``$select`` order with it), the same ``value`` (including any ``$select``
     projection), the same ``@odata.count`` when requested, and the same
     ``@odata.nextLink`` budgeting — emitted only while rows remain past the
     page and the ``$top`` budget (when present) still has room, and carrying
@@ -557,8 +559,11 @@ def _render_page_response(
             value.append(projected)
 
     base_url = _external_base_url(request)
+    context = f"{base_url}/api/feed/v4/$metadata#{entity_set}"
+    if selected is not None:
+        context += f"({','.join(selected)})"
     body: dict = {
-        "@odata.context": f"{base_url}/api/feed/v4/$metadata#{entity_set}",
+        "@odata.context": context,
         "value": value,
     }
     if count:
@@ -634,9 +639,26 @@ def metadata_document(
     Field identifiers are emitted in canonical order (``field_position`` then
     ``name``) and disambiguated with numeric suffixes on collision, so the
     document carries at most one ``<Property>`` per identifier.
+
+    The ``EntityContainer`` stands inside the schema, its last child after
+    the entity types, not beside the schema under ``edmx:DataServices``: a
+    strict reader takes only the schemas out of the data services element and
+    skips a container beside them without an error. Its name never collides
+    with the schema's other direct children: a dataset called ``Container``
+    owns the entity type and set of that name, so the container takes the
+    first free ``Container_2``, ``Container_3``, ... while the datasets keep
+    their names.
     """
     datasets = _load_datasets()
     sets = entity_set_names(datasets)
+    # The direct children of a schema must carry distinct names, and a
+    # dataset called "Container" owns the entity type (and set) of that name:
+    # the container takes the first free suffixed name instead.
+    container_name = "Container"
+    suffix = 2
+    while container_name in sets:
+        container_name = f"Container_{suffix}"
+        suffix += 1
 
     entity_types: list[str] = []
     entity_sets: list[str] = []
@@ -675,9 +697,11 @@ def metadata_document(
         '    <Schema xmlns="http://docs.oasis-open.org/odata/ns/edm" Namespace="AIDW">\n'
         + "\n".join(entity_types)
         + "\n"
+        + f'    <EntityContainer Name="{_xml_escape(container_name)}">\n'
+        + "\n".join(entity_sets)
+        + "\n"
+        + "    </EntityContainer>\n"
         "    </Schema>\n"
-        '    <EntityContainer Name="Container">\n' + "\n".join(entity_sets) + "\n"
-        "    </EntityContainer>\n"
         "  </edmx:DataServices>\n"
         "</edmx:Edmx>\n"
     )
