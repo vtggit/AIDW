@@ -361,7 +361,7 @@ test('issue1124 freeform', async ({ page }) => {
   await paneBody.locator('[data-testid="drilldown-remove-tile"]').click();
   await expect(confirmBox, 'the confirmation reopens').toBeVisible();
   await confirmBox.locator('[data-testid="tile-remove-confirm-btn"]').click();
-  expect(deleteCount, 'the confirm sent the DELETE').toBe(1);
+  await expect.poll(() => deleteCount, 'the confirm sent the DELETE').toBe(1);
   await expect(panel, 'the pane closes on the success').toBeHidden();
   await expect(page.locator('#toast'), 'the remove toasts').toBeVisible();
   await expect(page.locator('#toast')).toHaveText('Tile removed.');

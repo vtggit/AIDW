@@ -210,7 +210,7 @@ test('issue1097 freeform', async ({ page }) => {
   await nameInput.fill('Load evening');
   refuseNextCreate = true;
   await createBtn.click();
-  expect(createBodies.length, 'the press sent the create').toBe(1);
+  await expect.poll(() => createBodies.length, 'the press sent the create').toBe(1);
   await expect(errorLine, 'the refusal says why in one line').toHaveCount(1);
   await expect(errorLine, 'the line carries the server\u2019s message')
     .toHaveText(CREATE_ERROR_PREFIX + REFUSED_DETAIL);
@@ -235,7 +235,7 @@ test('issue1097 freeform', async ({ page }) => {
   await nameInput.fill('Load evening new');
   await expect(errorLine, 'the alert is gone with the typing').toHaveCount(0);
   await createBtn.click();
-  expect(createBodies.length, 'the press sent the create').toBe(2);
+  await expect.poll(() => createBodies.length, 'the press sent the create').toBe(2);
   expect(createBodies[1].name, 'the create carried the typed name').toBe('Load evening new');
   await expect(rows, 'the new sequence is listed after the two').toHaveCount(3);
   await expect(rows.nth(2), 'the new sequence is the last row').toHaveText('Load evening new');
