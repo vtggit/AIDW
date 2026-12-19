@@ -86,6 +86,7 @@
   var STUDIO_PANELS = [
     { name: "sources", label: "Data sources", panels: ["sources"] },
     { name: "suggestions", label: "Suggestions", panels: ["suggestions"] },
+    { name: "outcomes", label: "Suggestion outcomes", panels: ["outcomes"] },
     { name: "pii", label: "PII flags", panels: ["pii"] },
     { name: "wizard", label: "Process wizard", panels: ["wizard"] },
     { name: "sequences", label: "Load sequences", panels: ["sequences", "sequence-runs"] },
