@@ -8652,7 +8652,7 @@
           "feed-odata"
         ],
         "summary": "Metadata Document",
-        "description": "Return the CSDL 4.0 EDMX metadata document as ``application/xml``.\n\nField identifiers are emitted in canonical order (``field_position`` then\n``name``) and disambiguated with numeric suffixes on collision, so the\ndocument carries at most one ``<Property>`` per identifier.",
+        "description": "Return the CSDL 4.0 EDMX metadata document as ``application/xml``.\n\nField identifiers are emitted in canonical order (``field_position`` then\n``name``) and disambiguated with numeric suffixes on collision, so the\ndocument carries at most one ``<Property>`` per identifier.\n\nThe ``EntityContainer`` stands inside the schema, its last child after\nthe entity types, not beside the schema under ``edmx:DataServices``: a\nstrict reader takes only the schemas out of the data services element and\nskips a container beside them without an error. Its name never collides\nwith the schema's other direct children: a dataset called ``Container``\nowns the entity type and set of that name, so the container takes the\nfirst free ``Container_2``, ``Container_3``, ... while the datasets keep\ntheir names.",
         "operationId": "metadata_document_api_feed_v4__metadata_get",
         "responses": {
           "200": {

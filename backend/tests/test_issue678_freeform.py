@@ -212,8 +212,11 @@ def _expected_body(skip: int, top, count: bool, select_raw) -> dict:
         else:
             value.append({name: entity.get(name) for name in selected})
 
+    context = f"{BASE_URL}/api/feed/v4/$metadata#{SET_NAME}"
+    if selected is not None:
+        context += f"({','.join(selected)})"
     body = {
-        "@odata.context": f"{BASE_URL}/api/feed/v4/$metadata#{SET_NAME}",
+        "@odata.context": context,
         "value": value,
     }
     if count:
