@@ -83,6 +83,25 @@ const Charts = {
   },
 
   /**
+   * The sentence a tile or a pane shows for an answer that holds no
+   * point to draw: over ingested rows (`source` "landed"),
+   * "No values to show." when the read lists rows (`total_rows` above
+   * 0) — the rows stand behind no figure — "No rows in this period."
+   * where the read stands on a window (`period`), and "No rows to
+   * show." where it does not.  Every other answer holds no sentence
+   * (null): the tile keeps its standing note, the pane its own.
+   */
+  emptyNote(d) {
+    const a = (d && typeof d === 'object') ? d : {};
+    if (a.source !== 'landed') return null;
+    const total = Number(a.total_rows);
+    if (Number.isFinite(total) && total > 0) return 'No values to show.';
+    return (a.period !== null && a.period !== undefined)
+      ? 'No rows in this period.'
+      : 'No rows to show.';
+  },
+
+  /**
    * One /data answer's caption, as its parts in order: what the figures
    * are, which rows they cover, the window the rows stand on, and how
    * fresh they are.  The parts are plain strings, put in as text by

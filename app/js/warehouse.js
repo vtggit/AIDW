@@ -235,16 +235,26 @@ const Warehouse = {
             ));
             return;
         }
-        const dashboards = dRes.data || [];
-        const items = iRes.data || [];
-        const layouts = (lRes && lRes.ok ? (lRes.data || []) : []);
+        // A list that answers null, or not a list at all, holds no
+        // entry, and an entry that is not an object stands out — the
+        // grid draws what the lists hold, and no hostile answer throws.
+        const dashboards = (Array.isArray(dRes.data) ? dRes.data : [])
+            .filter((d) => d !== null && typeof d === 'object');
+        const items = (Array.isArray(iRes.data) ? iRes.data : [])
+            .filter((i) => i !== null && typeof i === 'object');
+        const layouts = (lRes && lRes.ok && Array.isArray(lRes.data) ? lRes.data : [])
+            .filter((l) => l !== null && typeof l === 'object');
         // The grid's container and its items, remembered so the period
         // bar's reloadCharts can re-read every tile against the window
         // it shows without rebuilding this DOM.
         this._dashboardsEl = el;
         this._dashboardsItems = items;
         el.innerHTML = this.renderDashboards(dashboards, items, layouts);
-        await this._fillCharts(el, items);
+        // The grid stands, and the load is done with it: the tiles'
+        // reads go out without the load waiting for them, so a change
+        // that hands the focus back lands at once, the first answers
+        // still out.
+        this._fillCharts(el, items);
     },
 
     /**
@@ -667,7 +677,18 @@ const Warehouse = {
     renderChart(d) {
         const series = (Array.isArray(d.series) ? d.series : [])
             .filter((p) => p !== null && typeof p === 'object');
-        if (!series.length) return Warehouse._chartNote('No data in the sample.');
+        if (!series.length) {
+            // The note an answer without points says: the sentence its
+            // own rows stand behind (Charts.emptyNote) over the
+            // answer's caption — or the standing one, where the answer
+            // holds none, where it stands alone.
+            const note = (typeof Charts !== 'undefined' && typeof Charts.emptyNote === 'function')
+                ? Charts.emptyNote(d)
+                : null;
+            return note !== null
+                ? Warehouse._chartNote(note) + Warehouse._chartMeta(d, series)
+                : Warehouse._chartNote('No data in the sample.');
+        }
         const meta = Warehouse._chartMeta(d, series);
         if (d.item_type === 'bar' || d.item_type === 'pie') return Warehouse._renderBarItem(series, d, meta);
         if (d.item_type === 'kpi' || !d.dimension) return Warehouse.renderKpi(series[0], meta, d.comparison);
@@ -695,9 +716,14 @@ const Warehouse = {
     },
 
     renderKpi(point, meta, comparison = null) {
-        const v = Number(point.value);
-        let html = `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>`;
-        if (typeof Period !== 'undefined' && typeof Period.formatComparison === 'function') {
+        const p = (point && typeof point === 'object') ? point : {};
+        // A null or missing value is the mean of no number: the figure
+        // stands as its dash, and no delta stands on a figure that is
+        // not one.
+        const empty = p.value === null || p.value === undefined;
+        const v = Number(p.value);
+        let html = `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(empty ? '—' : Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>`;
+        if (!empty && typeof Period !== 'undefined' && typeof Period.formatComparison === 'function') {
             // The window's prior-period delta under the figure — no badge
             // while the answer carries no comparison to stand on.
             const fmt = Period.formatComparison(comparison, false);
