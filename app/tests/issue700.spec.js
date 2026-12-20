@@ -208,6 +208,9 @@ test('issue700 freeform', async ({ page }) => {
     }
     if (url.includes('/api/pipelines')) return json(route, 200, PIPELINES);
     if (url.includes('/api/datasets')) return json(route, 200, DATASETS);
+    // A single run the page follows (GET /api/runs/<id>) is no read of
+    // the list, so it answers here and never counts toward runGets.
+    if (url.includes('/api/runs/')) return json(route, 200, { id: 'run-101', pipeline_id: 'pipe-2', status: 'pending' });
     if (url.includes('/api/runs')) {
       runGets += 1;
       return json(route, 200, RUNS);
@@ -290,10 +293,11 @@ test('issue700 freeform', async ({ page }) => {
 
   runNow = { status: 201, delayMs: 500, body: { id: 'run-100', pipeline_id: 'pipe-1', status: 'succeeded', trigger: 'manual', started_at: '2026-10-05T02:00:00', finished_at: '2026-10-05T02:00:30', rows_read: 100, rows_written: 95, rows_suppressed: 5, error_detail: null } };
   await runNowOf('pipe-1').click();
-  // The button is disabled while the request is open ...
-  await expect(runNowOf('pipe-1')).toBeDisabled();
-  // ... and enabled again once the outcome has landed.
-  await expect(runNowOf('pipe-1')).toBeEnabled();
+  // The button takes aria-disabled (and keeps the keyboard) while the
+  // request is open ...
+  await expect(runNowOf('pipe-1')).toHaveAttribute('aria-disabled', 'true');
+  // ... and carries it no more once the outcome has landed.
+  await expect(runNowOf('pipe-1')).not.toHaveAttribute('aria-disabled');
   await expect(runNowStatusOf('pipe-1')).toHaveText('Run finished: succeeded');
 
   // Exactly one POST to this pipeline's /runs endpoint, with no body.
@@ -318,7 +322,7 @@ test('issue700 freeform', async ({ page }) => {
   runNow = { status: 202, delayMs: 0, body: { id: 'run-101', pipeline_id: 'pipe-2', status: 'pending' } };
   await runNowOf('pipe-2').click();
   await expect(runNowStatusOf('pipe-2')).toHaveText('Run queued');
-  await expect(runNowOf('pipe-2')).toBeEnabled();
+  await expect(runNowOf('pipe-2')).not.toHaveAttribute('aria-disabled');
   const pipe2RunsPosts = postRequests.filter((r) => r.url.endsWith('/api/pipelines/pipe-2/runs'));
   expect(pipe2RunsPosts).toHaveLength(1);
   expect(pipe2RunsPosts[0].body).toBeNull();
@@ -339,7 +343,7 @@ test('issue700 freeform', async ({ page }) => {
   };
   await runNowOf('pipe-1').click();
   await expect(runNowStatusOf('pipe-1')).toHaveText('Ingest is not enabled on this server.');
-  await expect(runNowOf('pipe-1')).toBeEnabled();
+  await expect(runNowOf('pipe-1')).not.toHaveAttribute('aria-disabled');
   expect(runGets).toBe(runGetsBefore503); // unselected pipeline: no runs reload
 
   // ------------------------------------------------------------------
@@ -348,12 +352,12 @@ test('issue700 freeform', async ({ page }) => {
   runNow = { status: 404, delayMs: 0, body: { detail: 'pipeline not found' } };
   await runNowOf('pipe-1').click();
   await expect(runNowStatusOf('pipe-1')).toHaveText('pipeline not found');
-  await expect(runNowOf('pipe-1')).toBeEnabled();
+  await expect(runNowOf('pipe-1')).not.toHaveAttribute('aria-disabled');
 
   runNow = { status: 500, delayMs: 0, body: {} };
   await runNowOf('pipe-1').click();
   await expect(runNowStatusOf('pipe-1')).toHaveText('Could not start the run.');
-  await expect(runNowOf('pipe-1')).toBeEnabled();
+  await expect(runNowOf('pipe-1')).not.toHaveAttribute('aria-disabled');
 
   // ------------------------------------------------------------------
   // Phase 5b — review defect: a table re-render that happens while the
@@ -372,8 +376,8 @@ test('issue700 freeform', async ({ page }) => {
 
   runNow = { status: 201, delayMs: 2000, body: { id: 'run-102', pipeline_id: 'pipe-1', status: 'succeeded', trigger: 'manual', started_at: '2026-10-05T03:00:00', finished_at: '2026-10-05T03:00:30', rows_read: 10, rows_written: 9, rows_suppressed: 1, error_detail: null } };
   await runNowOf('pipe-1').click();
-  // The button is disabled while the request is open ...
-  await expect(runNowOf('pipe-1')).toBeDisabled();
+  // The button takes aria-disabled while the request is open ...
+  await expect(runNowOf('pipe-1')).toHaveAttribute('aria-disabled', 'true');
 
   // Re-render the table mid-request: the toggle on pipe-2 (label "Enable"
   // while disabled) succeeds and reloads the table, replacing every row's
@@ -382,8 +386,8 @@ test('issue700 freeform', async ({ page }) => {
   await toggleOf('pipe-2').click();
   await expect.poll(() => toggleAriaOf('pipe-2')).toBe('Disable'); // table reloaded
 
-  // The re-rendered "Run now" button stays disabled ...
-  await expect(runNowOf('pipe-1')).toBeDisabled();
+  // The re-rendered "Run now" button stays aria-disabled ...
+  await expect(runNowOf('pipe-1')).toHaveAttribute('aria-disabled', 'true');
   // ... the selection survived the re-render ...
   await expect(row('pipe-1')).toHaveAttribute('data-selected', 'true');
   // ... and no duplicate POST went out while the request was open.
@@ -393,7 +397,7 @@ test('issue700 freeform', async ({ page }) => {
   // re-rendered row, the button is enabled again, and the selected
   // pipeline's runs list reloaded.
   await expect(runNowStatusOf('pipe-1')).toHaveText('Run finished: succeeded');
-  await expect(runNowOf('pipe-1')).toBeEnabled();
+  await expect(runNowOf('pipe-1')).not.toHaveAttribute('aria-disabled');
   await expect.poll(() => runGets).toBe(runGetsBeforeMidRender + 1);
   const pipe1RunsPostsMidRender = postRequests.filter((r) => r.url.endsWith('/api/pipelines/pipe-1/runs'));
   expect(pipe1RunsPostsMidRender).toHaveLength(5); // phases 2, 4, 5 (x2) and this phase: exactly one POST each

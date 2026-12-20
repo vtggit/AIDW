@@ -7,7 +7,7 @@
  * pipeline row is selected, the panel shows that pipeline's runs
  * (GET /api/runs?pipeline_id=<the selected id>, the id URL-encoded; the
  * client-side pipeline_id filter stays as a guard, newest started_at
- * first, runs without a started_at last).
+ * first — a run without one by its created_at — runs with neither last).
  *
  * The runs stand in a table (a .wh-ingestion-table
  * .wh-ingestion-runs-table element, data-testid "ingestion-runs-table")
@@ -60,18 +60,44 @@
  *
  * Admin-only controls (rendered only when Auth.isAdmin() is true):
  *   • "Run now" button per row (data-requires-role="admin").  Clicking it
- *     disables the button while the request is open and sends POST
- *     /api/pipelines/<id>/runs with no body.  The row then shows the
- *     outcome: a 201 shows "Run finished: <status>" with the returned
- *     run's status, a 202 shows "Run queued", a 503 shows "Ingest is not
- *     enabled on this server.", and any other failure shows the response's
- *     detail or "Could not start the run." when there is none.  After any
- *     outcome the button is enabled again, and the runs list reloads when
+ *     sends POST /api/pipelines/<id>/runs with no body; while the request
+ *     is open the button carries aria-disabled (and looks faded) instead
+ *     of disabled, so it keeps the keyboard, a press does nothing, and
+ *     the second click of a double click (detail above 1) starts no
+ *     second run.  An answer that carries a pending or running run is
+ *     followed from the row: the page asks the server for the run
+ *     (GET /api/runs/<the run's id>) every two seconds — every five
+ *     seconds after fifteen rounds without a change of state, a change
+ *     or a newly followed run bringing the two seconds back — and the
+ *     row's note (role="status") says "Run queued" while it waits,
+ *     "Running\u2026" while it runs and "Run finished: <status>" at the
+ *     end; any other answer shows the outcome instead: a 201 that is not
+ *     an open run shows "Run finished: <status>" with the returned run's
+ *     status, a 202 that is not an open run shows "Run queued", a 503
+ *     shows "Ingest is not enabled on this server.", and any other
+ *     failure shows the response's detail or "Could not start the run."
+ *     when there is none.  The note lives on the module keyed by the
+ *     pipeline id, so a table re-render (the toggle's reload) restores
+ *     it; a further press empties it first, so from then on it tells of
+ *     the new run only.  A read that fails is tried again in the next
+ *     round and the note stays; a run the server no longer knows (404)
+ *     is let go and its note is emptied.  While the chosen pipeline's
+ *     runs are on screen and any of them waits or runs, the page asks
+ *     for the oldest of them too (the worker takes runs in turn) —
+ *     whoever started it; when the state of a run of the chosen
+ *     pipeline changes, its list is read once more (the rows stay until
+ *     the answer), and the end of another pipeline's run reads no list;
+ *     when another pipeline is chosen, runs of the former one that were
+ *     not started here are no longer asked for.  Nothing is asked while
+ *     no run is open, while another tool of Studio is in front (the
+ *     section is hidden) or while the tab is hidden (document.hidden);
+ *     looking at the tool again reads the pipelines and the chosen
+ *     pipeline's runs once.  After any answer the runs list reloads when
  *     this pipeline is the selected one.  Clicking it never changes the
- *     row selection.  In-flight ids are tracked on the module (not on the
- *     row), so a table re-render mid-request (the toggle's reload) keeps
- *     the button disabled, the outcome is applied to the row's live DOM
- *     once the request settles, and the row selection survives the
+ *     row selection.  In-flight ids are tracked on the module (not on
+ *     the row), so a table re-render mid-request (the toggle's reload)
+ *     keeps the button faded, the outcome is applied to the row's live
+ *     DOM once the request settles, and the row selection survives the
  *     re-render.
  *   • An Enable/Disable toggle in the row's Enabled/Disabled cell
  *     (data-requires-role="admin"), labelled "Disable" when the pipeline
@@ -110,10 +136,17 @@ const EM_DASH = '\u2014';
 const Ingestion = {
     // Pipeline ids whose "Run now" request is currently open.  The flag
     // lives here, not on the row's DOM, because a table re-render
-    // mid-request replaces the row's nodes: the renderer disables the
-    // button for every in-flight id, and the handler re-applies the
-    // outcome to the row's live DOM after the request settles.
+    // mid-request replaces the row's nodes: the renderer fades the button
+    // for every in-flight id (aria-disabled, keeping the keyboard), and
+    // the handler re-applies the outcome to the row's live DOM after the
+    // request settles.
     _runNowInFlight: new Set(),
+
+    // The run-now note per pipeline id: { runId, text }.  It lives here,
+    // not on the row's DOM, so a table re-render (the toggle's reload)
+    // restores the current note, and a further press on Run now clears
+    // only that pipeline's note.
+    _runNowNotes: new Map(),
 
     // ---- helpers -----------------------------------------------------------
 
@@ -360,11 +393,11 @@ const Ingestion = {
         return map;
     },
 
-    /** Normalize a run's started_at to a finite number (newer = larger):
-     *  finite numbers pass through, numeric strings are parsed, date strings
-     *  are Date.parse'd; anything missing/invalid -> null (sorts last). */
-    _startedKey(run) {
-        const value = run && run.started_at;
+    /** Normalize a timestamp to a finite number (newer = larger):
+     *  finite numbers pass through, numeric strings are parsed, date
+     *  strings are Date.parse'd; anything missing/invalid -> null.
+     *  Never throws on hostile values. */
+    _timeKey(value) {
         if (typeof value === 'number' && Number.isFinite(value)) return value;
         if (typeof value === 'string') {
             const trimmed = value.trim();
@@ -378,12 +411,22 @@ const Ingestion = {
         return null;
     },
 
-    /** Sort runs newest started_at first; runs without a usable started_at
-     *  sort last, stable on ties. */
+    /** A run's ordering key: its started_at when it carries one,
+     *  otherwise its created_at; null when neither is usable (such runs
+     *  sort last).  Never throws on hostile runs. */
+    _runOrderKey(run) {
+        if (run === null || typeof run !== 'object') return null;
+        const started = this._timeKey(run.started_at);
+        return started !== null ? started : this._timeKey(run.created_at);
+    },
+
+    /** Sort runs newest first: by started_at when present, otherwise by
+     *  created_at; runs with neither usable key sort last, stable on
+     *  ties. */
     _sortNewestFirst(runs) {
         return runs.slice().sort((left, right) => {
-            const a = this._startedKey(left);
-            const b = this._startedKey(right);
+            const a = this._runOrderKey(left);
+            const b = this._runOrderKey(right);
             if (a === null && b === null) return 0;
             if (a === null) return 1;
             if (b === null) return -1;
@@ -402,7 +445,7 @@ const Ingestion = {
             + '<th>Change-capture pattern</th>'
             + '<th>Schedule</th>'
             + '<th>Status</th>'
-            + (isAdmin ? '<th>Actions</th>' : '')
+            + (isAdmin ? '<th class="wh-ingestion-actions-col">Actions</th>' : '')
             + '</tr></thead>';
         html += '<tbody>';
         for (let i = 0; i < pipelines.length; i++) {
@@ -416,29 +459,42 @@ const Ingestion = {
                 this._runNowInFlight.has(this._text(pipeline.id));
             // The Enabled/Disabled cell holds the plain state word for
             // every role; for admins the admin-only toggle shares the
-            // cell.  The toggle carries no DOM text — its label rides
+            // cell, with the state word, in one .wh-ingestion-cell
+            // element.  The toggle carries no DOM text — its label rides
             // on data-label/aria-label (painted through ::before) — so
             // the cell's textContent stays exactly the state word (the
             // issue #692 proof pins it).
             const toggleLabel = enabled ? 'Disable' : 'Enable';
-            const enabledCell =
-                this._esc(this._enabledLabel(pipeline.is_enabled))
-                + (isAdmin
-                    ? '<button type="button" class="wh-ingestion-enabled-toggle" data-testid="ingestion-enabled-toggle"'
+            const stateWord = this._esc(this._enabledLabel(pipeline.is_enabled));
+            const enabledCell = isAdmin
+                ? '<div class="wh-ingestion-cell">'
+                    + stateWord
+                    + '<button type="button" class="wh-ingestion-enabled-toggle" data-testid="ingestion-enabled-toggle"'
                         + ' data-requires-role="admin"'
                         + ' data-label="' + this._esc(toggleLabel) + '"'
                         + ' aria-label="' + this._esc(toggleLabel) + '"'
                         + ' title="' + this._esc(toggleLabel) + '"'
                         + '></button>'
-                        + '<span data-testid="ingestion-enabled-status"></span>'
-                    : '');
-            // The admin-only Actions cell carries the "Run now" button.
+                    + '<span data-testid="ingestion-enabled-status"></span>'
+                    + '</div>'
+                : stateWord;
+            // The admin-only Actions cell carries the "Run now" button
+            // and its note in one .wh-ingestion-cell element; the
+            // column holds its 18 rem width from the first draw (the
+            // th and the td share the class), so a note coming or
+            // changing never moves the button.  The note stands again
+            // here from the module state after every re-render.
+            const note = this._runNowNotes.get(this._text(pipeline.id));
             const actionsCell = isAdmin
-                ? '<td data-testid="ingestion-pipeline-actions">'
+                ? '<td data-testid="ingestion-pipeline-actions" class="wh-ingestion-actions-col">'
+                    + '<div class="wh-ingestion-cell">'
                     + '<button type="button" data-testid="ingestion-run-now" data-requires-role="admin"'
-                    + (runNowInFlight ? ' disabled' : '')
+                    + (runNowInFlight ? ' aria-disabled="true"' : '')
                     + '>Run now</button>'
-                    + '<span data-testid="ingestion-run-now-status"></span>'
+                    + '<span data-testid="ingestion-run-now-status" role="status">'
+                    + (note ? this._esc(this._text(note.text)) : '')
+                    + '</span>'
+                    + '</div>'
                     + '</td>'
                 : '';
             html += '<tr class="wh-ingestion-row" data-testid="ingestion-pipeline-row" data-id="'
@@ -577,6 +633,211 @@ const Ingestion = {
             return null;
         };
 
+        // ---- run following: the open runs this page asks for -----------
+
+        // The open runs the page is asking for: runId (string) ->
+        // { runId, pipelineId, status, startedHere }.  startedHere
+        // marks the run this row's Run now started — only it gets the
+        // row's note and the finished sentence; the others (open runs
+        // of the chosen pipeline, which the worker takes in turn) are
+        // asked for without one.
+        const followedRuns = new Map();
+        // The open wait between rounds, or null: one round at a time —
+        // the next wait begins when the round before has all its
+        // answers.
+        let pollTimer = null;
+        let pollWaitMs = 0;
+        let roundInFlight = false;
+        // Rounds without a change of state: after fifteen of them the
+        // rounds slow from two seconds to five.
+        let quietRounds = 0;
+
+        const pollingPaused = () =>
+            section.hasAttribute('hidden') || document.hidden === true;
+
+        const setRunNowNote = (pipelineId, runId, text) => {
+            const key = String(pipelineId);
+            this._runNowNotes.set(key, {
+                runId: runId === null || runId === undefined ? null : String(runId),
+                text: text === null || text === undefined ? '' : String(text),
+            });
+            const liveRow = findPipelineRow(key);
+            const span =
+                liveRow && liveRow.querySelector('[data-testid="ingestion-run-now-status"]');
+            if (span) span.textContent = this._text(this._runNowNotes.get(key).text);
+        };
+
+        // The note of a run the page follows: written only when the
+        // note still tells of that run — a further press on Run now
+        // emptied it and started a new run, which the note tells of
+        // only.
+        const setRunNowNoteIfCurrent = (pipelineId, runId, text) => {
+            const note = this._runNowNotes.get(String(pipelineId));
+            if (!note || note.runId !== String(runId)) return false;
+            setRunNowNote(pipelineId, runId, text);
+            return true;
+        };
+
+        // The 404's letting go: the note that tells of the run is
+        // emptied; a note that already tells of a newer run stands.
+        const clearRunNowNoteIfCurrent = (pipelineId, runId) => {
+            const key = String(pipelineId);
+            const note = this._runNowNotes.get(key);
+            if (!note || note.runId !== String(runId)) return;
+            this._runNowNotes.delete(key);
+            const liveRow = findPipelineRow(key);
+            const span =
+                liveRow && liveRow.querySelector('[data-testid="ingestion-run-now-status"]');
+            if (span) span.textContent = '';
+        };
+
+        const followRun = (runId, pipelineId, startedHere) => {
+            if (runId === null || runId === undefined || runId === '') return;
+            const key = String(runId);
+            const known = followedRuns.get(key);
+            if (known) {
+                if (startedHere) known.startedHere = true;
+                return;
+            }
+            followedRuns.set(key, {
+                runId: key,
+                pipelineId: String(pipelineId),
+                status: null,
+                startedHere: !!startedHere,
+            });
+            // A run the page did not ask for before brings the two
+            // seconds back.
+            quietRounds = 0;
+            schedulePolling();
+        };
+
+        const schedulePolling = () => {
+            if (followedRuns.size === 0 || pollingPaused()) return;
+            const waitMs = quietRounds >= 15 ? 5000 : 2000;
+            if (pollTimer !== null && pollWaitMs <= waitMs) return;
+            if (pollTimer !== null) {
+                clearTimeout(pollTimer);
+                pollTimer = null;
+            }
+            pollWaitMs = waitMs;
+            pollTimer = setTimeout(() => {
+                pollTimer = null;
+                runRound();
+            }, waitMs);
+        };
+
+        const runRound = async () => {
+            if (roundInFlight || followedRuns.size === 0 || pollingPaused()) return;
+            roundInFlight = true;
+            try {
+                const openRuns = Array.from(followedRuns.values());
+                let changed = false;
+                let reread = false;
+                const answers = await Promise.all(
+                    openRuns.map((info) =>
+                        ApiClient.get('/runs/' + encodeURIComponent(info.runId))
+                    )
+                );
+                for (let i = 0; i < openRuns.length; i++) {
+                    const info = openRuns[i];
+                    const res = answers[i];
+                    if (!followedRuns.has(info.runId)) continue; // let go meanwhile
+                    if (res.status === 404) {
+                        // The server no longer knows the run: let it go,
+                        // and empty the note that tells of it.
+                        followedRuns.delete(info.runId);
+                        if (info.startedHere) clearRunNowNoteIfCurrent(info.pipelineId, info.runId);
+                        continue;
+                    }
+                    const data =
+                        res.ok && res.data && typeof res.data === 'object' && !Array.isArray(res.data)
+                            ? res.data
+                            : null;
+                    if (data === null) {
+                        // A read that fails (or answers no run object) is
+                        // tried again in the next round; the note stays.
+                        continue;
+                    }
+                    const status =
+                        data.status === null || data.status === undefined
+                            ? null
+                            : String(data.status);
+                    if (status === 'pending' || status === 'running') {
+                        if (status !== info.status) {
+                            info.status = status;
+                            changed = true;
+                            if (info.startedHere) {
+                                setRunNowNoteIfCurrent(
+                                    info.pipelineId,
+                                    info.runId,
+                                    status === 'pending' ? 'Run queued' : 'Running\u2026'
+                                );
+                            }
+                            if (info.pipelineId === String(selectedPipelineId)) reread = true;
+                        }
+                    } else {
+                        followedRuns.delete(info.runId);
+                        changed = true;
+                        if (info.startedHere) {
+                            setRunNowNoteIfCurrent(
+                                info.pipelineId,
+                                info.runId,
+                                'Run finished: ' + (status === null ? 'unknown' : status)
+                            );
+                        }
+                        if (info.pipelineId === String(selectedPipelineId)) reread = true;
+                    }
+                }
+                quietRounds = changed ? 0 : quietRounds + 1;
+                if (reread && selectedPipelineId !== null) {
+                    // The chosen pipeline's run changed state: its list
+                    // is read once more (the rows stay until the
+                    // answer); the end of another pipeline's run reads
+                    // no list.
+                    await renderRuns(selectedPipelineId);
+                }
+            } finally {
+                roundInFlight = false;
+                schedulePolling();
+            }
+        };
+
+        // The keyboard's seat in the table: the row a focus sits in,
+        // and the control (Run now, the toggle) when it sits in one.
+        // A table re-render re-applies it — without scrolling — so the
+        // keyboard never leaves where it was when the row or the button
+        // in it is drawn again.
+        const captureFocusSeat = () => {
+            const active = document.activeElement;
+            if (!active || typeof active.closest !== 'function') return null;
+            if (!tableHost.contains(active)) return null;
+            const row = active.closest('[data-testid="ingestion-pipeline-row"]');
+            if (!row) return null;
+            const seat = { rowId: row.dataset.id, control: null };
+            if (active !== row) {
+                const testid =
+                    typeof active.getAttribute === 'function'
+                        ? active.getAttribute('data-testid')
+                        : null;
+                if (testid === 'ingestion-run-now' || testid === 'ingestion-enabled-toggle') {
+                    seat.control = testid;
+                }
+            }
+            return seat;
+        };
+
+        const restoreFocusSeat = (seat) => {
+            if (!seat) return;
+            const row = findPipelineRow(seat.rowId);
+            if (!row) return;
+            const target = seat.control
+                ? row.querySelector('[data-testid="' + seat.control + '"]')
+                : row;
+            if (target && typeof target.focus === 'function') {
+                target.focus({ preventScroll: true });
+            }
+        };
+
         const renderRuns = async (pipelineId) => {
             const seq = ++renderSeq;
             runsHost.setAttribute('aria-busy', 'true');
@@ -633,6 +894,37 @@ const Ingestion = {
                         : 'Each run appears here, started by an admin or by a load sequence.'
                 );
             if (runs.length) runsForPipelineId = pipelineId;
+            // The list is on screen: a run nobody started here belongs
+            // to the pipeline on screen only — when another pipeline is
+            // chosen, the former one's are no longer asked for — and
+            // the oldest open run the list shows is asked for, the one
+            // the worker takes first, when it is not asked for already.
+            followedRuns.forEach((info, runId) => {
+                if (!info.startedHere && info.pipelineId !== String(pipelineId)) {
+                    followedRuns.delete(runId);
+                }
+            });
+            if (runs.length) {
+                let oldestOpen = null;
+                for (let i = runs.length - 1; i >= 0; i--) {
+                    const status =
+                        runs[i].status === null || runs[i].status === undefined
+                            ? ''
+                            : String(runs[i].status);
+                    if (status === 'pending' || status === 'running') {
+                        oldestOpen = runs[i];
+                        break;
+                    }
+                }
+                if (
+                    oldestOpen !== null &&
+                    oldestOpen.id !== null &&
+                    oldestOpen.id !== undefined &&
+                    !followedRuns.has(String(oldestOpen.id))
+                ) {
+                    followRun(oldestOpen.id, pipelineId, false);
+                }
+            }
         };
 
         const loadTable = async () => {
@@ -677,6 +969,9 @@ const Ingestion = {
                 datasetsRes && datasetsRes.ok && Array.isArray(datasetsRes.data)
                     ? datasetsRes.data
                     : [];
+            // The keyboard's seat is captured before the re-render
+            // replaces the row's nodes, and re-applied after it.
+            const seat = captureFocusSeat();
             tableHost.innerHTML = this._renderPipelineTable(pipelines, this._datasetNameMap(datasets));
             if (selectedPipelineId !== null) {
                 const selectedRow = findPipelineRow(selectedPipelineId);
@@ -687,6 +982,7 @@ const Ingestion = {
                     selectedRow.setAttribute('aria-current', 'true');
                 }
             }
+            restoreFocusSeat(seat);
         };
 
         /** Select a pipeline row: the row carries the selection class and
@@ -714,21 +1010,33 @@ const Ingestion = {
             await renderRuns(pipelineId);
         };
 
-        /** "Run now": POST /api/pipelines/<id>/runs (no body); the row shows
-         *  the outcome, the button is disabled while open and re-enabled
-         *  after any outcome, and the runs list reloads when this pipeline
-         *  is the selected one.  Never changes the selection.  The in-flight
-         *  flag is kept on the module so a table re-render mid-request keeps
-         *  the button disabled; after the request settles the outcome is
-         *  applied to the row's live DOM (the row captured at click time may
-         *  have been replaced by a re-render). */
+        /** "Run now": POST /api/pipelines/<id>/runs (no body).  The
+         *  button takes aria-disabled (and looks faded) while the
+         *  request is open — disabled would take the keyboard with it —
+         *  and a press while it is open does nothing.  An answer that
+         *  carries a pending or running run is followed from this row:
+         *  the note (role="status") says "Run queued" while it waits
+         *  and "Running\u2026" while it runs, and the round that finds
+         *  it over says "Run finished: <status>"; any other answer
+         *  shows the outcome text instead.  The note lives on the
+         *  module keyed by the pipeline id — it stands again when the
+         *  table is drawn anew — and is emptied first, so from then on
+         *  it tells of the new run only.  The runs list reloads when
+         *  this pipeline is the selected one.  Never changes the
+         *  selection.  The in-flight flag is kept on the module so a
+         *  table re-render mid-request keeps the button faded; after
+         *  the request settles the outcome is applied to the row's
+         *  live DOM (the row captured at click time may have been
+         *  replaced by a re-render). */
         const handleRunNow = async (row) => {
             const pipelineId = row.dataset.id;
             if (this._runNowInFlight.has(pipelineId)) return; // already open
             this._runNowInFlight.add(pipelineId);
+            // From this answer on the note tells of the new run only.
+            this._runNowNotes.delete(pipelineId);
             const button = row.querySelector('[data-testid="ingestion-run-now"]');
             const statusEl = row.querySelector('[data-testid="ingestion-run-now-status"]');
-            if (button) button.disabled = true;
+            if (button) button.setAttribute('aria-disabled', 'true');
             if (statusEl) statusEl.textContent = '';
             let result;
             try {
@@ -738,9 +1046,27 @@ const Ingestion = {
             }
             const liveRow = findPipelineRow(pipelineId) || row;
             const liveButton = liveRow.querySelector('[data-testid="ingestion-run-now"]');
-            const liveStatus = liveRow.querySelector('[data-testid="ingestion-run-now-status"]');
-            if (liveButton) liveButton.disabled = false;
-            if (liveStatus) liveStatus.textContent = this._runNowOutcome(result);
+            if (liveButton) liveButton.removeAttribute('aria-disabled');
+            const run =
+                result && result.ok && result.data && typeof result.data === 'object' && !Array.isArray(result.data)
+                    ? result.data
+                    : null;
+            const runStatus =
+                run && run.status !== null && run.status !== undefined
+                    ? String(run.status)
+                    : null;
+            if (run && (runStatus === 'pending' || runStatus === 'running')) {
+                const runId =
+                    run.id !== null && run.id !== undefined ? String(run.id) : null;
+                setRunNowNote(
+                    pipelineId,
+                    runId,
+                    runStatus === 'pending' ? 'Run queued' : 'Running\u2026'
+                );
+                if (runId !== null) followRun(runId, pipelineId, true);
+            } else {
+                setRunNowNote(pipelineId, null, this._runNowOutcome(result));
+            }
             if (selectedPipelineId === pipelineId) {
                 await renderRuns(pipelineId);
             }
@@ -781,6 +1107,9 @@ const Ingestion = {
             if (!row) return;
             // Admin controls act on the row without touching the selection.
             if (target.closest('[data-testid="ingestion-run-now"]')) {
+                // The second click of a double click (event.detail above
+                // 1) starts no second run.
+                if (event.detail > 1) return;
                 await handleRunNow(row);
                 return;
             }
@@ -804,6 +1133,29 @@ const Ingestion = {
             if (!row || target !== row) return;
             event.preventDefault();
             await selectPipeline(row);
+        });
+
+        // The shell hides this tool with the section's hidden attribute
+        // while another tool of Studio is in front: the asks stop with
+        // it, and looking at the tool again reads the pipelines and the
+        // chosen pipeline's runs once.
+        const sectionWatcher = new MutationObserver(() => {
+            if (!section.hasAttribute('hidden')) {
+                loadTable();
+                if (selectedPipelineId !== null) renderRuns(selectedPipelineId);
+            }
+            schedulePolling();
+        });
+        sectionWatcher.observe(section, {
+            attributes: true,
+            attributeFilter: ['hidden'],
+        });
+
+        // Another tab of the browser in front (document.hidden) stops
+        // the asks too; the next round starts when the tab is looked at
+        // again.
+        document.addEventListener('visibilitychange', () => {
+            schedulePolling();
         });
 
         await loadTable();
