@@ -84,6 +84,11 @@ docker compose up -d --build
   source systems. To run it in the separate worker instead, set `INGEST_EXECUTOR=worker` and
   start the stack with `docker compose --profile worker up -d`. Scheduled load sequences only
   fire when the worker is running.
+- A source that needs a sign-in keeps its password in a file `.env.sources.local` beside
+  `.env`, as a line like `SOURCE_SECRET_ERP='the password'`; after a change, run
+  `docker compose up -d` again. The source's credential (`POST /api/source-credentials`)
+  holds `basic` as its `auth_scheme`, the user name as its `principal` and the variable's
+  name as its `secret_ref`. The password itself is never stored in the database or shown.
 - Executing a deletion request needs `AIDW_SUPPRESSION_PEPPER`, set to the same value for the
   backend and the worker and never changed afterwards; `.env.example` explains why.
 - The backend reports the version in the repository's `VERSION` file, which Compose mounts into

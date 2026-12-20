@@ -66,6 +66,14 @@ services:
     mem_limit: ${BACKEND_MEM_LIMIT:-1g}
     ports:
       - "${BACKEND_BIND_HOST:-127.0.0.1}:${BACKEND_PORT_HOST:-9000}:9000"
+    # Passwords of the sources that need a sign-in: one line per source in the
+    # file SOURCE_SECRETS_FILE (default `.env.sources.local`, beside `.env`), the
+    # password in single quotes. The file may be missing; without it nothing
+    # changes. A name that also stands under `environment:` keeps the value it
+    # has there.
+    env_file:
+      - path: ${SOURCE_SECRETS_FILE:-.env.sources.local}
+        required: false
     environment:
       # Database
       DB_HOST: db
@@ -168,6 +176,9 @@ services:
     restart: unless-stopped
     mem_limit: ${WORKER_MEM_LIMIT:-1g}            # #302: a resource ceiling per process
     command: ["python", "-m", "app.worker"]
+    env_file:
+      - path: ${SOURCE_SECRETS_FILE:-.env.sources.local}
+        required: false
     environment:
       DB_HOST: db
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-}   # #302: empty = no timeout
