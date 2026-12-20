@@ -49,3 +49,22 @@ class RetentionPolicyResponse(BaseModel):
     scope: str | None = None
     created_at: str
     updated_at: str
+
+
+class RetentionPolicyPreviewResponse(BaseModel):
+    """The answer of a retention preview (a stored or a not-stored policy): what a sweep of
+    the policy would do at this moment if it were switched on — read-only, nothing stored.
+    A policy that no sweep can carry out answers with the text its run records as
+    error_detail, a null cutoff and null counts, and an empty kept_datasets."""
+
+    cutoff: str | None = Field(default=None)
+
+    records_total: int | None = Field(default=None)
+
+    records_to_purge: int | None = Field(default=None)
+
+    records_kept: int | None = Field(default=None)
+
+    kept_datasets: list[str] = Field(default_factory=list)
+
+    error_detail: str | None = Field(default=None)
