@@ -8,6 +8,15 @@ than raising, so a committed 'running' row is never left behind. The sweep itsel
 decision, so the correctness rails stay (closed table allowlist, parameterized predicates,
 fail-closed on unsupported action/scope) while backup/recovery machinery is deliberately absent.
 
+A sweep of the two classes a load writes (ingested_records, ingested_payloads) never purges
+the old rows of a dataset a load brings by its changes: that load asks the source for
+changed rows only, so an old row past the cutoff may still be current, and the source will
+never resend a purged one. A dataset is so loaded when one of its pipelines — enabled or
+not — has stored a non-empty cursor position (null or empty is a full-load position, and a
+cursor row whose pipeline is gone marks no live load path); everything else stays
+purgeable by age. The kept rows are counted per dataset in the delete's transaction and
+named on the finished run's error_detail, its status staying succeeded.
+
 Two failure kinds land ON the run (the cause is on the row, issue #129): a policy
 MISCONFIGURATION (unsupported action/scope, no valid period, no policy attached) is
 fail-closed with a fixed, developer-authored cause text — it names the misconfigured
@@ -55,6 +64,14 @@ _SWEEPABLE = {
     "ingested_payloads": (True, None, "ingested_at"),
     "field_profiles": (False, None, "updated_at"),
 }
+
+# The two table classes a load writes: only their rows the delta-live keep guard protects.
+_DELTA_LIVE_CLASSES = ("ingested_records", "ingested_payloads")
+
+# The finished run's error_detail for a sweep that kept rows (its status stays succeeded):
+# the kept count, the first three dataset names by name — " and N more" past three — and
+# why the purge left the rows behind.
+_KEPT_TAIL = "a load asks for changed rows only, so an old row may still be current."
 
 
 class SweepError(Exception):
@@ -153,13 +170,14 @@ def sweep_due_policies(interval_hours: int | None = None) -> list[dict]:
 
 
 def _do_sweep(run_id: str) -> None:
-    """The sweep body: load the run's policy, compute the cutoff, DELETE below it — and commit
-    the DELETE together with the run's succeeded/counters update in ONE transaction, so a crash
-    can never leave rows deleted without the audit record that explains them. Fail-closed on
-    every unsupported combination: a policy misconfiguration records the run failed with its
-    fixed cause text and returns (the cause is on the row, issue #129); only the execution
-    itself (the DELETE + its succeeded record) may raise, into execute_sweep's catch-all,
-    where the fixed-shape, message-free detail lands (issue #823)."""
+    """The sweep body: load the run's policy, compute the cutoff, count the rows the delta-live
+    keep guard leaves (the two classes a load writes), DELETE the rest below the cutoff — and
+    commit the count, the DELETE and the run's succeeded/counters record in ONE transaction,
+    so a crash can never leave rows deleted without the audit record that explains them.
+    Fail-closed on every unsupported combination: a policy misconfiguration records the run
+    failed with its fixed cause text and returns (the cause is on the row, issue #129); only
+    the execution itself (the DELETE + its succeeded record) may raise, into execute_sweep's
+    catch-all, where the fixed-shape, message-free detail lands (issue #823)."""
     now = datetime.now(timezone.utc)
     with get_cursor() as cur:
         cur.execute(
@@ -202,7 +220,7 @@ def _do_sweep(run_id: str) -> None:
         )
         return
 
-    where, params = f'"{age_column}" < %s', [cutoff]
+    where, params = f'"{table}"."{age_column}" < %s', [cutoff]
     if lifecycle_guard:
         where += (
             " " + lifecycle_guard
@@ -221,15 +239,41 @@ def _do_sweep(run_id: str) -> None:
         where += " AND dataset_id = %s"
         params.append(policy["dataset_id"])
 
+    # The keep guard of the two classes a load writes: a dataset a load brings by its
+    # changes (a pipeline of its with a stored, non-empty cursor position) loads changed
+    # rows only — an old row past the cutoff may still be current, and purging it would
+    # drop data the source never resends. A disabled pipeline still counts (its dataset is
+    # loaded by its changes regardless of its switch), a null or empty cursor is a
+    # full-load position, and a cursor row whose pipeline is gone marks no live load
+    # path — none of the last three keeps a row.
+    delta_live = table in _DELTA_LIVE_CLASSES
+    if delta_live:
+        live = _delta_live_predicate(table)
+        kept_where = f"{where} AND {live}"
+        where += f" AND NOT {live}"
+
     with get_cursor() as cur:
         # `table`, the guard fragment and the age column come from the closed _SWEEPABLE
-        # allowlist above — never from input. DELETE + audit record: one transaction, atomic.
+        # allowlist above — never from input. Kept-row count, DELETE + audit record: one
+        # transaction, atomic.
+        kept_detail = None
+        if delta_live:
+            cur.execute(
+                f'SELECT d.name AS name, COUNT(*) AS kept FROM "{table}" '
+                f'JOIN datasets d ON d.id = "{table}".dataset_id '
+                f"WHERE {kept_where} GROUP BY d.name ORDER BY d.name",
+                params,
+            )
+            kept_detail = _kept_detail(
+                [(row["name"], row["kept"]) for row in cur.fetchall()]
+            )
         cur.execute(f'DELETE FROM "{table}" WHERE {where}', params)
         purged = cur.rowcount
         cur.execute(
             "UPDATE retention_runs SET status = 'succeeded', records_purged = %s, "
-            "records_anonymized = 0, updated_at = %s WHERE id = %s AND status = 'running'",
-            (purged, datetime.now(timezone.utc), run_id),
+            "records_anonymized = 0, error_detail = %s, updated_at = %s "
+            "WHERE id = %s AND status = 'running'",
+            (purged, kept_detail, datetime.now(timezone.utc), run_id),
         )
         if cur.rowcount == 0:
             # reaped while the DELETE ran: the reaper's failed row wins, so roll the DELETE back with it
@@ -242,6 +286,34 @@ def _fail_precondition(run_id: str, detail: str) -> None:
     and names the misconfigured knob only — never request or row data — so it is safe
     to persist as-is (contrast the execution path's safe_error_detail, issue #823)."""
     _finish(run_id, "failed", 0, 0, detail=detail)
+
+
+def _delta_live_predicate(table: str) -> str:
+    """EXISTS predicate: the row's dataset is loaded by its changes — one of its pipelines
+    still exists and has stored a non-empty cursor position. The cursor comparison is the
+    plain one: null and empty are the no-position values, exactly as ingest renders its
+    $filter, so no pipeline is_enabled filter and no kind-aware parsing."""
+    return (
+        "EXISTS (SELECT 1 FROM pipelines p "
+        "JOIN delta_cursors c ON c.pipeline_id = p.id "
+        f'WHERE p.dataset_id = "{table}".dataset_id '
+        "AND c.cursor_value IS NOT NULL AND c.cursor_value <> '')"
+    )
+
+
+def _kept_detail(kept: list[tuple[str, int]]) -> str | None:
+    """The finished run's error_detail for the rows the keep guard left past the cutoff —
+    ``(name, count)`` per dataset, sorted by name — or None when nothing was kept."""
+    if not kept:
+        return None
+    total = sum(count for _, count in kept)
+    if len(kept) == 1:
+        who = kept[0][0]
+    else:
+        who = ", ".join(name for name, _ in kept[:3])
+        if len(kept) > 3:
+            who += f" and {len(kept) - 3} more"
+    return f"Kept {total} old {'row' if total == 1 else 'rows'} of {who}: {_KEPT_TAIL}"
 
 
 def _finish(
