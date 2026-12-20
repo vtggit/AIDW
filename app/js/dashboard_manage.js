@@ -449,8 +449,11 @@ const DashboardManage = {
 
     /** Focus a control by its test id — inside the card of `dashId`
      * where one is named, in the page otherwise.  The card is looked up
-     * by its id, so a grid redrawn since the box opened loses nothing. */
+     * by its id, so a grid redrawn since the box opened loses nothing.
+     * The focus goes only where it stands nowhere — the active element
+     * the body: a user who has gone on to another control stays there. */
     _focusControl(testid, dashId) {
+        if (document.activeElement !== document.body) return;
         const scope = dashId === '' ? document : this._cardById(dashId);
         if (!scope) return;
         const control = scope.querySelector(`[data-testid="${testid}"]`);

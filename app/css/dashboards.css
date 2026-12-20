@@ -622,13 +622,21 @@
  */
 
 /* The dashboard's headline row: the name, and — for an admin, on a
- * dashboard with tiles — the "Arrange tiles" button at its right. */
+ * dashboard with tiles — the "Arrange tiles" button at its right.
+ * The name takes no margin of its own, so it stands in line with the
+ * buttons; the row's own bottom margin keeps the tiles, the mode's bar
+ * and the forms at their distance from the row. */
 .dash-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-4);
+}
+
+.dash-head h3 {
+    margin: 0;
 }
 
 /* The mode hides the header's button with the hidden attribute; the
@@ -687,11 +695,26 @@
 
 /* A tile in the mode stacks its parts: the badge, the title, the step
  * group, the chart. The tile no longer opens its details, so it takes no
- * pointer. */
+ * pointer.  The tile still wraps (css/warehouse.css), where the chart's
+ * basis of 100 % is its width and gives it a row of its own; in a column
+ * that same basis stands for its height, so with the wrap on the chart
+ * would wrap into a second column, over the next tile — the wrap is off. */
 .wh-item.wh-arranging {
-    flex-direction: column;
+    flex-flow: column nowrap;
     align-items: stretch;
     cursor: default;
+}
+
+/* The chart's 100 % basis stands for a height in the column and would
+ * leave no room beside the other parts, cutting the title: the basis is
+ * auto, and the chart takes the height the parts leave. */
+.wh-item.wh-arranging > .wh-item-chart {
+    flex: 1 1 auto;
+}
+
+/* The badge keeps its own width instead of the tile's. */
+.wh-item.wh-arranging > .wh-chart {
+    align-self: flex-start;
 }
 
 /* The tile's step group: one row per step — its name, its two buttons,

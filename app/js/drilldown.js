@@ -263,8 +263,11 @@ const Drilldown = {
    * figure, the window's prior-period delta right under the caption —
    * a hole in the series is an entry without a figure, and a series of
    * holes holds no badge, never a delta its values cannot stand.  An
-   * item whose series is empty gets the note "No values to show."
-   * under its caption, and no chart, no table and no badge.  An answer
+   * item without a figure — its series empty, or every entry a hole —
+   * gets the note under its caption, the answer's own sentence where
+   * it has one and "No values to show." where it does not, and no
+   * chart and no badge; the empty series stands no table, the series
+   * of holes its table of blanks.  An answer
    * with no series at all throws, and the pane shows its error with
    * the Retry. */
   renderDetail(d) {
@@ -303,17 +306,25 @@ const Drilldown = {
       }
     }
 
-    // An item without any value: the note under the caption, and no
-    // chart and no table — but the admin's tile controls still stand
-    // under the note: an item with nothing to show still gets renamed
-    // or removed.
-    if (!points.length) {
-      html += '<p class="dd-note" data-testid="drilldown-empty">No values to show.</p>';
-      html += this._manageForms(d);
-      if (this._canManage()) {
-        html += `<div class="dd-actions">${this._manageButtons()}</div>`;
+    // An item without a figure — no series at all, or a series of
+    // holes: the note under the caption, the answer's own sentence
+    // where it has one (Charts.emptyNote), and the standing one where
+    // it does not.  No series at all stands no chart and no table,
+    // and the admin's tile controls stand under the note: an item with
+    // nothing to show still gets renamed or removed.  A series of
+    // holes keeps its table of blanks, the note above it.
+    if (!hasValues) {
+      const note = (typeof Charts !== 'undefined' && typeof Charts.emptyNote === 'function')
+        ? (Charts.emptyNote(d) || 'No values to show.')
+        : 'No values to show.';
+      html += `<p class="dd-note" data-testid="drilldown-empty">${this._esc(note)}</p>`;
+      if (!points.length) {
+        html += this._manageForms(d);
+        if (this._canManage()) {
+          html += `<div class="dd-actions">${this._manageButtons()}</div>`;
+        }
+        return html;
       }
-      return html;
     }
 
     if (typeof Charts !== 'undefined') {
@@ -705,11 +716,15 @@ const Drilldown = {
    * The remove flow: the Remove button opens the confirmation; its
    * confirm DELETEs the item, and the success closes the pane — the
    * focus does not go back to a title that is about to leave the grid
-   * — reloads the dashboards and toasts. A refused DELETE shows the
-   * server's message and keeps the pane open. Closing the confirmation
-   * — by its Cancel or by an Escape in it — hands the focus back to
-   * the pane's Remove button, deletes nothing and leaves the pane
-   * open.
+   * — toasts, reloads the dashboards, and once the grid stands hands
+   * the focus to the title of the tile that takes the removed one's
+   * place on its dashboard — the next, or the one before where it
+   * stood last — or to the dashboard's link into the suggestions tool
+   * where no tile is left, moving it only where it stands nowhere.
+   * A refused DELETE shows the server's message and keeps the pane
+   * open. Closing the confirmation — by its Cancel or by an Escape in
+   * it — hands the focus back to the pane's Remove button, deletes
+   * nothing and leaves the pane open.
    */
   _bindRemove(id, body, confirm) {
     const seq = this._seq;
@@ -746,8 +761,36 @@ const Drilldown = {
         this.close({ restoreFocus: false });
       }
       if (typeof Warehouse !== 'undefined') {
-        if (typeof Warehouse.loadDashboards === 'function') Warehouse.loadDashboards();
         if (typeof Warehouse._toast === 'function') Warehouse._toast('Tile removed.');
+        // The removed tile's place on its dashboard, taken before the
+        // redraw: the tile that stands in it is the next, or the one
+        // before where the removed one stood last.
+        const grid = document.getElementById('dashboards');
+        const tiles = grid ? Array.from(grid.querySelectorAll('.wh-item')) : [];
+        const tileEl = tiles.find((t) => t.getAttribute('data-id') === String(id));
+        const card = tileEl ? tileEl.closest('.dashboard-card') : null;
+        const cardId = card ? (card.getAttribute('data-id') || '') : '';
+        const inCard = card ? Array.from(card.querySelectorAll('.wh-items .wh-item')) : [];
+        const index = Math.max(0, inCard.indexOf(tileEl));
+        if (typeof Warehouse.loadDashboards === 'function') await Warehouse.loadDashboards();
+        if (!cardId) return;
+        // The focus moves only where it stands nowhere: a user who has
+        // gone on to another control stays there.
+        if (document.activeElement !== document.body) return;
+        let freshCard = null;
+        for (const c of document.querySelectorAll('[data-testid="dashboard"]')) {
+          if (c.getAttribute('data-id') === cardId) { freshCard = c; break; }
+        }
+        if (!freshCard) return;
+        const freshTiles = Array.from(freshCard.querySelectorAll('.wh-items .wh-item'));
+        let target = null;
+        if (freshTiles.length) {
+          const take = freshTiles[Math.min(index, freshTiles.length - 1)];
+          target = take ? take.querySelector('.wh-title') : null;
+        } else {
+          target = freshCard.querySelector('[data-testid="dashboard-items-start"]');
+        }
+        if (target) target.focus();
       }
     });
 
