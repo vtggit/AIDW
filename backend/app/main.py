@@ -2,7 +2,7 @@
 
 Startup behavior:
     1. Bootstrap structured logging
-    2. Register middleware (request ID, request logging, CORS)
+    2. Register middleware (request logging, request ID, CORS)
     3. Register global exception handlers for operational clarity
     4. Mount all API routers
     5. Log startup confirmation
@@ -48,11 +48,14 @@ def create_app() -> FastAPI:
         version=APP_VERSION,
     )
 
-    # Request correlation — must be added before CORS so it wraps every request
-    application.add_middleware(RequestIDMiddleware)
-
-    # Per-request logging — logs method, path, status, and duration
+    # Per-request logging — logs method, path, status, and duration.  Added
+    # before the ID middleware because later add_middleware calls stand
+    # further out: the logging runs inside it, so its lines carry the ID
     application.add_middleware(RequestLoggingMiddleware)
+
+    # Request correlation — added after the logging and before CORS so it
+    # wraps the logging while CORS stays outermost
+    application.add_middleware(RequestIDMiddleware)
 
     application.add_middleware(
         CORSMiddleware,
@@ -257,9 +260,15 @@ def create_app() -> FastAPI:
         Returns 500 Internal Server Error with request ID for tracing.
         Never leaks internal details to the client.
         """
-        from app.observability.logging import get_request_id
+        from app.observability.logging import get_request_id, set_request_id
+        from app.observability.middleware import REQUEST_ID_HEADER
 
-        request_id = get_request_id()
+        # This handler runs in the outermost error layer, outside the request
+        # middleware that already cleared the logging context; the ID is the
+        # one the middleware kept on the request
+        request_id = getattr(request.state, "request_id", None) or get_request_id()
+        if request_id is not None:
+            set_request_id(request_id)
         logger.exception(
             "unhandled exception during request %s %s — %s request_id=%s",
             request.method,
@@ -267,13 +276,16 @@ def create_app() -> FastAPI:
             exc,
             request_id,
         )
-        return JSONResponse(
+        response = JSONResponse(
             status_code=500,
             content={
                 "detail": "An internal server error occurred. Please try again later.",
                 "request_id": request_id,
             },
         )
+        if request_id is not None:
+            response.headers[REQUEST_ID_HEADER] = request_id
+        return response
 
     # Import routers inside the factory so they capture the current
     # app instance when reloaded between tests.

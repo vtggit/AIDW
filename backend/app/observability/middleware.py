@@ -1,10 +1,14 @@
 """Request ID and request logging middleware for AICRM backend.
 
 Every incoming request gets a unique correlation ID that is:
-    - Propagated from the ``X-Request-ID`` header if present
-    - Otherwise generated as a short UUID
+    - Taken from the ``X-Request-ID`` header when it is 1 to 64 characters
+      of letters, digits, ``.``, ``_`` and ``-``; anything else — like the
+      header's absence — gets a generated ID, because the ID is echoed in
+      responses as well as in logs
     - Attached to the response via the ``X-Request-ID`` header
     - Available to all log lines through the logging context
+    - Kept on ``request.state.request_id`` for the exception handlers that
+      run outside the middleware, when the logging context is already cleared
 
 In addition, a single summary log line is emitted per request so you can
 answer: what request came in, what request ID it had, and whether it
@@ -14,6 +18,7 @@ This makes it trivial to grep all log lines belonging to a single request.
 """
 
 import logging
+import re
 import time
 import uuid
 
@@ -26,6 +31,18 @@ from app.observability.logging import clear_request_id, set_request_id
 # Header name used for request correlation
 REQUEST_ID_HEADER = "X-Request-ID"
 
+# The ID is echoed in responses as well as in logs, so a caller-supplied
+# value is trusted only when it is made purely of these characters.
+_CALLER_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def _caller_request_id(value: str | None) -> str | None:
+    """Return a caller-supplied request ID if it is safe to echo, else None."""
+    if value is not None and _CALLER_REQUEST_ID_RE.fullmatch(value) is not None:
+        return value
+    return None
+
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,8 +50,14 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
     """Assign a request ID to every request and expose it in logs + response."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint):
-        # Propagate or generate a request ID
-        request_id = request.headers.get(REQUEST_ID_HEADER) or _generate_request_id()
+        # Take a caller-supplied ID when it is safe to echo, else generate one
+        request_id = (
+            _caller_request_id(request.headers.get(REQUEST_ID_HEADER))
+            or _generate_request_id()
+        )
+        # Keep the ID on the request too: the 500 handler runs outside this
+        # middleware, when the logging context is already cleared
+        request.state.request_id = request_id
         set_request_id(request_id)
 
         try:
