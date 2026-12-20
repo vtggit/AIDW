@@ -13,7 +13,9 @@ braces, not line positions):
   to the backend's own headers.
 * AC-2: every other directive of every location block is exactly the one from
   the base branch, as listed in ``EXPECTED_LOCATION_DIRECTIVES`` below — the
-  only delta is the ``no-cache`` line gained by ``location /``.
+  only deltas are the ``no-cache`` line gained by ``location /`` and the
+  ``X-Forwarded-Proto $client_scheme`` header of ``location /api/``, which
+  takes its value from the ``map`` above the server block.
 """
 
 import os
@@ -27,7 +29,9 @@ _NGINX_CONF = os.path.normpath(
 
 # Every directive of every location block, exactly as on the base branch —
 # except that ``location /`` additionally gains the ``no-cache`` header this
-# issue requires.  Any added, removed or reordered directive fails the test.
+# issue requires, and ``location /api/`` sends the ``map``ped
+# ``$client_scheme`` as X-Forwarded-Proto.  Any added, removed or reordered
+# directive fails the test.
 EXPECTED_LOCATION_DIRECTIVES = {
     "/app/": [
         "rewrite ^/app/(.*)$ /$1 last;",
@@ -44,7 +48,7 @@ EXPECTED_LOCATION_DIRECTIVES = {
         "proxy_set_header Host $http_host;",
         "proxy_set_header X-Real-IP $remote_addr;",
         "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
-        "proxy_set_header X-Forwarded-Proto $scheme;",
+        "proxy_set_header X-Forwarded-Proto $client_scheme;",
     ],
     "/assistant/": [
         "resolver 127.0.0.11 valid=10s;",
@@ -130,7 +134,8 @@ def test_issue811_freeform():
     ), f"unexpected location blocks: {sorted(blocks)}"
 
     # AC-2: every other directive of every block is exactly the base-branch
-    # one (the only delta anywhere is the no-cache line in location /).
+    # one (the only deltas anywhere are the no-cache line in location / and
+    # the $client_scheme proto header in location /api/).
     for prefix, expected in EXPECTED_LOCATION_DIRECTIVES.items():
         assert blocks[prefix] == expected, (
             f"location {prefix!r} directives drifted from the base branch:\n"

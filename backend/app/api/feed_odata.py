@@ -76,6 +76,17 @@ def _odata_error(status: int, message: str) -> JSONResponse:
     )
 
 
+def _first_forwarded_proto_is_https(header: str | None) -> bool:
+    """True when the first value of an X-Forwarded-Proto header is https.
+
+    Proxies append the schemes they saw, comma-separated, so the first entry
+    is the client's; it may differ in case.
+    """
+    if header is None:
+        return False
+    return header.split(",", 1)[0].lower() == "https"
+
+
 def _external_base_url(request: Request) -> str:
     """Compute the external base URL for feed responses.
 
@@ -83,7 +94,15 @@ def _external_base_url(request: Request) -> str:
     1. ``FEED_EXTERNAL_BASE_URL`` setting (when non-empty).
     2. ``X-Forwarded-Proto`` + ``X-Forwarded-Host`` headers (when
        ``FEED_TRUST_FORWARDED_HEADERS`` is true and both are present).
-    3. ``str(request.base_url)``.
+    3. ``str(request.base_url)`` — with the scheme upgraded to ``https``
+       when the first value of ``X-Forwarded-Proto`` is ``https``, in any
+       case and also with more values after a comma; the host and port of
+       ``base_url`` stay untouched, and any other first value changes
+       nothing. A trusted TLS terminator prepends the client's real scheme
+       to the header, so this is where an http inbound scheme becomes https
+       in the feed's links. The header needs no trust setting of its own:
+       it can only turn http into https, never the other way round, and
+       only in the answer to the request that carries it.
     """
     if FEED_EXTERNAL_BASE_URL:
         return FEED_EXTERNAL_BASE_URL.rstrip("/")
@@ -92,7 +111,10 @@ def _external_base_url(request: Request) -> str:
         host = request.headers.get("x-forwarded-host")
         if proto and host:
             return f"{proto}://{host}"
-    return str(request.base_url).rstrip("/")
+    base_url = request.base_url
+    if _first_forwarded_proto_is_https(request.headers.get("x-forwarded-proto")):
+        base_url = base_url.replace(scheme="https")
+    return str(base_url).rstrip("/")
 
 
 def _load_datasets() -> list[dict]:
