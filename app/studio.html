@@ -296,8 +296,11 @@ document.addEventListener('DOMContentLoaded', function () {
         authPromise = Promise.reject(e);
     }
     authPromise.then(function () {
-        var user = Auth.getCurrentUser();
-        if (user === null && Auth.isProductionAuth()) {
+        // Only the server's own word that nobody is signed in (a 401, or a
+        // /auth/me answer that names no user) clears the token and hands
+        // the login to index.html: an unanswered or errored /auth/me says
+        // nothing, so the token and the tools stay as they are.
+        if (Auth.isSignedOut() && Auth.isProductionAuth()) {
             Auth._setToken(null);
             window.location.href = 'index.html';
             return;

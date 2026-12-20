@@ -64,13 +64,16 @@ const Warehouse = {
 
     /**
      * Resolve auth. init() first (adopts a #access_token from an OIDC redirect and reads the
-     * backend's auth mode). If still unauthenticated: dev-token in development mode; in production
+     * backend's auth mode). The dev token is tried only when the server has said nobody is
+     * signed in AND it confirmed the development mode.  A server that did not answer — no
+     * mode, no word from /auth/me, or an error from either — gets no token: a missing answer
+     * is not a sign-out, and the token the tab already holds must survive it.  In production
      * (Keycloak) leave it to _renderAuth to show a Log in button that redirects to the IdP.
      */
     async _ensureAuth() {
         if (typeof Auth === 'undefined') return;
         await Auth.init();
-        if (!Auth.isAuthenticated() && !Auth.isProductionAuth()) {
+        if (Auth.isSignedOut() && Auth.isDevelopmentAuth()) {
             await Auth.loginWithToken('dev-secret-token:admin');
         }
     },
