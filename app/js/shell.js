@@ -104,6 +104,8 @@
     _gatedItem: null,
     _gatedRole: null,
     _gatedNext: null,
+    _clickMemory: null,
+    _clickPointerType: null,
 
     // The Studio tools — the same array as STUDIO_PANELS: the sidebar
     // builds one link per entry, and other code can read the list.
@@ -149,6 +151,7 @@
 
       this._removeLegacyHeader();
       this._bindNav();
+      this._bindOnePressGuard();
       this._gateNavItems(); // put the gated item back when already entitled
       this._watchAuth();
       this._initialFocus();
@@ -497,6 +500,93 @@
         var params = new URLSearchParams(window.location.search);
         self.focusPanel(params.get("panel"));
       });
+    },
+
+    /**
+     * The one-press guard: a second press that follows a first must
+     * not act — where the first press moved or redrew its control,
+     * the second lands on a neighbour and would otherwise follow a
+     * link, send a form or fire a control the user did not aim at.
+     * The listeners stand on the document in the capture phase, so
+     * they judge every press before the page's own listeners hear it.
+     */
+    _bindOnePressGuard: function () {
+      var self = this;
+      // The pointer's kind comes from the pointerdown the press rides
+      // on: a click is a MouseEvent and carries no trustworthy
+      // pointerType of its own.
+      document.addEventListener("pointerdown", function (event) {
+        self._clickPointerType = event.pointerType || null;
+      }, true);
+      document.addEventListener("click", function (event) {
+        self._judgeClick(event);
+      }, true);
+      // A held Enter fires its control once: the first keydown already
+      // did.  A textarea keeps making new lines, and every other key
+      // repeats as before.
+      document.addEventListener("keydown", function (event) {
+        if (event.repeat !== true || event.key !== "Enter") return;
+        var target = event.target;
+        if (target && typeof target.closest === "function"
+            && target.closest("textarea")) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }, true);
+    },
+
+    /**
+     * The click half of the guard.  A press is a double when the
+     * browser counted it above 1 (a mouse's own double click), or
+     * when the pointer is not a mouse and it comes quick and close to
+     * the last remembered press: under 500 ms and under 40 px, across
+     * and down alike.  The second clause stands for a touch, whose
+     * taps many phones count as 1 every time, and for old Safaris
+     * that name no pointer at all.
+     *
+     * A press that follows renews the remembered time, so a third
+     * quick tap follows as well; the remembered place and control
+     * stay where the press that did not follow stood.  It counts only
+     * where it hits nothing pressable or that very control — a
+     * control drawn anew, or one that came to stand where only text
+     * was, is another press, and preventDefault() and
+     * stopPropagation() keep it from the page: no link is followed,
+     * no form is sent, no second fire.
+     *
+     * A click without a detail (0) comes from the keyboard or from a
+     * script: it passes, and it is not remembered — a handler's
+     * scripted click must not renew the press the handler stands in.
+     */
+    _judgeClick: function (event) {
+      var detail = typeof event.detail === "number" ? event.detail : 0;
+      if (detail <= 0) return;
+      var memory = this._clickMemory;
+      var follows = false;
+      if (memory) {
+        if (detail > 1) {
+          follows = true;
+        } else if (this._clickPointerType !== "mouse"
+            && event.timeStamp - memory.time < 500
+            && Math.abs(event.clientX - memory.x) < 40
+            && Math.abs(event.clientY - memory.y) < 40) {
+          follows = true;
+        }
+      }
+      var el = event.target && typeof event.target.closest === "function"
+        ? event.target.closest('button, a, [role="button"]')
+        : null;
+      if (!follows) {
+        this._clickMemory = {
+          el: el,
+          time: event.timeStamp,
+          x: event.clientX,
+          y: event.clientY
+        };
+        return;
+      }
+      memory.time = event.timeStamp;
+      if (el === null || el === memory.el) return;
+      event.preventDefault();
+      event.stopPropagation();
     },
 
     /** Keep ?panel=<name> in the URL (reload honours it via deeplink.js) without a page load. */
