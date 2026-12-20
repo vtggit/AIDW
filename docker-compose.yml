@@ -136,7 +136,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      # start.sh applies the migrations before the API serves, and a first
+      # start can spend a long time in them; a failed check must not fail
+      # such a start. Docker counts failed checks only after this window
+      # (or after the first good answer), so a start without a long step
+      # becomes healthy as soon as it does today.
+      start_period: 10m
 
   # ------------------------------------------------------------------
   # Connector/ingestion worker — claims pending runs (FOR UPDATE SKIP
