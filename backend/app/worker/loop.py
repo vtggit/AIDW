@@ -175,23 +175,30 @@ def reap_stale_sequence_runs(max_age_seconds: int | None = None) -> int:
     stamped now. Steps that already succeeded keep their status. The run and its
     steps change in one transaction. Bounded pass: at most
     ``STALE_SEQUENCE_RUN_BATCH`` runs per call, so a large backlog cannot wedge the
-    worker loop. Returns the number of runs finalised."""
+    worker loop. Returns the number of runs finalised.
+
+    The per-run WARNING lines (run id, sequence id — ``none`` for a run with
+    no sequence — and the number of steps the pass failed) are logged only
+    after the pass's transaction commits, in finalisation order, before the
+    count line; a pass whose transaction fails logs none of them.
+    """
     cutoff_age = (
         STALE_SEQUENCE_RUN_SECONDS if max_age_seconds is None else max_age_seconds
     )
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=cutoff_age)
     now_iso = now.isoformat()
-    finalised = 0
+    finalised: list[tuple[str, str | None, int]] = []
     with get_cursor() as cur:
         cur.execute(
-            "SELECT id FROM sequence_runs "
+            "SELECT id, sequence_id FROM sequence_runs "
             "WHERE status = 'running' AND updated_at < %s "
             "ORDER BY updated_at, id LIMIT %s FOR UPDATE",
             (cutoff, STALE_SEQUENCE_RUN_BATCH),
         )
         for row in cur.fetchall():
             run_id = row["id"]
+            sequence_id = row["sequence_id"]
             cur.execute(
                 "UPDATE sequence_runs SET status = 'failed', finished_at = %s, "
                 "updated_at = %s WHERE id = %s AND status = 'running'",
@@ -205,10 +212,27 @@ def reap_stale_sequence_runs(max_age_seconds: int | None = None) -> int:
                 "AND status IN ('running', 'pending')",
                 (now_iso, now, run_id),
             )
-            finalised += 1
+            finalised.append((run_id, sequence_id, cur.rowcount))
+    for run_id, sequence_id, steps_failed in finalised:
+        logger.warning(
+            "sequence run reaped: run_id=%s sequence_id=%s reason=stale_running "
+            "cutoff_seconds=%s steps_failed=%s",
+            run_id,
+            sequence_id if sequence_id is not None else "none",
+            cutoff_age,
+            steps_failed,
+            extra={
+                "event": "sequence_run_reaped",
+                "run_id": run_id,
+                "sequence_id": sequence_id,
+                "reason": "stale_running",
+                "cutoff_seconds": cutoff_age,
+                "steps_failed": steps_failed,
+            },
+        )
     if finalised:
-        logger.warning("finalised %d stale sequence run(s)", finalised)
-    return finalised
+        logger.warning("finalised %d stale sequence run(s)", len(finalised))
+    return len(finalised)
 
 
 def main_loop(
