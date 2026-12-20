@@ -39,6 +39,7 @@ from app.feed.auth import require_feed_credential
 from app.feed.filter_eval import FilterPropertyError, evaluate
 from app.feed.filter_parse import FilterSyntaxError, parse_filter
 from app.feed.naming import edm_type_for, entity_set_names, odata_identifier
+from app.feed.wire import wire_value
 
 router = APIRouter(prefix="/api/feed/v4", tags=["feed-odata"])
 
@@ -501,9 +502,11 @@ def _render_entities(
 
     Each row becomes ``business_key`` plus one key per declared field, named
     by its disambiguated OData identifier and valued by the original field
-    name in the payload. A field whose ``id`` is in ``masked_field_ids``
-    renders as null, and with ``pseudonymize_key`` the ``business_key``
-    property is the payload row's id instead of the business key.
+    name in the payload, in the form the field's declared type carries in an
+    OData v4 JSON answer (null when the type has no form for it). A field
+    whose ``id`` is in ``masked_field_ids`` renders as null, and with
+    ``pseudonymize_key`` the ``business_key`` property is the payload row's
+    id instead of the business key.
     """
     entities: list[dict] = []
     for row in rows:
@@ -517,7 +520,10 @@ def _render_entities(
             if field.get("id") in masked_field_ids:
                 entity[identifier] = None
             else:
-                entity[identifier] = payload.get(field["name"])
+                entity[identifier] = wire_value(
+                    payload.get(field["name"]),
+                    edm_type_for(field.get("data_type")),
+                )
         entities.append(entity)
     return entities
 
@@ -726,9 +732,11 @@ def read_entity_set(
     The set is resolved through :func:`entity_set_names` over the datasets
     rows. Each ingested payload is rendered with ``business_key`` plus one
     property per declared discovered field (property name is the field's
-    disambiguated OData identifier, value looked up by the original field name
-    in the JSONB payload). ``$filter`` is parsed once per request and applied
-    to each rendered entity before ``$orderby``, ``$skip``, ``$top`` and any
+    disambiguated OData identifier, value looked up by the original field
+    name in the JSONB payload and rendered in the form the field's declared
+    type carries in an OData v4 JSON answer, null when the type has no form
+    for it). ``$filter`` is parsed once per request and applied to each
+    rendered entity before ``$orderby``, ``$skip``, ``$top`` and any
     ``$select`` projection; ``$select`` projects to the named properties in
     order; ``$orderby`` sorts the filtered set before paging.
 
