@@ -217,6 +217,51 @@
     white-space: pre-wrap;
 }
 
+/* --- The row's cells: word, button and note in one line ------------------ */
+
+/* The admin's Status and Actions cells hold their content in one
+ * .wh-ingestion-cell element: a flex line that wraps, so word, button
+ * and note stand var(--space-3) apart, and what has no room beside the
+ * button takes the next line as a whole (from the same edge). */
+.wh-ingestion-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+/* The run-now note wraps inside the fixed Actions column instead of
+ * widening it, so the row's controls never move when a note comes or
+ * changes. */
+td[data-testid="ingestion-pipeline-actions"] [data-testid="ingestion-run-now-status"] {
+    min-width: 0;
+}
+
+/* The Actions column holds its 18 rem width from the first draw (the
+ * th and the td share the class): no button moves when a note comes
+ * or changes. */
+.wh-ingestion-actions-col,
+td[data-testid="ingestion-pipeline-actions"] {
+    width: 18rem;
+    min-width: 18rem;
+    max-width: 18rem;
+}
+
+/* The "Run now" button while its request is open: aria-disabled
+ * stands in place of disabled (the button keeps the keyboard), so the
+ * faded look is carried by this rule alone. */
+.wh-ingestion-table button[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* The hint the runs region shows before a pipeline is chosen stands
+ * at least var(--space-3) below the region's top; the offset is the
+ * region's own rule, not the shared .wh-empty's. */
+#ingestion-runs .wh-empty {
+    margin-top: var(--space-3);
+}
+
 /* --- Desktop fit: the tool fills the window, only the regions scroll -------
  *
  * Only while the shell shows the ingestion section (its container
