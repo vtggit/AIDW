@@ -113,7 +113,27 @@ class EgressError(EgressBaseError):
 
     Subclasses the canonical ``app.egress.EgressError`` so callers catching
     the package-level base also catch HTTP-layer failures.
+
+    ``status`` is the HTTP status code when the source answered with an
+    error status (set by :class:`EgressStatusError`), else ``None``.
     """
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+class EgressStatusError(EgressError):
+    """An HTTP error status the source answered with (any status other than
+    401/403).
+
+    ``status`` is the answered code.  The message is ``HTTP {status} —
+    {reason}`` and it also holds the reason phrase, which the server wrote,
+    so a person is shown the status and not the message.
+    """
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(f"HTTP {status} — {reason}", status=status)
 
 
 class EgressAuthError(EgressError):
@@ -534,7 +554,9 @@ def fetch_bytes(url: str, timeout: int = 30) -> bytes:
         EgressTransportError: on a timeout or transport failure
         (``TimeoutError``, ``socket.timeout``, non-HTTP ``urllib.error.URLError``,
         or other ``OSError``).
-        EgressError: on too many redirects or other HTTP errors.
+        EgressStatusError: on an HTTP error status the source answered with
+        (any status other than 401/403).
+        EgressError: on too many redirects, or a redirect without a target.
     """
     validate_destination(url)
     credential = credential_for_url(url)
@@ -613,7 +635,7 @@ def fetch_bytes(url: str, timeout: int = 30) -> bytes:
                     f"HTTP {exc.code} — authentication failed "
                     f"(scheme: {scheme_text})"
                 ) from exc
-            raise EgressError(f"HTTP {exc.code} — {exc.reason}") from exc
+            raise EgressStatusError(exc.code, exc.reason) from exc
         except urllib.error.URLError as exc:
             raise _transport_error(url, timeout, exc) from exc
         except (TimeoutError, OSError) as exc:

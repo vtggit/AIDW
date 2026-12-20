@@ -4,6 +4,7 @@
 
 import time
 import urllib.error
+import xml.parsers.expat
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -14,7 +15,14 @@ from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
 from app.config import ENABLE_INAPI_EGRESS
 from app.db.connection import get_cursor
-from app.egress.http import EgressAuthError, EgressTransportError, resolve_fetch_timeout
+from app.discovery.schema_reader import holds_description
+from app.egress.http import (
+    EgressAuthError,
+    EgressError,
+    EgressStatusError,
+    EgressTransportError,
+    resolve_fetch_timeout,
+)
 from app.egress.policy import EgressDestinationDenied
 from app.egress.secrets import SecretRefInvalid, SecretUnavailable
 from app.models.connection_tests import (
@@ -35,6 +43,24 @@ _service = ConnectionTestService(repository=_repository)
 
 def get_service() -> ConnectionTestService:
     return _service
+
+
+def _answers_with_description(document: bytes) -> bool:
+    """Whether a 2xx body is a parseable OData service description: it passes
+    the ``holds_description`` tag pre-filter and parses as XML.  A body that
+    passes the pre-filter but fails to parse is not a description either.
+
+    The parse is namespace-lenient: a source's $metadata may use prefixes
+    without declaring them, so an unbound prefix does not disqualify.
+    """
+    if not holds_description(document):
+        return False
+    parser = xml.parsers.expat.ParserCreate()
+    try:
+        parser.Parse(document, True)
+    except xml.parsers.expat.ExpatError:
+        return False
+    return True
 
 
 @router.get("", response_model=list[ConnectionTestResponse])
@@ -67,6 +93,10 @@ def run_connection_test(
     The fetch is delegated to the egress subsystem (``app.egress.http.fetch_bytes``),
     which resolves the applicable stored credential and applies its authorization.
     This module performs no credential handling of its own.
+
+    A 2xx body is ``ok`` only when it is a parseable OData service description
+    (passes the ``holds_description`` pre-filter and parses as XML); every
+    other body is stored as ``unreachable``.
     """
     # Gated by ENABLE_INAPI_EGRESS like discovery and profiling: the live
     # in-API egress path is interim and off by default.
@@ -126,9 +156,13 @@ def run_connection_test(
     started = time.monotonic()
     try:
         with egress_http.for_source(source_id):
-            egress_http.fetch_bytes(metadata_url, timeout=fetch_timeout)
-        result_status = "ok"
-        message = "Connection test succeeded."
+            document = egress_http.fetch_bytes(metadata_url, timeout=fetch_timeout)
+        if _answers_with_description(document):
+            result_status = "ok"
+            message = "Connection test succeeded."
+        else:
+            result_status = "unreachable"
+            message = "The address did not answer with an OData service description."
     except EgressAuthError:
         result_status = "auth_failed"
         message = "Authentication failed against the source endpoint."
@@ -138,9 +172,15 @@ def run_connection_test(
     except (SecretUnavailable, SecretRefInvalid):
         result_status = "unreachable"
         message = "Credential unavailable for this source."
+    except EgressStatusError as exc:
+        result_status = "unreachable"
+        message = f"The source answered HTTP {exc.status} for its $metadata document."
     except EgressTransportError:
         result_status = "unreachable"
         message = "Source endpoint is unreachable."
+    except EgressError:
+        result_status = "unreachable"
+        message = "The source gave no usable answer."
     except (urllib.error.URLError, TimeoutError):
         result_status = "unreachable"
         message = "Source endpoint is unreachable."

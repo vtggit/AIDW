@@ -18,6 +18,7 @@ from app.discovery.schema_reader import get_reader
 from app.egress.http import (
     EgressAuthError,
     EgressError,
+    EgressStatusError,
     SecretRefInvalidAuthError,
     SecretUnavailableAuthError,
     fetch_bytes,
@@ -77,6 +78,11 @@ def _fetch_metadata(url: str, timeout: int = 30) -> bytes:
         raise DiscoveryError("authentication against the source failed") from exc
     except EgressDestinationDenied as exc:
         raise DiscoveryError("destination denied by egress policy") from exc
+    except EgressStatusError as exc:
+        message = f"the source answered HTTP {exc.status} for its $metadata document"
+        if exc.status in (404, 410):
+            message += "; check the endpoint URL"
+        raise DiscoveryError(message) from exc
     except (EgressError, TimeoutError, ConnectionError) as exc:
         raise DiscoveryError("source endpoint unreachable") from exc
 
@@ -109,7 +115,8 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
     re-sees carry its id in first/last_seen_run_id, and the response reports it as
     ``discovery_run_id``.
 
-    Raises LookupError if the source doesn't exist, DiscoveryError if it isn't discoverable.
+    Raises LookupError if the source doesn't exist, DiscoveryError if it isn't discoverable,
+    and NotAServiceDescription if the fetched document is not a parseable service description.
     """
     with get_cursor() as cur:
         cur.execute("SELECT * FROM sources WHERE id = %s", (source_id,))
