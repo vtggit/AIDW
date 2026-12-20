@@ -6,10 +6,11 @@ so migration tooling and the application share the same configuration model.
 """
 
 import os
+import urllib.parse
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 # ---------------------------------------------------------------------------
 # Alembic config and logging
@@ -18,14 +19,23 @@ config = context.config
 
 # Override the placeholder sqlalchemy.url with the real connection string
 # built from environment variables (same source as app/config.py).
+# The password is percent-encoded and an IPv6 host is bracketed, so the
+# URL parser hands both to the driver exactly as the environment holds
+# them.
+db_host = os.getenv("DB_HOST", "localhost")
+if ":" in db_host and not db_host.startswith("["):
+    db_host = f"[{db_host}]"
 db_url = (
     f"postgresql+psycopg2://{os.getenv('DB_USER', 'aicrm')}:"
-    f"{os.getenv('DB_PASSWORD', 'aicrm')}@"
-    f"{os.getenv('DB_HOST', 'localhost')}:"
+    f"{urllib.parse.quote_plus(os.getenv('DB_PASSWORD', 'aicrm'))}@"
+    f"{db_host}:"
     f"{os.getenv('DB_PORT', '5432')}/"
     f"{os.getenv('DB_NAME', 'aicrm')}"
 )
-config.set_main_option("sqlalchemy.url", db_url)
+# set_main_option goes through ConfigParser interpolation, so a literal
+# percent sign (here from the percent-encoded password) must be doubled;
+# get_main_option interpolates it back on the way out.
+config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -64,6 +74,17 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            # Serialize concurrent `alembic upgrade head` runs — the backend
+            # and worker containers apply migrations at the same time on
+            # container start — so no process re-runs steps another one is
+            # applying: everyone queues on this transaction-scoped advisory
+            # lock before it reads alembic_version, the first process
+            # applies the steps and commits, and each follower then reads
+            # the committed head and applies nothing. The lock is released
+            # when this transaction ends, so it never outlives the upgrade.
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(hashtext('alembic_version'))")
+            )
             context.run_migrations()
 
 
