@@ -29,6 +29,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
+from app.dashboard.currency import currency_field
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
@@ -37,6 +38,7 @@ from app.ingest.landing import (
     aggregate_series,
     aggregate_time_series,
     aggregate_total,
+    totals_by_currency,
 )
 from app.ingest.mapper import business_key, parse_rows
 
@@ -44,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 _SAMPLE_SIZE = 200  # same sampled-page cap as profiling
 _MAX_BUCKETS = 20  # series cap; the remainder is reported via buckets_total/truncated
+_MAX_CURRENCIES = 200  # a figure's per-currency breakdown caps its entries here
 _LABEL_MAX = 120
 # data_type suffixes that name a calendar date: the field a requested period can filter by
 _DATE_TYPES = {"Date", "DateTime", "DateTimeOffset"}
@@ -127,6 +130,40 @@ def _series(rows: list[dict], agg: str, dimension: dict | None, measure: dict | 
 
     pairs.sort(key=lambda p: (-p[1], p[0]))  # biggest buckets first, label tiebreak
     return pairs[:_MAX_BUCKETS], len(pairs)
+
+
+def _currencies(rows: list[dict], agg: str, measure: str, currency: str) -> list[dict]:
+    """The live sample's ``"currencies"``: one entry per currency the rows' measure
+    is stated in — its sum or mean for *agg*, and the rows behind it — over the
+    same rows the series aggregates, so a figure and its breakdown cannot
+    diverge. A row whose measure is no number is in no entry; rows with no
+    currency, or a blank one, share the entry whose currency is None. Most rows
+    first, then by name, with None last; at most 200 entries, as on the landed
+    path (``app.ingest.landing.totals_by_currency``).
+    """
+    groups: dict[str | None, list[float]] = {}
+    for r in rows:
+        number = _numeric(r.get(measure))
+        if number is None:
+            continue
+        c = r.get(currency)
+        if c is not None and not isinstance(c, str):
+            c = str(c)
+        if c is None or c == "":
+            c = None
+        groups.setdefault(c, []).append(number)
+    entries = [
+        {
+            "currency": c,
+            "value": (
+                round(sum(nums), 4) if agg == "sum" else round(sum(nums) / len(nums), 4)
+            ),
+            "rows": len(nums),
+        }
+        for c, nums in groups.items()
+    ]
+    entries.sort(key=lambda e: (-e["rows"], e["currency"] is None, e["currency"] or ""))
+    return entries[:_MAX_CURRENCIES]
 
 
 def _previous_comparison(
@@ -218,6 +255,22 @@ def item_data(
     of the dataset has finished (pending and running runs never count). The
     live-sample answer carries no such key.
 
+    A sum or a mean whose measure has a currency field among the dataset's fields
+    — a text field named currency, as ``app.dashboard.currency`` reads it —
+    additionally carries ``"currencies"``: one entry per currency the figure is
+    stated in, ``{"currency", "value", "rows"}`` — the same figure in that
+    currency, its sum or mean, and the rows behind it — the rows that state no
+    currency, or a blank one, sharing the entry whose currency is None; most
+    rows first, then by name, with None last, at most 200 entries. A measure
+    that names a currency itself goes by the field whose owner its name carries
+    in full, every other money measure by the first currency field without an
+    owner. The key is absent for a count, for a measure with no currency field,
+    and for an item whose axis is that currency field, each of its points
+    standing for one currency; a currency field with an active PII flag is not
+    read, and its key is then absent. The live sample computes the key over its
+    own rows, the landed answer over the landed ones — the same rows the figure
+    aggregates.
+
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
     LiveFetchDisabled when the live fetch is disallowed and no landed rows answer,
@@ -228,6 +281,7 @@ def item_data(
         item = cur.fetchone()
         if item is None:
             raise LookupError("dashboard item not found")
+        agg = (item.get("aggregation") or "").lower()
 
         cur.execute(
             "SELECT dif.field_role, df.id, df.name, df.dataset_id "
@@ -238,6 +292,11 @@ def item_data(
             (item_id,),
         )
         fields = [dict(r) for r in cur.fetchall()]
+
+        dimension = next(
+            (f for f in fields if f["field_role"] == "dimension"), None
+        ) or next((f for f in fields if f["field_role"] == "temporal"), None)
+        measure = next((f for f in fields if f["field_role"] == "measure"), None)
 
         dataset_ids = {f["dataset_id"] for f in fields}
         if len(dataset_ids) > 1:
@@ -295,6 +354,7 @@ def item_data(
         # dataset's first date-typed field in field order that carries no active PII
         # flag.  No such field means the window filters nothing.
         period_field_name: str | None = None
+        dataset_fields: list[dict] | None = None
         if first is not None or last is not None:
             temporal_field = next(
                 (f for f in fields if f["field_role"] == "temporal"), None
@@ -307,7 +367,8 @@ def item_data(
                     "WHERE dataset_id = %s ORDER BY field_position NULLS LAST, name",
                     (dataset_id,),
                 )
-                for cand in cur.fetchall():
+                dataset_fields = [dict(r) for r in cur.fetchall()]
+                for cand in dataset_fields:
                     if cand["data_type"] is None:
                         continue
                     if cand["data_type"].rsplit(".", 1)[-1] not in _DATE_TYPES:
@@ -317,13 +378,33 @@ def item_data(
                     period_field_name = cand["name"]
                     break
 
-    agg = (item.get("aggregation") or "").lower()
+        # The field that states the measure's currency, read for a sum or a mean — a
+        # count reads what it reads today — out of the dataset's fields in their
+        # order; a currency field with an active PII flag is not read at all.
+        currency_name: str | None = None
+        if agg in ("sum", "avg") and measure is not None:
+            if dataset_fields is None:
+                cur.execute(
+                    "SELECT id, name, data_type FROM discovered_fields "
+                    "WHERE dataset_id = %s ORDER BY field_position NULLS LAST, name",
+                    (dataset_id,),
+                )
+                dataset_fields = [dict(r) for r in cur.fetchall()]
+            found = currency_field(
+                measure["name"],
+                [
+                    {"name": f["name"], "data_type": f["data_type"]}
+                    for f in dataset_fields
+                    if f["id"] not in flagged
+                ],
+            )
+            # an axis on the currency field draws one point per currency: its
+            # answer carries no breakdown
+            if found is not None and (dimension is None or dimension["name"] != found):
+                currency_name = found
+
     if agg not in ("count", "sum", "avg"):
         raise ChartDataError(f"aggregation '{agg or 'none'}' is not chartable")
-    dimension = next(
-        (f for f in fields if f["field_role"] == "dimension"), None
-    ) or next((f for f in fields if f["field_role"] == "temporal"), None)
-    measure = next((f for f in fields if f["field_role"] == "measure"), None)
     if agg in ("sum", "avg") and measure is None:
         raise ChartDataError(f"aggregation '{agg}' needs a measure field")
 
@@ -439,6 +520,17 @@ def item_data(
                 "grid_col_span": item.get("grid_col_span"),
                 "grid_row_span": item.get("grid_row_span"),
             }
+            if currency_name is not None:
+                # the same rows the figure aggregates: same window, same rule for
+                # erased subjects, same text that is a number
+                landed["currencies"] = totals_by_currency(
+                    cur,
+                    dataset_id,
+                    agg,
+                    measure["name"],
+                    currency_name,
+                    period=period,
+                )
             if temporal:
                 landed["grain"] = agg_result["grain"]
                 landed["undated_rows"] = agg_result["undated_rows"]
@@ -545,6 +637,9 @@ def item_data(
         "grid_col_span": item.get("grid_col_span"),
         "grid_row_span": item.get("grid_row_span"),
     }
+    if currency_name is not None:
+        # the same rows the figure aggregates: post-suppression, post-window
+        answer["currencies"] = _currencies(rows, agg, measure["name"], currency_name)
     if temporal:
         answer["grain"] = grain
         answer["undated_rows"] = undated_rows

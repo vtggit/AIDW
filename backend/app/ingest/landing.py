@@ -412,6 +412,89 @@ def aggregate_total(
     }
 
 
+def totals_by_currency(
+    cur: Any,
+    dataset_id: str,
+    agg: str,
+    measure: str,
+    currency: str,
+    period: time_grain.Period | None = None,
+) -> list[dict[str, object]]:
+    """The per-currency breakdown of the figure ``aggregate_total`` answers.
+
+    One entry per currency the rows' *measure* is stated in,
+    ``{"currency", "value", "rows"}``: the sum or the mean (for *agg* ``sum``
+    and ``avg``) of the measure's numbers in that currency, and the rows behind
+    it.  It stands on exactly the rows ``aggregate_total`` adds up with the
+    same arguments — the same window, the same rule for erased subjects, the
+    same text that is a number — so the entries add to the headline figure.
+    A row whose measure is no number is in no entry, and a currency whose rows
+    hold no number therefore has no entry of its own; rows with no currency, or
+    a blank one, share the entry whose currency is None.  Most rows first, then
+    by name, with None last; at most 200 entries.
+    """
+    if agg not in ("sum", "avg"):
+        raise ValueError(f"Unsupported aggregation: {agg}")
+    if not measure:
+        raise ValueError("measure is required for sum/avg aggregations")
+    if not currency:
+        raise ValueError("currency is required")
+
+    ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
+    if ids_filter is not None and not ids_filter:
+        return []
+
+    where_clauses: list[str] = ["ip.dataset_id = %s"]
+    where_params: list[object] = [dataset_id]
+    if ids_filter is not None:
+        where_clauses.append("ip.id IN %s")
+        where_params.append(ids_filter)
+
+    where_sql = " AND ".join(where_clauses)
+    # where_sql is the SUPPRESSION scope: the window, when one is requested,
+    # dates each row by ``period.field`` in the subquery ``_dated_source`` opens,
+    # so the breakdown spans the same rows the figure spans.
+    from_sql = f"FROM ingested_payloads ip WHERE {where_sql}"
+    from_params: list[object] = list(where_params)
+    window = ""
+    window_params: list[object] = []
+    if period is not None:
+        source, from_params = _dated_source(
+            period.field, "ingested_payloads ip", [], where_sql, where_params
+        )
+        from_sql = f"FROM {source}"
+        window, window_params = _WINDOW, list(period.bounds())
+
+    # Placeholder order is TEXTUAL: the currency text, then the number
+    # expression — twice, once per aggregate — then the scope, then the
+    # window.
+    case_expr, case_params = _number_case("ip", measure)
+    cur.execute(
+        f"SELECT NULLIF(ip.payload->>%s, '') AS c, "
+        f"SUM({case_expr}) AS total, COUNT({case_expr}) AS n "
+        f"{from_sql}{window} GROUP BY 1",
+        [currency, *(case_params * 2), *from_params, *window_params],
+    )
+
+    entries: list[dict[str, object]] = []
+    for row in cur.fetchall():
+        n = int(row["n"])
+        if not n:
+            continue  # a currency whose rows hold no number is in no entry
+        total = float(row["total"]) if row["total"] is not None else 0.0
+        entries.append(
+            {
+                "currency": row["c"],
+                "value": total if agg == "sum" else total / n,
+                "rows": n,
+            }
+        )
+
+    # most rows first, then by name, with the rows that state no currency last
+    entries.sort(key=lambda e: (-e["rows"], e["currency"] is None, e["currency"] or ""))
+    return entries[:200]
+
+
 def aggregate_time_series(
     cur: Any,
     dataset_id: str,
