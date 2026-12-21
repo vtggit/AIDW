@@ -80,6 +80,10 @@ class IngestError(Exception):
     """An ingest precondition failed (no dataset, no endpoint, no key fields, ...)."""
 
 
+class PipelineDisabled(IngestError):
+    """The pipeline's admin switch is off: no new run may be enqueued until it is enabled."""
+
+
 def _fetch_timeout_for(connection: dict) -> int | None:
     """The connection's fetch timeout: None when ``timeout_seconds`` is NULL,
     else the stored value validated against 1-600. Raises IngestError
@@ -323,13 +327,30 @@ def create_pending_run(
 ) -> dict:
     """Validate the pipeline's preconditions and enqueue ONE run (no egress happens here — the
     API can call this in worker mode). Raises LookupError (unknown pipeline) / IngestError
-    (bad preconditions) BEFORE any run row exists. By default the row is ``pending`` with no
+    (bad preconditions) BEFORE any run row exists; a pipeline whose admin switch is off raises
+    PipelineDisabled before any other precondition is looked at — a pipeline that is off and
+    broken counts as off — and a NULL switch reads as on (a pipeline has it until somebody
+    switches it). The switch is never consulted once a run exists: execute_run does not look
+    at it, so a run that already waits is still executed when its pipeline is switched off
+    meanwhile. By default the row is ``pending`` with no
     ``started_at``; if the caller dies before claiming, it stays visible as ``pending`` residue
     — it is NOT auto-reaped (a down worker's backlog must survive a restart); an admin can
     delete it. With ``claimed=True`` the row is inserted ``running`` with ``started_at`` equal
     to ``created_at`` (the caller owns execution); a crash leaving such a row behind is failed
     by the stale-run reaper, like any running row.
     """
+    # Postgres text cannot store NUL, so an id containing NUL bytes can never
+    # match a row — but psycopg2 refuses to quote such a parameter (ValueError,
+    # which would surface as a 500). Answer LookupError like any other unknown id.
+    if isinstance(pipeline_id, str) and "\x00" in pipeline_id:
+        raise LookupError("pipeline not found")
+    with get_cursor() as cur:
+        cur.execute("SELECT is_enabled FROM pipelines WHERE id = %s", (pipeline_id,))
+        switch = cur.fetchone()
+    if switch is None:
+        raise LookupError("pipeline not found")
+    if switch["is_enabled"] is False:  # NULL is on: nobody switched this pipeline yet
+        raise PipelineDisabled("this pipeline is disabled; enable it to load it")
     ctx = _load_context(pipeline_id)
     now = datetime.now(timezone.utc)
     run_id = str(uuid4())
@@ -358,6 +379,11 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
     ANY failure after the claim (context drift, fetch, parse, watermark rendering, the apply
     transaction itself) is recorded ON the run (status=failed, error_detail) rather than
     raised — a committed 'running' row must never be left behind."""
+    # Postgres text cannot store NUL, so a run id containing NUL bytes can never
+    # match a row — but psycopg2 refuses to quote such a parameter (ValueError,
+    # which would surface as a 500). Answer like any other unknown id: not claimable.
+    if isinstance(run_id, str) and "\x00" in run_id:
+        return None
     now = datetime.now(timezone.utc)
     with get_cursor() as cur:
         if claimed:

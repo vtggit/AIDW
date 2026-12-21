@@ -84,9 +84,15 @@ def execute_sequence_run(run_id: str) -> dict:
        c. When the pipeline returns or raises, refresh the run's updated_at
           before writing anything about the step.
        d. On success: mark step 'success' with finished_at.
-       e. On failure (any exception): mark step 'failed' with finished_at,
-          then mark all remaining steps as 'skipped', mark run as 'failed',
-          and return immediately.
+       e. On a switched-off pipeline (PipelineDisabled): refresh the run's
+          updated_at first, as at the end of every step — and stop in the
+          same way when the run is no longer running — then mark the step
+          'skipped' with neither started_at nor finished_at, like the steps
+          skipped after a failure, and go on with the next step; a run whose
+          steps all load or are skipped this way ends 'completed'.
+       f. On any other failure: mark step 'failed' with finished_at, then
+          mark all remaining steps as 'skipped', mark run as 'failed', and
+          return immediately.
     5. A refresh that changes no row — the worker failed the run while the
        step ran, or the run was deleted — stops the executor: one warning
        naming the run and the step, no further step, and nothing more
@@ -221,7 +227,7 @@ def execute_sequence_run(run_id: str) -> dict:
 
         try:
             # 4b. Trigger the pipeline via the ingest service directly
-            from app.ingest.service import start_run
+            from app.ingest.service import PipelineDisabled, start_run
 
             run_body = start_run(pipeline_id)
             # A returned body whose status is anything other than 'succeeded'
@@ -251,6 +257,25 @@ def execute_sequence_run(run_id: str) -> dict:
                 run_step_id, {"status": "success", "finished_at": step_finish}
             )
 
+        except PipelineDisabled:
+            # 4e. The pipeline's switch is off — skip the step and go on; a run
+            # whose steps all load or are skipped this way ends 'completed'.
+            # Refresh the heartbeat before writing anything about the step; a
+            # run that is no longer running stops the executor (5).
+            if not _touch_running_run(run_id):
+                logger.warning(
+                    "sequence run %s is no longer running after step %s: "
+                    "executor stops, nothing more is written",
+                    run_id,
+                    step_name,
+                )
+                stopped = True
+                break
+            _run_step_repo.update(
+                run_step_id,
+                {"status": "skipped", "started_at": None, "finished_at": None},
+            )
+
         except Exception:
             # The pipeline raised — refresh the heartbeat before writing
             # anything about the step; a run that is no longer running
@@ -264,7 +289,7 @@ def execute_sequence_run(run_id: str) -> dict:
                 )
                 stopped = True
                 break
-            # 4e. Failure — mark this step as failed
+            # 4f. Failure — mark this step as failed
             step_finish = _now_iso()
             _run_step_repo.update(
                 run_step_id, {"status": "failed", "finished_at": step_finish}

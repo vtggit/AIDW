@@ -226,15 +226,11 @@ def test_issue1175_freeform(client, admin_headers, monkeypatch):
     }
     pipelines = {}
     for name in ("Customers", "Accounts", "Brands", "Deals", "Notes"):
-        # Deals loads through a DISABLED pipeline: its cursor still marks the
-        # dataset as loaded by its changes.
         body = {
             "name": f"pipe-{name}",
             "dataset_id": datasets[name],
             "cdc_pattern": "cursor",
         }
-        if name == "Deals":
-            body["is_enabled"] = False
         created = client.post(
             "/api/pipelines",
             json=body,

@@ -8,8 +8,8 @@ Two executor modes (INGEST_EXECUTOR, doc §1 API⊥worker):
 - ``worker``: the API only validates and enqueues a ``pending`` run (202, no egress from the
   API process); the connector/ingestion worker (``python -m app.worker``) claims and executes it,
   writing IDENTICAL rows.
-Admin-only; 404 unknown pipeline, 422 failed preconditions — in both modes, checked before any
-run row exists.
+Admin-only; 404 unknown pipeline, 409 a pipeline switched off, 422 failed preconditions — in
+both modes, checked before any run row exists.
 """
 
 # parity: backend-only machine endpoint that starts pipeline runs (scheduler and automation)
@@ -18,7 +18,12 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.config import ENABLE_INAPI_EGRESS, INGEST_EXECUTOR
-from app.ingest.service import IngestError, create_pending_run, start_run
+from app.ingest.service import (
+    IngestError,
+    PipelineDisabled,
+    create_pending_run,
+    start_run,
+)
 
 router = APIRouter(prefix="/api/pipelines", tags=["ingest"])
 
@@ -42,5 +47,7 @@ def run_pipeline(
         return start_run(pipeline_id)
     except LookupError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "pipeline not found")
+    except PipelineDisabled as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
     except IngestError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
