@@ -722,7 +722,11 @@ const Warehouse = {
         // not one.
         const empty = p.value === null || p.value === undefined;
         const v = Number(p.value);
-        let html = `<div class="wh-kpi" data-testid="chart-kpi">${Warehouse._esc(empty ? '—' : Warehouse._figure(Number.isFinite(v) ? v : 0))}</div>`;
+        // The figure's own character count stands in --fig-chars: the
+        // tile sizes the figure to the smaller of its size and the size
+        // at which that many characters fit the tile (warehouse.css).
+        const figure = empty ? '—' : Warehouse._figure(Number.isFinite(v) ? v : 0);
+        let html = `<div class="wh-kpi" data-testid="chart-kpi" style="--fig-chars: ${String(figure).length}">${Warehouse._esc(figure)}</div>`;
         if (!empty && typeof Period !== 'undefined' && typeof Period.formatComparison === 'function') {
             // The window's prior-period delta under the figure — no badge
             // while the answer carries no comparison to stand on.

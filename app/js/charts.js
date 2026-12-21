@@ -6,10 +6,18 @@ const Charts = {
   },
 
   /** A figure stands with thousands separators: whole from 1,000 up,
-   * with at most two decimals below. */
+   * with at most two decimals below.  A value under 0.1, above or below
+   * zero, stands with two digits in at most four decimals — 0.0562 reads
+   * 0.056, 0.0012 reads 0.0012, -0.0312 reads -0.031; the server sends no
+   * more than four decimals.  A value nearer to zero than 0.00005 reads
+   * 0, without a sign.  From 0.1 on nothing changes. */
   _fmt(n) {
     if (n === null || n === undefined || isNaN(Number(n))) return '0';
     const num = Number(n);
+    if (num !== 0 && Math.abs(num) < 0.1) {
+      if (Math.abs(num) < 0.00005) return '0';
+      return Number(num.toPrecision(2)).toLocaleString('en-US', { maximumFractionDigits: 4 });
+    }
     if (Math.abs(num) >= 1000) return Math.round(num).toLocaleString('en-US');
     if (Number.isInteger(num)) return num.toLocaleString('en-US');
     return Number(num.toFixed(2)).toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -27,8 +35,11 @@ const Charts = {
   },
 
   /** The value axis of a line chart: at most five ticks, evenly spaced at
-   * a step of 1, 2, 2.5 or 5 times a power of ten, taking in zero and
-   * every value; whole values get whole ticks.  Ticks run highest first. */
+   * a step of 1, 2, 2.5 or 5 times a power of ten, the steps running down
+   * to 0.0001, so a series under 0.1 keeps its bottom tick at 0 —
+   * 0.0012, 0.0019 and 0.0014 stand on 0.002, 0.0015, 0.001, 0.0005, 0 —
+   * taking in zero and every value; whole values get whole ticks.
+   * Ticks run highest first. */
   _lineTicks(values) {
     let hi = 0;
     let lo = 0;
@@ -37,7 +48,7 @@ const Charts = {
       if (v < lo) lo = v;
     }
     const whole = values.every((v) => Number.isInteger(v));
-    for (let exp = -2; exp <= 21; exp++) {
+    for (let exp = -4; exp <= 21; exp++) {
       const p = Math.pow(10, exp);
       for (const m of [1, 2, 2.5, 5]) {
         const s = m * p;
@@ -54,6 +65,24 @@ const Charts = {
       }
     }
     return { ticks: [hi, lo].sort((a, b) => b - a), top: hi, bottom: lo };
+  },
+
+  /** The texts of a line chart's value axis: while every tick, as
+   * Charts._fmt writes it, has at most seven characters, the texts are
+   * those — 100,000, 75,000, 50,000; otherwise every tick stands in the
+   * short form of Intl.NumberFormat's compact notation — 1.5M, 1M, 500K,
+   * 0.  One scale never mixes the two, and only the scale is short: a
+   * point's own title, the accessible name, the bars' figures and the
+   * table in the detail pane stay in full. */
+  _tickTexts(ticks) {
+    const nums = (Array.isArray(ticks) ? ticks : []).map((t) => {
+      const n = Number(t);
+      return Number.isFinite(n) ? n : 0;
+    });
+    const full = nums.map((n) => this._fmt(n));
+    if (full.every((s) => s.length <= 7)) return full;
+    const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+    return nums.map((n) => compact.format(n));
   },
 
   _footer(meta) {
@@ -270,6 +299,16 @@ const Charts = {
     if (!values.length) return '';
 
     const { ticks, top, bottom } = Charts._lineTicks(values);
+    const tickTexts = Charts._tickTexts(ticks);
+    // The value axis column stands eight ch wide (charts.css), and a
+    // tick stands 8 px from its right edge: a tick text of seven
+    // characters or more would reach past the column's left edge, so
+    // the column then stands as wide as the longest text plus that
+    // offset, and the plot gives it the room.
+    const maxTickChars = Math.max(...tickTexts.map((t) => t.length));
+    const yCol = maxTickChars >= 7
+      ? ` style="grid-template-columns: ${maxTickChars + 2}ch minmax(0, 1fr)"`
+      : '';
     const n = pts.length;
     // The first point stands at the left edge of the plot, the last at the
     // right; a lone point stands at the centre.
@@ -319,8 +358,8 @@ const Charts = {
       + `${Charts._fmt(pts[highest].value)} (${pts[highest].label}), the latest `
       + `${Charts._fmt(pts[latest].value)} (${pts[latest].label}).`;
 
-    const yTicks = ticks.map((t) =>
-      `<span class="ch-y-tick" style="top:${pct(yPct(t))}">${Charts._esc(Charts._fmt(t))}</span>`).join('');
+    const yTicks = ticks.map((t, i) =>
+      `<span class="ch-y-tick" style="top:${pct(yPct(t))}">${Charts._esc(tickTexts[i])}</span>`).join('');
 
     let xLabs;
     if (n === 1) {
@@ -336,7 +375,7 @@ const Charts = {
       xLabs += `<span class="ch-x-lab ch-x-last" style="right:0%">${Charts._esc(pts[n - 1].label)}</span>`;
     }
 
-    return `<div class="ch-line">
+    return `<div class="ch-line"${yCol}>
   <div class="ch-line-y" data-testid="chart-y">${yTicks}</div>
   <div class="ch-line-plot"><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${Charts._esc(name)}" data-testid="chart-svg">${marks}</svg></div>
   <div class="ch-line-x" data-testid="chart-x">${xLabs}</div>
