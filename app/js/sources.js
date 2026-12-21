@@ -2,21 +2,31 @@
  * Sources UI — register a data server and discover its schema (the missing front door).
  *
  * One panel, two halves:
- *   • Add form — labelled name + endpoint + OData version fields; submit chains
- *     the backend flow (POST /sources → /source-connections → /odata-service-configs
- *     → /sources/{id}/discover) with per-step failure reporting — each refused
- *     step toasts its label and the server's reason (ApiClient's error), and a
- *     create that answers with no source object is refused at the first step —
- *     then refreshes the whole app (the inbox and PII panels populate from
- *     discovery's side effects).
+ *   • Add form — labelled name + endpoint + OData version fields, and an
+ *     optional sign-in: the Sign-in select ("None" / "User and password"),
+ *     and, while the sign-in is "User and password", its two fields — User,
+ *     and Password variable, the name of the server-side variable that
+ *     holds the password (the password never a form value) — with the hint
+ *     under them; they leave again once a source was added.  Submit chains
+ *     the backend flow (POST /sources → /source-connections →
+ *     /source-credentials with the sign-in, when one is chosen, so the
+ *     first discovery signs in → /odata-service-configs →
+ *     /sources/{id}/discover) with per-step failure reporting — each refused
+ *     step toasts its label and the server's reason (ApiClient's error), and
+ *     a create that answers with no source object is refused at the first
+ *     step — then refreshes the whole app (the inbox and PII panels
+ *     populate from discovery's side effects).
  *     A refused submit posts nothing: one alert directly after the form
- *     says what is wrong — which field is blank, or that the endpoint is
- *     not a web address — the refused fields carry the invalid mark
- *     pointing at it, and the focus lands on the first field needing a
- *     value (the endpoint when only its address is malformed); a value
- *     typed into a marked field lifts its marks, and the last one to lift
- *     takes the alert with it.  An accepted endpoint reaches the
- *     connection as typed, without its outer spaces.
+ *     says what is wrong — which field is blank, that the endpoint is not
+ *     a web address, or that the sign-in's user or password variable is
+ *     missing or its text is not a variable's name — the refused fields
+ *     carry the invalid mark pointing at it (the password variable keeps
+ *     its hint describing it, the line among them), and the focus lands on
+ *     the first field needing a value (the endpoint when only its address
+ *     is malformed); a value typed into a marked field lifts its marks,
+ *     and the last one to lift — or a sign-in back to "None" — takes the
+ *     alert with it.  An accepted endpoint reaches the connection as
+ *     typed, without its outer spaces.
  *     The form stays at the top of the tool; it is admin-only (data-requires-role)
  *     and leaves the DOM for a non-admin.
  *   • List — every registered source in ONE line: name, type badge, endpoint,
@@ -45,8 +55,7 @@
  * House conventions (mirrors warehouse.js): ApiClient only, pure render helpers,
  * everything escaped, toast feedback.  Admin-only controls are rendered
  * conditionally (never merely hidden) and carry data-requires-role="admin", so
- * no role-gated element survives for a non-admin.  Anonymous-auth servers only
- * in v1 — credentialed sources (auth_scheme/secret_ref) are a follow-up.
+ * no role-gated element survives for a non-admin.
  */
 const Sources = {
     async init() {
@@ -75,6 +84,12 @@ const Sources = {
                 form.noValidate = true;
                 form.addEventListener('submit', (e) => this._onSubmit(e));
                 form.addEventListener('input', (e) => this._onFieldInput(e));
+                // The sign-in's two fields follow the select's choice, on
+                // every change and on the accepted submit's reset.
+                form.addEventListener('reset', () => this._syncSignin());
+                const signin = document.getElementById('src-signin');
+                if (signin) signin.addEventListener('change', () => this._syncSignin());
+                this._syncSignin();
                 const submit = document.getElementById('src-submit');
                 if (submit) submit.disabled = false;
             }
@@ -278,6 +293,7 @@ const Sources = {
             : (!name ? 'Enter a source name.' : 'Enter an endpoint URL.');
         this._markField(nameEl, !name);
         this._markField(endpointEl, !endpoint);
+        this._unmarkSigninFields();
         (name ? endpointEl : nameEl).focus();
     },
 
@@ -293,19 +309,67 @@ const Sources = {
         line.textContent = 'Enter the endpoint URL as a web address that starts with https:// or http://.';
         this._markField(nameEl, false);
         this._markField(endpointEl, true);
+        this._unmarkSigninFields();
         endpointEl.focus();
     },
 
+    /**
+     * The sign-in's refused fields, after the name and the endpoint have
+     * stood: what is missing — both, the user alone or the password
+     * variable alone — or, with both filled, that the text is not a
+     * variable's name.  The line speaks of the refused fields alone (the
+     * name and endpoint keep no mark), they carry the invalid mark, and
+     * the first of them the focus.
+     */
+    _showSigninError(userEl, secretEl, user, secret) {
+        const line = this._formErrorLine();
+        if (!line) return;
+        const nameEl = document.getElementById('src-name');
+        const endpointEl = document.getElementById('src-endpoint');
+        this._markField(nameEl, false);
+        this._markField(endpointEl, false);
+        this._unmarkSigninFields();
+        let focus = userEl;
+        if (!user && !secret) {
+            line.textContent = 'Enter the user and the password variable.';
+            this._markField(userEl, true);
+            this._markField(secretEl, true);
+        } else if (!user) {
+            line.textContent = 'Enter the user.';
+            this._markField(userEl, true);
+        } else if (!secret) {
+            line.textContent = 'Enter the password variable.';
+            this._markField(secretEl, true);
+            focus = secretEl;
+        } else {
+            line.textContent = "Enter the variable's name, not the password: capital letters, digits and underscores, as in SOURCE_SECRET_ERP.";
+            this._markField(secretEl, true);
+            focus = secretEl;
+        }
+        focus.focus();
+    },
+
+    /** Take the sign-in fields' marks, whatever the sign-in is. */
+    _unmarkSigninFields() {
+        this._markField(document.getElementById('src-user'), false);
+        this._markField(document.getElementById('src-secret'), false);
+    },
+
     /** The invalid mark pointing at the form's alert line: on a refused
-     *  field, off the fields it no longer concerns. */
+     *  field, off the fields it no longer concerns.  The password
+     *  variable keeps its hint describing it, the line among them while
+     *  it is refused. */
     _markField(input, isInvalid) {
         if (!input) return;
         if (isInvalid) {
             input.setAttribute('aria-invalid', 'true');
-            input.setAttribute('aria-describedby', 'source-form-error');
+            input.setAttribute('aria-describedby', input.id === 'src-secret'
+                ? 'src-secret-hint source-form-error'
+                : 'source-form-error');
         } else {
             input.removeAttribute('aria-invalid');
-            input.removeAttribute('aria-describedby');
+            if (input.id === 'src-secret') input.setAttribute('aria-describedby', 'src-secret-hint');
+            else input.removeAttribute('aria-describedby');
         }
     },
 
@@ -334,38 +398,77 @@ const Sources = {
         if (line) line.remove();
     },
 
+    /** Whether any of the form's four fields still carries its mark. */
+    _anyFieldMarked() {
+        return ['src-name', 'src-endpoint', 'src-user', 'src-secret'].some((id) => {
+            const el = document.getElementById(id);
+            return el && el.getAttribute('aria-invalid') === 'true';
+        });
+    },
+
     /**
      * The valid submit's clear: the form's validation line goes with
-     * the post, and so do the fields' marks.
+     * the post, and so do the fields' marks — all four of them.
      */
     _clearFormError() {
         this._removeFormError();
-        for (const id of ['src-name', 'src-endpoint']) {
+        for (const id of ['src-name', 'src-endpoint', 'src-user', 'src-secret']) {
             const input = document.getElementById(id);
-            if (input) {
-                input.removeAttribute('aria-invalid');
-                input.removeAttribute('aria-describedby');
-            }
+            if (input) this._markField(input, false);
         }
     },
 
     /**
-     * A name or endpoint typed non-blank lifts that field's invalid
-     * mark and described-by the moment it happens; when the last mark
-     * is off, the form's alert line goes with it.  The clear is local
-     * to the form and sends nothing.
+     * A value typed into a marked field lifts its invalid mark and
+     * described-by the moment it happens — the name and endpoint on a
+     * value that is not blank, the sign-in's two on any non-empty
+     * value, the whitespace alone among them, the submit revalidating
+     * it — and when the last mark is off, the form's alert line goes
+     * with it.  The password variable's described-by goes back to its
+     * hint alone.  The clear is local to the form and sends nothing.
      */
     _onFieldInput(event) {
         const input = event.target;
-        if (!input || (input.id !== 'src-name' && input.id !== 'src-endpoint')) return;
-        if (typeof input.value !== 'string' || input.value.trim() === '') return;
+        if (!input ||
+            (input.id !== 'src-name' && input.id !== 'src-endpoint' &&
+             input.id !== 'src-user' && input.id !== 'src-secret')) return;
+        if (typeof input.value !== 'string' || input.value === '') return;
+        // The name and endpoint keep their blank check; the sign-in's
+        // two fields lift on the whitespace alone as well.
+        if (input.value.trim() === '' &&
+            (input.id === 'src-name' || input.id === 'src-endpoint')) return;
         input.removeAttribute('aria-invalid');
-        input.removeAttribute('aria-describedby');
-        const name = document.getElementById('src-name');
-        const endpoint = document.getElementById('src-endpoint');
-        const anyInvalid = (name && name.getAttribute('aria-invalid') === 'true') ||
-            (endpoint && endpoint.getAttribute('aria-invalid') === 'true');
-        if (!anyInvalid) this._removeFormError();
+        if (input.id === 'src-secret') input.setAttribute('aria-describedby', 'src-secret-hint');
+        else input.removeAttribute('aria-describedby');
+        if (!this._anyFieldMarked()) this._removeFormError();
+    },
+
+    /**
+     * The sign-in's two fields stand in the form only while the sign-in
+     * is "User and password": the div's hidden attribute follows the
+     * select, and a sign-in back to "None" takes the fields' marks with
+     * it — the form's alert line too, when no other field carries its
+     * mark.  The fields' values ride on: a "None" submit sends the
+     * requests of today, also when the two fields were filled before.
+     */
+    _syncSignin() {
+        const signin = document.getElementById('src-signin');
+        const fields = document.getElementById('src-signin-fields');
+        if (!signin || !fields) return;
+        const on = signin.value === 'basic';
+        fields.hidden = !on;
+        if (!on) {
+            this._unmarkSigninFields();
+            if (!this._anyFieldMarked()) this._removeFormError();
+        }
+    },
+
+    /**
+     * The variable's name as the server wants it: 3 to 64 capital
+     * letters, digits and underscores, beginning with a letter.
+     */
+    _isSecretRef(secret) {
+        return /^[A-Z][A-Z0-9_]{2,63}$/.test(secret);
     },
 
     async _onSubmit(e) {
@@ -381,6 +484,18 @@ const Sources = {
         }
         if (!this._isWebAddress(endpoint)) {
             this._showEndpointAddressError(nameEl, endpointEl);
+            return;
+        }
+        // The sign-in, when one is chosen: the user and the password
+        // variable's name, refused in the form before anything is sent.
+        const signin = document.getElementById('src-signin');
+        const userEl = document.getElementById('src-user');
+        const secretEl = document.getElementById('src-secret');
+        const withSignin = !!(signin && signin.value === 'basic' && userEl && secretEl);
+        const user = userEl ? userEl.value.trim() : '';
+        const secret = secretEl ? secretEl.value.trim() : '';
+        if (withSignin && (!user || !secret || !this._isSecretRef(secret))) {
+            this._showSigninError(userEl, secretEl, user, secret);
             return;
         }
         this._clearFormError();
@@ -400,6 +515,16 @@ const Sources = {
                 protocol_version: version, verify_tls: true, timeout_seconds: 30,
             });
             if (!conn.ok) return this._toastStep('Saving the connection failed', conn);
+            // The sign-in follows the connection and comes before the
+            // OData settings, so the first discovery signs in: the
+            // variable's name goes, not the password.
+            if (withSignin) {
+                const cred = await ApiClient.post('/source-credentials', {
+                    name: `${name} sign-in`, source_id: sid,
+                    auth_scheme: 'basic', principal: user, secret_ref: secret,
+                });
+                if (!cred.ok) return this._toastStep('Saving the sign-in failed', cred);
+            }
             const cfg = await ApiClient.post('/odata-service-configs', {
                 name: `${name} odata config`, source_id: sid,
                 metadata_path: '/$metadata', supports_delta: false,
@@ -408,6 +533,7 @@ const Sources = {
             this._toast('Registered — discovering schema…');
             await this._discover(sid);
             e.target.reset();
+            this._syncSignin();
         } finally {
             if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
             await this._refreshAll();

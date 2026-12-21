@@ -55,6 +55,22 @@
                 <option value="v4">v4</option>
                 <option value="v2">v2</option>
             </select>
+            <label class="src-field-label" for="src-signin">Sign-in</label>
+            <select id="src-signin">
+                <option value="none" selected>None</option>
+                <option value="basic">User and password</option>
+            </select>
+            <div id="src-signin-fields" data-testid="source-signin" hidden>
+                <div class="src-signin-field">
+                    <label class="src-field-label" for="src-user">User</label>
+                    <input type="text" id="src-user" autocomplete="off">
+                </div>
+                <div class="src-signin-field">
+                    <label class="src-field-label" for="src-secret">Password variable</label>
+                    <input type="text" id="src-secret" placeholder="SOURCE_SECRET_ERP" aria-describedby="src-secret-hint" autocomplete="off">
+                </div>
+                <p id="src-secret-hint" class="src-signin-hint">The password stays on the server, as a line SOURCE_SECRET_ERP='…' in its file .env.sources.local. Enter only the variable's name here.</p>
+            </div>
             <button type="submit" id="src-submit" data-requires-role="admin" disabled>Add source</button>
         </form>
         <div id="sources" class="src-list" data-testid="sources"></div>
