@@ -8,7 +8,8 @@ Proves every acceptance criterion against the test database:
 * an unknown parent: ``POST /api/sequence-runs`` with an unknown
   ``sequence_id`` answers 422;
 * the delete checks: deleting the pipeline a step still uses answers
-  422 with "still referenced" and leaves the pipeline and the step;
+  409 naming the load sequence (``fk-sequence``) and leaves the pipeline
+  and the step;
   deleting the step answers 204 and leaves the run step with
   ``step_id`` NULL; deleting the load sequence answers 204 and removes
   the run and the run step with it;
@@ -106,8 +107,8 @@ def test_issue919_freeform(client, admin_headers):
 
     # Deleting the pipeline is refused while a step still uses it.
     refused = client.delete(f"/api/pipelines/{pipeline_id}", headers=admin_headers)
-    assert refused.status_code == 422, refused.text
-    assert "still referenced" in refused.json()["detail"]
+    assert refused.status_code == 409, refused.text
+    assert "fk-sequence" in refused.json()["detail"]
     assert _row_exists("pipelines", pipeline_id)
     assert _row_exists("sequence_steps", step_id)
 

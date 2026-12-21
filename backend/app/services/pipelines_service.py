@@ -4,6 +4,7 @@ from app.models.pipelines import PipelineCreate, PipelineUpdate
 from app.repositories.pipelines_postgres_repository import (
     PipelinePostgresRepository,
 )
+from app.services.removal_service import remove_pipeline
 
 
 class PipelineService:
@@ -31,4 +32,4 @@ class PipelineService:
         )
 
     def delete_pipeline(self, entity_id: str, actor: str | None = None) -> bool:
-        return self.repository.delete(entity_id, actor=actor)
+        return remove_pipeline(entity_id, actor)

@@ -381,9 +381,7 @@ def test_issue1175_freeform(client, admin_headers, monkeypatch):
             "SELECT pipeline_id FROM delta_cursors WHERE name = %s",
             ("cursor:legacy-d",),
         )
-        assert (
-            cur.fetchone()["pipeline_id"] is None
-        )  # the position outlives its pipeline
+        assert cur.fetchone() is None  # the position outlives its pipeline
 
     orphan_dataset = client.post(
         "/api/datasets", json={"name": "Orphan"}, headers=admin_headers

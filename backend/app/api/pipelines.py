@@ -14,6 +14,7 @@ from app.repositories.pipelines_postgres_repository import (
     PipelinePostgresRepository,
 )
 from app.services.pipelines_service import PipelineService
+from app.services.removal_service import InUseError
 
 router = APIRouter(prefix="/api/pipelines", tags=["pipelines"])
 
@@ -75,13 +76,23 @@ def update_pipeline(
     return entity
 
 
-@router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{entity_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "Pipeline is still in use."}},
+)
 def delete_pipeline(
     entity_id: str,
     user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: PipelineService = Depends(get_service),
 ):
-    if not service.delete_pipeline(entity_id, actor=user.username or user.sub):
+    try:
+        deleted = service.delete_pipeline(entity_id, actor=user.username or user.sub)
+    except InUseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(error)
+        ) from None
+    if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Pipeline '{entity_id}' not found.",
