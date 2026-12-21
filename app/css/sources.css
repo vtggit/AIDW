@@ -1,9 +1,12 @@
 /* Data sources tool (issue #826) — "Form in a pane" + list, rebuilt on the
  * design tokens (app/css/tokens.css):
  *
- *   • the add form (labelled Name / Endpoint URL / OData version fields) stays
+ *   • the add form (labelled Name / Endpoint URL / OData version fields, the
+ *     Sign-in select and, while the sign-in is "User and password", its two
+ *     fields — User and Password variable — with the hint under them) stays
  *     at the top of the tool; the source list (#sources) is the ONE region
- *     that scrolls, under it
+ *     that scrolls, under it; the form's one-line alert stands from the
+ *     fields' edge in the risk colour
  *   • one line per source: name, type badge, endpoint, dataset count, and —
  *     the newest discovery run's stamp (muted, danger colour when failed,
  *     none when the source has no run), and — for an admin only — the
@@ -27,12 +30,21 @@
 .src-form {
     display: grid;
     grid-template-areas:
-        "name-lbl endpoint-lbl version-lbl submit"
-        "name endpoint version submit";
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto;
+        "name-lbl endpoint-lbl version-lbl signin-lbl submit"
+        "name endpoint version signin submit"
+        "signin-fields signin-fields signin-fields signin-fields submit";
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto auto;
     gap: var(--space-2) var(--space-3);
     align-items: end;
     margin: 0;
+}
+
+/* Without a sign-in the fields' row leaves no room for itself: the grid
+ * drops it, so the hidden div costs the form nothing. */
+.src-form:has(#src-signin-fields[hidden]) {
+    grid-template-areas:
+        "name-lbl endpoint-lbl version-lbl signin-lbl submit"
+        "name endpoint version signin submit";
 }
 
 .src-form label[for="src-name"] { grid-area: name-lbl; }
@@ -41,6 +53,9 @@
 #src-endpoint { grid-area: endpoint; }
 .src-form label[for="src-version"] { grid-area: version-lbl; }
 #src-version { grid-area: version; }
+.src-form label[for="src-signin"] { grid-area: signin-lbl; }
+#src-signin { grid-area: signin; }
+#src-signin-fields { grid-area: signin-fields; }
 #src-submit { grid-area: submit; }
 
 .src-field-label {
@@ -64,10 +79,6 @@
     font-size: 0.875rem;
 }
 
-.src-form input::placeholder {
-    color: var(--color-ink-secondary);
-}
-
 #src-submit {
     min-height: var(--touch-min);
     padding: 0 var(--space-4);
@@ -89,6 +100,47 @@
 #src-submit:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+}
+
+/* The sign-in's two fields share the form's second line, the hint under
+ * both; the label of each stands right above its field. */
+#src-signin-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 var(--space-3);
+    min-width: 0;
+}
+
+/* The hidden attribute must keep winning over the grid display above. */
+#src-signin-fields[hidden] {
+    display: none;
+}
+
+.src-signin-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.src-signin-hint {
+    grid-column: 1 / -1;
+    margin: var(--space-1) 0 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: var(--color-ink-secondary);
+}
+
+/* The form's one-line alert: from the fields' edge, in the risk colour
+ * (css/tokens.css) — the line is created directly after the form. */
+section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
+    margin: 0;
+    padding: var(--space-2) 0 0;
+    color: var(--color-risk);
+}
+
+.src-form input::placeholder {
+    color: var(--color-ink-secondary);
 }
 
 /* --- Source list: one line per source -----------------------------------
@@ -334,6 +386,12 @@
         overflow-x: hidden;
         padding: var(--space-3) var(--space-5) var(--space-4);
     }
+
+    /* The form is padded, so the alert line takes the same left edge the
+     * fields stand at. */
+    section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
+        margin: 0 var(--space-5);
+    }
 }
 
 /* --- Narrow screens: the row wraps onto two lines -------------------------
@@ -351,7 +409,27 @@
             "endpoint"
             "version-lbl"
             "version"
+            "signin-lbl"
+            "signin"
+            "signin-fields"
             "submit";
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .src-form:has(#src-signin-fields[hidden]) {
+        grid-template-areas:
+            "name-lbl"
+            "name"
+            "endpoint-lbl"
+            "endpoint"
+            "version-lbl"
+            "version"
+            "signin-lbl"
+            "signin"
+            "submit";
+    }
+
+    #src-signin-fields {
         grid-template-columns: minmax(0, 1fr);
     }
 
