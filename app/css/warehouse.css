@@ -516,6 +516,12 @@
 
 .wh-item-chart {
     flex-basis: 100%;
+    /* The tile is the container its figure measures: cqi stands for the
+       tile's width.  The width is definite — a container takes no width
+       from its contents, and while tiles are arranged they stack their
+       parts, so the flex-basis gives it none there. */
+    width: 100%;
+    container-type: inline-size;
     margin-top: 0.25rem;
     min-height: 1rem;
 }
@@ -530,8 +536,14 @@
 .wh-svg-dot { fill: var(--accent); }
 
 .wh-kpi {
-    font-size: 1.75rem;
+    /* The figure is the smaller of its size of today and the size at
+       which its own characters fit the tile: a character of the figure
+       font stands 0.6 em wide, and the fit stands on 0.62 em per
+       character.  It never wraps, so a figure that fits keeps its size
+       of today and a longer one shrinks into the tile. */
+    font-size: min(1.75rem, calc(100cqi / (var(--fig-chars, 1) * 0.62)));
     font-weight: 700;
+    white-space: nowrap;
     /* The figure stands as the charts' figures: the design system's
        font for figures, in the ink colour. */
     font-family: var(--font-mono);
