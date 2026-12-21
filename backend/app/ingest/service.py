@@ -13,29 +13,37 @@ watermark are re-read, and the business-key upsert keeps that duplicate-free; ``
 the cursor field followed by the business-key fields, so a tie group keeps one stable order
 across pages), then fetch + apply page by page through the fixture-tested
 mapper/filters/cursor modules: every page is fetched through the egress module (destination
-policy and credentials apply to each page). A server ``@odata.nextLink`` takes precedence when
-present and is followed (a nextLink off the endpoint's origin fails the run before that page is
-requested); a FULL page (as served) without a nextLink does NOT end the run — the run requests
-the next page itself: the run's first page URL with ``$skip`` = the entries the server has
-SERVED so far in this run (same ``$filter``, ``$orderby`` and ``$top``), counting the served
-entries before any run-cap truncation so a capped page never shifts the offset or reads as not
-full, and continues until the run has read ``INGEST_MAX_ROWS_PER_RUN`` rows (read from the
-environment at call time) or a page holds fewer than ``_PAGE_SIZE`` entries; a run that hits
-the cap where stopping would not advance the watermark (it has read admissible cursor values,
-the cut page holds one, and the watermark it would record is not later than the one it
-started from) instead keeps reading whole pages past the cap — when the cap cut its page,
-resuming at the first row it did not read (the run's first page URL with ``$skip`` at the
-entries served before that row, a pending nextLink not followed then, it would skip the rest
-of the page) — and stops once the watermark can advance or the set ends, so ``rows_read``
-counts every row read and may exceed the cap; a page the server repeats — its entries, as
-served and before any cap truncation, equal to those of the previous page — fails the run
-before that page is stored (it does not honour ``$skip``, or its ``@odata.nextLink``
-repeats), and a full page with no dict row fails it rather than spin. The watermark
-advances only once, after every page
-of the run has been stored — to the last fully exhausted cursor value, never to or past a tie
-group cut by the row cap or by a full final page (a run that stops at the cap with a full last
-page, as served, is a cut, exactly as when a nextLink remains); a run that fails part-way
-leaves the watermark unchanged. It then finalizes the run,
+policy and credentials apply to each page). One request is the run's first page address or a
+``$skip`` page, plus the pages its links add: the page's ``@odata.nextLink`` is the
+continuation when present, else the V2 answer's ``d.__next``; a link that is present but not a
+string fails the run naming the field, and a link is resolved against the URL of the page that
+served it (a full link stays as it is, a relative one becomes a full one), so a link off the
+endpoint's origin fails the run before that page is requested. A page counts as FULL when it
+holds ``_PAGE_SIZE`` entries or more, or brings the entries its request has served — over all
+of its pages, counted before any run-cap truncation so a capped page never shifts the offset
+or reads as not full — to exactly ``_PAGE_SIZE``; a FULL page with no link does NOT end the
+run — the run requests the next page itself: the run's first page URL with ``$skip`` = the
+entries the server has SERVED so far in this run (same ``$filter``, ``$orderby`` and
+``$top``), and every ``$skip`` request starts that per-request count again at 0, including the
+one that resumes after the cap cut a page; links that go on past ``$top`` are followed to the
+end of the set, with no further request after it. The run continues until it has read
+``INGEST_MAX_ROWS_PER_RUN`` rows (read from the environment at call time) or a not-FULL page
+carries no link; a run that hits the cap where stopping would not advance the watermark (it
+has read admissible cursor values, the cut page holds one, and the watermark it would record
+is not later than the one it started from) instead keeps reading whole pages past the cap —
+when the cap cut its page, resuming at the first row it did not read (the run's first page
+URL with ``$skip`` at the entries served before that row, a pending link not followed then, it
+would skip the rest of the page) — and stops once the watermark can advance or the set ends,
+so ``rows_read`` counts every row read and may exceed the cap; a page the server repeats —
+its entries, as served and before any cap truncation, equal to those of the previous page —
+fails the run before that page is stored (it does not honour ``$skip``, or its link repeats),
+so does a ``$skip`` request answered with the same first page as the request before it (with
+entries — the source does not honour ``$skip``), and a FULL page with no dict row fails it
+rather than spin. The watermark advances only once, after every page of the run has been
+stored — to the last fully exhausted cursor value, never to or past a tie group cut by the row
+cap or by a full final page (a run that stops at the cap with a full last page, as served, is
+a cut, exactly as when a link remains); a run that fails part-way leaves the watermark
+unchanged. It then finalizes the run,
 and on success fires the §6 automatic
 pass: profile + re-score this source's suggestions. ``start_run`` composes both for the interim
 in-API executor; the worker (``app.worker``) calls the same ``execute_run`` — identical rows
@@ -46,6 +54,7 @@ out so tests substitute a fixture without the network.
 import json
 import logging
 import os
+import urllib.parse
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -112,20 +121,32 @@ def _max_rows_per_run() -> int:
     return limit if limit > 0 else _DEFAULT_MAX_ROWS_PER_RUN
 
 
-def _page_next_link(raw: bytes) -> str | None:
-    """The page's ``@odata.nextLink`` continuation pointer, or None when this page ends the set.
-    A link that is present but not a non-empty string is hostile payload — fail loud (the run
-    lands status=failed and the watermark stays put) rather than guess at a URL."""
+def _page_next_link(raw: bytes, page_url: str) -> str | None:
+    """The continuation link of the page served at ``page_url``, or None when this page ends
+    the set: the page's ``@odata.nextLink`` when present, else the V2 answer's ``d.__next`` —
+    an absent or empty link answers None. A link present but not a string is hostile payload:
+    fail loud (the run lands status=failed and the watermark stays put) rather than guess at a
+    URL, naming the field. The answer is resolved against the URL of the page that served the
+    link — a full link stays as it is, a relative one becomes a full one — so the caller's
+    origin check judges the address that will actually be fetched."""
     data = json.loads(raw)
     if not isinstance(data, dict):
         return None
-    link = data.get("@odata.nextLink")
+    if "@odata.nextLink" in data:
+        field, link = "@odata.nextLink", data["@odata.nextLink"]
+    else:
+        d = data.get("d")
+        if not isinstance(d, dict) or "__next" not in d:
+            return None
+        field, link = "__next", d["__next"]
     if link is None:
         return None
     if not isinstance(link, str):
-        raise IngestError("@odata.nextLink is not a string")
+        raise IngestError(f"{field} is not a string")
     link = link.strip()
-    return link or None
+    if not link:
+        return None
+    return urllib.parse.urljoin(page_url, link)
 
 
 def _check_next_link(endpoint: str, next_link: str) -> None:
@@ -433,6 +454,10 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         capped = False
         last_page_full = False
         skip_offset = 0
+        request_served = 0
+        prev_request_first: list | None = None
+        request_is_skip = False
+        is_request_head = True
         warned_unstable_order = False
         past_cap = False
         prev_entries: list | None = None
@@ -452,6 +477,16 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 skip=skip,
             )
 
+        def _next_skip_request(skip: int) -> str:
+            # the next request is the run's first page URL with $skip — every $skip request
+            # starts the per-request served count again at 0, the resume after the cap cut a
+            # page included
+            nonlocal request_served, request_is_skip, is_request_head
+            request_served = 0
+            request_is_skip = True
+            is_request_head = True
+            return _skip_url(skip)
+
         while True:
             with for_source(dataset["source_id"]):
                 raw = (
@@ -460,6 +495,17 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     else _fetch_page(url, timeout=ctx["fetch_timeout"])
                 )
             entries = extract_entries(raw)
+            if is_request_head:
+                # the head of a $skip request answered with the same first page as the
+                # request before it (with entries): the source does not honour $skip —
+                # fail before the page is stored, the same message a repeated page gives
+                if request_is_skip and entries and prev_request_first == entries:
+                    raise IngestError(
+                        "the source served the same page again — it does not honour $skip "
+                        "or its @odata.nextLink repeats"
+                    )
+                prev_request_first = entries
+                is_request_head = False
             # a non-empty page identical to the one served on the previous request means
             # the source advances neither on $skip nor on its nextLink — applying it would
             # duplicate rows and paging would loop forever, so fail before it is stored
@@ -475,18 +521,25 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             # this run-cap truncation) — a capped page must never shift the $skip offset, read
             # as not full, or fail the no-dict-row guard (a junk (non-dict) entry still
             # occupied a $top slot); the offset accumulates EVERY page served so far in this
-            # run, nextLink pages included, because the $skip URL is the run's first page URL
-            # — the start of the same ordered stream the nextLink pages continued
+            # run, linked pages included, because the $skip URL is the run's first page URL
+            # — the start of the same ordered stream the request's links continued — while
+            # request_served counts the entries THIS request has served over all of its pages
+            # and starts at 0 for every request the run builds itself
             served = len(entries)
             served_rows = [r for r in entries if isinstance(r, dict)]
             skip_offset += served
+            request_served += served
             remaining = max_rows - rows_read
             cut_short = False
             if not past_cap and remaining < served:
                 entries = entries[:remaining]
                 cut_short = True
             rows = [r for r in entries if isinstance(r, dict)]
-            page_full = served >= _PAGE_SIZE
+            # a page counts as full when it holds _PAGE_SIZE entries or more, or brings the
+            # entries its request has served (over all of its pages) to exactly _PAGE_SIZE
+            page_full = served >= _PAGE_SIZE or (
+                served > 0 and request_served == _PAGE_SIZE
+            )
             last_page_full = page_full
             with get_cursor() as cur:
                 result = apply_rows(
@@ -524,7 +577,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     if value is not None and _acceptable(value, cursor_kind):
                         values.append(value)
                 page_values.append(values)
-            next_link = _page_next_link(raw)
+            next_link = _page_next_link(raw, url)
             if rows_read >= max_rows:
                 # the cap was reached: rows may remain when a FULL final page (as served)
                 # may have cut its max value's tie group at the $top boundary, a pending
@@ -566,18 +619,18 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 if cut_short:
                     # the cap cut this page: the next request starts at the first row the
                     # run did not read — the run's first page URL with $skip = the entries
-                    # the server served before that row (a pending nextLink is not followed
+                    # the server served before that row (a pending link is not followed
                     # then, it would skip the rest of this page)
                     resume_skip = skip_offset - served + remaining
                     skip_offset = resume_skip
-                    url = _skip_url(resume_skip)
+                    url = _next_skip_request(resume_skip)
                 elif next_link is not None:
-                    # a server @odata.nextLink takes precedence over our own $skip
+                    # a server link takes precedence over our own $skip
                     # continuation
                     _check_next_link(ctx["connection"]["endpoint"], next_link)
                     url = next_link
                 else:
-                    url = _skip_url(skip_offset)
+                    url = _next_skip_request(skip_offset)
                 continue
             if next_link is None and not page_full:
                 # a not-full page with no nextLink ends the set
@@ -599,13 +652,13 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     "stopping to avoid a paging loop"
                 )
             if next_link is not None:
-                # a server @odata.nextLink takes precedence over our own $skip continuation
+                # a server link takes precedence over our own $skip continuation
                 _check_next_link(ctx["connection"]["endpoint"], next_link)
                 url = next_link
             else:
-                # a FULL page (as served) without a nextLink does not end the set — request
-                # the next page ourselves: the run's first page URL with $skip = the entries
-                # the server has served so far in this run (same $filter, $orderby, $top)
+                # a FULL page with no link does not end the set — request the next page
+                # ourselves: the run's first page URL with $skip = the entries the server has
+                # served so far in this run (same $filter, $orderby, $top)
                 if not (cursor_field_name and key_names) and not warned_unstable_order:
                     warned_unstable_order = True
                     logger.warning(
@@ -614,7 +667,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                         "pages",
                         run_id,
                     )
-                url = _skip_url(skip_offset)
+                url = _next_skip_request(skip_offset)
         # the watermark advance lands ONCE, after every page of the run has been stored — a
         # run that failed part-way (caught below) never reaches this point, so its watermark
         # is left unchanged
