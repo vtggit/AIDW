@@ -19,7 +19,22 @@ const Sequences = {
       // A null hole in the array is not a sequence: skip it rather than
       // crash reading its id and name.
       if (!seq) continue;
-      html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0">${this._esc(seq.name)}</div>`;
+      let when = null;
+      if (typeof seq.schedule_cadence === 'string' && seq.schedule_cadence.trim() !== ''
+          && typeof SequenceSchedule !== 'undefined' && SequenceSchedule
+          && typeof SequenceSchedule.describe === 'function') {
+        try {
+          const described = SequenceSchedule.describe(seq, Date.now());
+          if (described && typeof described.words === 'string') when = described.words;
+        } catch (_err) {
+          when = null;
+        }
+      }
+      if (when !== null) {
+        html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0"><span class="wh-seq-name">${this._esc(seq.name)}</span><span class="wh-seq-when" data-testid="sequence-when">${this._esc(when)}</span></div>`;
+      } else {
+        html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0">${this._esc(seq.name)}</div>`;
+      }
     }
     if (html === '') {
       // Every element was null: the terminal state is the empty state.
@@ -346,6 +361,20 @@ const Sequences = {
     // no save revokes it, so the button saves on every click.
     let flowDownloadUrl = null;
 
+    // The sequences of the last list answer, so a chosen row's line
+    // can be drawn without another read.
+    let lastSequences = [];
+
+    const showSchedule = (seq) => {
+      if (typeof SequenceSchedule === 'undefined' || !SequenceSchedule
+          || typeof SequenceSchedule.show !== 'function') return;
+      try {
+        SequenceSchedule.show(seq || null, loadList);
+      } catch (_err) {
+        // A schedule line that cannot be drawn leaves the flow alone.
+      }
+    };
+
     // The one list load: the first read, the read after a Create and
     // the list note's Retry all go through it.  A refusal fills the
     // rows with the failed read's note — the sentence, the server's
@@ -380,6 +409,7 @@ const Sequences = {
         return;
       }
       this._commitList(rowsEl, headEl, result.data);
+      lastSequences = Array.isArray(result.data) ? result.data : [];
       if (currentId !== null) {
         let chosenRow = null;
         rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
@@ -387,6 +417,9 @@ const Sequences = {
         });
         this._markCurrent(rowsEl, chosenRow);
       }
+      showSchedule(currentId !== null
+        ? lastSequences.find((entry) => entry && String(entry.id) === String(currentId)) || null
+        : null);
     };
 
     // The chosen sequence's flow: read and rendered into the detail
@@ -510,6 +543,7 @@ const Sequences = {
       const id = row.dataset.id;
       currentId = id;
       this._markCurrent(rowsEl, row);
+      showSchedule(lastSequences.find((entry) => entry && String(entry.id) === String(id)) || null);
       loadFlow(id, ++selectionToken);
     });
 
