@@ -163,6 +163,35 @@ def _previous_comparison(
     }
 
 
+def _last_load(cur, dataset_id: str) -> dict | None:
+    """The landed answer's ``"last_load"``: the dataset's newest finished run over
+    all of its pipelines — finished means status succeeded or failed, and the newest
+    is the one with the latest finished_at (a finished run without one sorts after
+    any with one) — as ``{"status", "capped", "finished_at"}``, finished_at the
+    run's stored value in ISO format, or None when the run has none. None when the
+    dataset has no finished run: pending and running runs, and runs of other
+    datasets, never count."""
+    cur.execute(
+        "SELECT r.status, r.capped, r.finished_at "
+        "FROM runs r JOIN pipelines p ON p.id = r.pipeline_id "
+        "WHERE p.dataset_id = %s AND r.status IN ('succeeded', 'failed') "
+        "ORDER BY r.finished_at DESC NULLS LAST, r.created_at DESC, r.id DESC "
+        "LIMIT 1",
+        (dataset_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return None
+    finished_at = row["finished_at"]
+    if finished_at is not None and not isinstance(finished_at, str):
+        finished_at = finished_at.isoformat()
+    return {
+        "status": row["status"],
+        "capped": bool(row["capped"]),
+        "finished_at": finished_at,
+    }
+
+
 def item_data(
     item_id: str,
     allow_live_fetch: bool = True,
@@ -181,6 +210,13 @@ def item_data(
     preceding window, the delta and its percentage; a dimensioned item, a windowed
     item without a usable date field, and a first-of-the-calendar window answer
     ``"comparison": None``; with no *compare* the key is absent.
+
+    The landed answer additionally carries ``"last_load"``: the dataset's newest
+    finished run over all of its pipelines — status succeeded or failed, the newest
+    by finished_at — as ``{"status", "capped", "finished_at"}``, finished_at the
+    run's own value in ISO format, or None when the run has none; None when no run
+    of the dataset has finished (pending and running runs never count). The
+    live-sample answer carries no such key.
 
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
@@ -399,6 +435,7 @@ def item_data(
                 "total_rows": agg_result["total_rows"],
                 "refreshed_at": agg_result["refreshed_at"],
                 "source": "landed",
+                "last_load": _last_load(cur, dataset_id),
                 "grid_col_span": item.get("grid_col_span"),
                 "grid_row_span": item.get("grid_row_span"),
             }
