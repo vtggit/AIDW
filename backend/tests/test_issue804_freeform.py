@@ -229,14 +229,20 @@ def test_issue804_freeform(client, admin_headers, monkeypatch, caplog):
     assert _run_row(failed_run) == before["failed_run"]
     assert _run_row(pending_run) == before["pending_run"]
 
-    # Exactly one warning, naming how many runs were finalised.
+    # Two warnings, in finalisation order: the reaped line naming the run
+    # (logged only after the pass's transaction commits), then the count
+    # line.
     warnings = [
         r
         for r in caplog.records
         if r.name == LOOP_LOGGER and r.levelno == logging.WARNING
     ]
-    assert len(warnings) == 1
-    assert warnings[0].getMessage() == "finalised 1 stale sequence run(s)"
+    assert len(warnings) == 2
+    assert warnings[0].getMessage() == (
+        f"sequence run reaped: run_id={stale_run} sequence_id={stale_seq} "
+        "reason=stale_running cutoff_seconds=3600 steps_failed=1"
+    )
+    assert warnings[1].getMessage() == "finalised 1 stale sequence run(s)"
 
     # ------------------------------------------------------------------ #
     # 2. the cutoff is read from WORKER_STALE_SEQUENCE_RUN_SECONDS        #

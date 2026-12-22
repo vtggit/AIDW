@@ -20,6 +20,48 @@ from app.scheduling.cadence import is_due
 
 logger = logging.getLogger(__name__)
 
+# sequence id → id of the open run whose skip was last logged for it, so a
+# repeated due check for the same held-back run logs once, not per pass.
+_skip_logged: dict[str, str] = {}
+
+
+def _log_skip(cur, sequence_id) -> None:
+    """Log one WARNING naming the open run that holds ``sequence_id`` back.
+
+    A skip already logged for the same run is not logged again; a skip for a
+    different run is. Reads the open run with ``fetchone()`` — a sequence has
+    at most one open run, the partial unique index allows no second — so it
+    does not consume the cursor's ``fetchall()`` sequence.
+    """
+    cur.execute(
+        "SELECT id, status FROM sequence_runs "
+        "WHERE sequence_id = %s AND status IN ('pending', 'running') "
+        "LIMIT 1",
+        (sequence_id,),
+    )
+    row = cur.fetchone()
+    if row is None:
+        return
+    run_id = row["id"]
+    run_status = row["status"]
+    if _skip_logged.get(sequence_id) == run_id:
+        return
+    _skip_logged[sequence_id] = run_id
+    logger.warning(
+        "sequence schedule skipped: sequence_id=%s run_id=%s run_status=%s "
+        "reason=open_run",
+        sequence_id,
+        run_id,
+        run_status,
+        extra={
+            "event": "sequence_schedule_skipped",
+            "sequence_id": sequence_id,
+            "run_id": run_id,
+            "run_status": run_status,
+            "reason": "open_run",
+        },
+    )
+
 
 def fire_due_sequences_once(now: datetime | None = None) -> list[str]:
     """Fire every due load sequence exactly once.
@@ -30,6 +72,11 @@ def fire_due_sequences_once(now: datetime | None = None) -> list[str]:
     ``app.scheduling.cadence.is_due`` (never re-implemented here), and for
     every due sequence inserts ONE pending ``sequence_runs`` row and
     updates that sequence's ``last_fired_at``/``updated_at`` to ``now``.
+
+    A due sequence whose open run (``pending`` or ``running``) still exists
+    is skipped: one WARNING names that run, logged once per held-back run —
+    a repeated due check for the same run stays silent, a different run
+    logs again. A sequence that is not due is never checked.
 
     Returns the created run ids (``[]`` when nothing is due). Never
     executes a run, and never touches a non-due or unrecognised-cadence
@@ -65,6 +112,7 @@ def fire_due_sequences_once(now: datetime | None = None) -> list[str]:
                 (sequence_id,),
             )
             if cur.fetchall():
+                _log_skip(cur, sequence_id)
                 continue
 
             run_id = str(uuid.uuid4())
