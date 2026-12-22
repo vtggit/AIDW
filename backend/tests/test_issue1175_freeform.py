@@ -226,15 +226,11 @@ def test_issue1175_freeform(client, admin_headers, monkeypatch):
     }
     pipelines = {}
     for name in ("Customers", "Accounts", "Brands", "Deals", "Notes"):
-        # Deals loads through a DISABLED pipeline: its cursor still marks the
-        # dataset as loaded by its changes.
         body = {
             "name": f"pipe-{name}",
             "dataset_id": datasets[name],
             "cdc_pattern": "cursor",
         }
-        if name == "Deals":
-            body["is_enabled"] = False
         created = client.post(
             "/api/pipelines",
             json=body,
@@ -445,6 +441,16 @@ def test_issue1175_freeform(client, admin_headers, monkeypatch):
         assert body["status"] == "succeeded", body
         assert body["rows_read"] == 1 and body["inserts"] == 1
         assert cursor_value(name) == SOURCE[name][0]["ModifiedAt"]  # a stored position
+    # Deals' pipeline is switched off after its load (since #1185 a switched-off
+    # pipeline loads nothing): its cursor still marks the dataset as loaded by
+    # its changes.
+    switched = client.put(
+        f"/api/pipelines/{pipelines['Deals']}",
+        json={"is_enabled": False},
+        headers=admin_headers,
+    )
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["is_enabled"] is False
     for name in ("Accounts", "Brands", "Deals"):  # Notes keeps its row fresh
         with get_cursor() as cur:
             cur.execute(
