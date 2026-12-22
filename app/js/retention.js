@@ -106,11 +106,12 @@
  *     selects the row.
  *   • an "Enable"/"Disable" toggle (data-requires-role="admin") in
  *     each row's Enabled/Disabled cell (issue #699), labelled "Disable"
- *     for an enabled policy and "Enable" for a disabled one; clicking
- *     puts PUT /api/retention-policies/<id> with only
- *     {"is_enabled": <the opposite value>} and reloads the table; a
- *     failure shows "Could not update the policy." in the row.  A
- *     non-admin row shows only the "Enabled"/"Disabled" text.
+ *     for an enabled policy and "Enable" for a disabled one; "Disable"
+ *     puts {"is_enabled": false} and reloads the table, while "Enable"
+ *     opens the enable confirmation with the preview figures and only
+ *     its "Confirm enable" puts {"is_enabled": true}; a failure shows
+ *     "Could not update the policy." in the row.  A non-admin row
+ *     shows only the "Enabled"/"Disabled" text.
  *   • a "Run sweep now" button (data-requires-role="admin") in each
  *     enabled row's actions cell (issue #703) that opens the row's
  *     confirmation area (data-testid="retention-sweep-confirm"): a
@@ -375,25 +376,48 @@ const Retention = {
      *  the box's aria-describedby pointing at the hint's id. */
     _renderDeleteConfirm(policy) {
         const name = this._text(policy && policy.name);
-        return '<span data-testid="retention-policy-delete-text">Delete '
+        const safeId = this._safeId(policy && policy.id);
+        return '<div class="wh-retention-delete-confirm">'
+            + '<span id="retention-policy-delete-text-' + safeId + '" data-testid="retention-policy-delete-text">Delete '
             + this._esc(name) + '?</span> '
-            + '<span class="wh-retention-delete-consequence"'
+            + '<span id="retention-policy-delete-consequence-' + safeId + '" class="wh-retention-delete-consequence"'
             + ' data-testid="retention-policy-delete-consequence">'
             + this._esc(this._DELETE_CONSEQUENCE) + '</span> '
+            + '<div class="wh-retention-confirm-actions">'
             + '<button type="button" data-action="delete-confirm"'
             + ' data-testid="retention-policy-delete-confirm">Confirm delete</button> '
             + '<button type="button" data-action="delete-cancel"'
-            + ' data-testid="retention-policy-delete-cancel">Cancel</button>';
+            + ' data-testid="retention-policy-delete-cancel"'
+            + ' aria-describedby="retention-policy-delete-text-' + safeId + ' retention-policy-delete-consequence-' + safeId + '">Cancel</button>'
+            + '</div></div>';
     },
 
-    /** The sweep confirmation sentence for a policy with a non-empty
-     *  name (issue #703): "This permanently deletes <table class>
-     *  records older than <n> days. Type the policy name to confirm."
-     *  for a purge policy, "This anonymizes ..." for an anonymize
-     *  one, and a neutral "This sweeps ..." for any other (hostile or
-     *  missing) action value.  A null table class or period renders as
-     *  empty text without throwing. */
-    _sweepConfirmSentence(policy) {
+    /** A stable suffix for an element id derived from a policy id. */
+    _safeId(value) {
+        const safe = this._text(value).replace(/[^A-Za-z0-9_-]/g, '-');
+        return safe === '' ? 'row' : safe;
+    },
+
+    /** The records named in words for a table class. */
+    _recordPhrase(tableClass) {
+        const known = {
+            connection_tests: 'connection tests',
+            runs: 'pipeline runs',
+            discovery_runs: 'discovery runs',
+            ingested_records: 'load log entries',
+            ingested_payloads: 'loaded rows',
+            field_profiles: 'field profiles',
+        };
+        if (typeof tableClass === 'string' && Object.prototype.hasOwnProperty.call(known, tableClass)) {
+            return known[tableClass];
+        }
+        return this._text(tableClass) + ' records';
+    },
+
+    /** The first sentence of the sweep confirmation: the verb for the
+     *  action, the records in words and the retention period.  A null
+     *  table class or period renders as empty text without throwing. */
+    _sweepFirstSentence(policy) {
         const action = policy && typeof policy.action === 'string'
             ? policy.action
             : '';
@@ -403,10 +427,17 @@ const Retention = {
                 ? 'anonymizes'
                 : 'sweeps';
         return 'This ' + verb + ' '
-            + this._text(policy.table_class)
-            + ' records older than '
-            + this._text(policy.retention_period_days)
-            + ' days. Type the policy name to confirm.';
+            + this._recordPhrase(policy && policy.table_class)
+            + ' older than '
+            + this._text(policy && policy.retention_period_days)
+            + ' days.';
+    },
+
+    /** The sweep confirmation sentence for a policy with a non-empty
+     *  name: the first sentence plus "Type the policy name to confirm."
+     *  A null table class or period renders as empty text without throwing. */
+    _sweepConfirmSentence(policy) {
+        return this._sweepFirstSentence(policy) + ' Type the policy name to confirm.';
     },
 
     /** The row's sweep confirmation area (issue #703): the confirm
@@ -422,16 +453,42 @@ const Retention = {
         const sentence = name === ''
             ? 'Policy name is required to run a sweep.'
             : this._sweepConfirmSentence(policy);
+        const safeId = this._safeId(policy && policy.id);
         return '<div class="wh-retention-sweep-confirm" data-testid="retention-sweep-confirm">'
-            + '<span data-testid="retention-sweep-confirm-text">'
+            + '<span id="retention-sweep-confirm-text-' + safeId + '" data-testid="retention-sweep-confirm-text">'
             + this._esc(sentence) + '</span> '
+            + '<span class="wh-retention-figures" data-testid="retention-figures" role="status">Counting the rows that a sweep would delete\u2026</span> '
             + '<input type="text" data-testid="retention-sweep-name"'
-            + ' aria-label="Policy name" autocomplete="off" spellcheck="false"> '
+            + ' aria-label="Policy name" aria-describedby="retention-sweep-confirm-text-' + safeId + '" autocomplete="off" spellcheck="false"> '
+            + '<div class="wh-retention-confirm-actions">'
             + '<button type="button" data-action="sweep-run"'
             + ' data-testid="retention-sweep-run" disabled>Run sweep</button> '
             + '<button type="button" data-action="sweep-cancel"'
             + ' data-testid="retention-sweep-cancel">Cancel</button>'
+            + '</div>'
             + '</div>';
+    },
+
+    /** The enable confirmation for a disabled policy: the question,
+     *  the preview figures (loading until the preview answers) and the
+     *  Confirm enable / Cancel buttons.  Confirm enable starts locked
+     *  with aria-disabled while the preview is out. */
+    _renderEnableConfirm(policy) {
+        const name = this._text(policy && policy.name);
+        const safeId = this._safeId(policy && policy.id);
+        const text = 'Enable ' + name + '? The worker then sweeps it on its next pass, and again on schedule. '
+            + this._sweepFirstSentence(policy);
+        return '<div class="wh-retention-enable-confirm" data-testid="retention-enable-confirm">'
+            + '<span id="retention-enable-text-' + safeId + '" data-testid="retention-enable-text">'
+            + this._esc(text) + '</span> '
+            + '<span class="wh-retention-figures" data-testid="retention-figures" role="status">Counting the rows that a sweep would delete\u2026</span> '
+            + '<div class="wh-retention-confirm-actions">'
+            + '<button type="button" data-action="enable-yes"'
+            + ' data-testid="retention-enable-yes" aria-disabled="true">Confirm enable</button> '
+            + '<button type="button" data-action="enable-cancel"'
+            + ' data-testid="retention-enable-cancel"'
+            + ' aria-describedby="retention-enable-text-' + safeId + '">Cancel</button>'
+            + '</div></div>';
     },
 
     /** The row's sweep result note after a 200 (issue #703):
@@ -687,6 +744,7 @@ const Retention = {
     _renderPolicyTable(policies, isAdmin, datasetNames) {
         const admin = isAdmin === true;
         let html = '<table class="wh-retention-table" data-testid="retention-policy-table">';
+        html += '<colgroup><col style="width:14%"><col style="width:10%"><col style="width:11%"><col style="width:9%"><col style="width:11%"><col style="width:8%"><col style="width:13%"><col style="width:24%"></colgroup>';
         html += '<thead><tr>'
             + '<th>Name</th>'
             + '<th>Dataset</th>'
@@ -709,12 +767,16 @@ const Retention = {
                 + '<td data-testid="retention-policy-period">' + this._esc(this._periodLabel(policy.retention_period_days)) + '</td>'
                 + '<td data-testid="retention-policy-scope">' + this._esc(this._text(policy.scope)) + '</td>'
                 + '<td data-testid="retention-policy-enabled">'
+                + '<div class="wh-retention-enabled-group">'
                 + '<span data-testid="retention-policy-enabled-label">'
                 + this._enabledLabel(policy.is_enabled) + '</span>'
                 + (admin ? this._renderToggleEnabledButton(policy) : '')
+                + '</div>'
                 + '</td>'
                 + '<td data-testid="retention-policy-actions">'
+                + '<div class="wh-retention-actions-group">'
                 + (admin ? this._renderRowActions(policy) : '')
+                + '</div>'
                 + '</td>'
                 + '</tr>';
         }
@@ -869,10 +931,103 @@ const Retention = {
         // The id of the policy the open form edits (null when adding):
         // closing the form returns the focus to that row's Edit button.
         let formPolicyId = null;
+        // The id of the policy whose row is chosen, kept across redraws
+        // of the table so the choice survives a re-read.
+        let selectedPolicyId = null;
+        // Where the focus should go after the next redraw: set by a
+        // delete (the same button in the row that took the place, or
+        // in the last row, or Add policy) or by an enable that went
+        // through, and consumed by renderTable.
+        let pendingFocus = null;
+        // The ids of rows with a question open: while any is open the
+        // section carries the marker the narrow-height layout keys on
+        // and the table fits the visible region.
+        const openConfirmIds = new Set();
+        const previewSeqById = new Map();
 
         const policyFromId = (id) => policyById.get(String(id)) || {};
 
+        const captureFocus = () => {
+            const active = document.activeElement;
+            if (!active || !tableHost.contains(active)) return null;
+            const row = typeof active.closest === 'function'
+                ? active.closest('[data-testid="retention-policy-row"]')
+                : null;
+            if (!row) {
+                return {
+                    rowId: null,
+                    testid: typeof active.getAttribute === 'function'
+                        ? active.getAttribute('data-testid') : null,
+                    action: typeof active.getAttribute === 'function'
+                        ? active.getAttribute('data-action') : null,
+                };
+            }
+            if (active === row) return { rowId: String(row.dataset.id), kind: 'row' };
+            return {
+                rowId: String(row.dataset.id),
+                kind: 'control',
+                testid: typeof active.getAttribute === 'function'
+                    ? active.getAttribute('data-testid') : null,
+                action: typeof active.getAttribute === 'function'
+                    ? active.getAttribute('data-action') : null,
+            };
+        };
+
+        const focusInRow = (row, testid, action) => {
+            if (!row) return false;
+            let target = null;
+            if (testid) target = row.querySelector('[data-testid="' + testid + '"]');
+            if (!target && action) target = row.querySelector('[data-action="' + action + '"]');
+            if (target) { target.focus(); return true; }
+            row.focus();
+            return true;
+        };
+
+        const restoreFocus = (snapshot) => {
+            if (pendingFocus) {
+                const wanted = pendingFocus;
+                pendingFocus = null;
+                const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
+                if (wanted.kind === 'delete') {
+                    let row = null;
+                    if (wanted.index >= 0 && wanted.index < rows.length) row = rows[wanted.index];
+                    if (!row && rows.length) row = rows[rows.length - 1];
+                    if (row) { focusInRow(row, wanted.testid, wanted.action); return; }
+                    const addBtn = tableHost.querySelector('[data-testid="retention-add-policy"]')
+                        || tableHost.querySelector('[data-testid="retention-policies-start"]');
+                    if (addBtn) addBtn.focus();
+                    return;
+                }
+                const row = wanted.rowId !== null && wanted.rowId !== undefined
+                    ? tableHost.querySelector('[data-testid="retention-policy-row"][data-id="'
+                        + String(wanted.rowId).replace(/"/g, '') + '"]')
+                    : null;
+                if (row) focusInRow(row, wanted.testid, wanted.action);
+                return;
+            }
+            if (!snapshot) return;
+            if (snapshot.rowId === null || snapshot.rowId === undefined) {
+                if (snapshot.testid) {
+                    const target = tableHost.querySelector('[data-testid="' + snapshot.testid + '"]');
+                    if (target) target.focus();
+                } else if (snapshot.action) {
+                    const target = tableHost.querySelector('[data-action="' + snapshot.action + '"]');
+                    if (target) target.focus();
+                }
+                return;
+            }
+            const row = tableHost.querySelector('[data-testid="retention-policy-row"][data-id="'
+                + String(snapshot.rowId).replace(/"/g, '') + '"]');
+            if (!row) return;
+            if (snapshot.kind === 'row') { row.focus(); return; }
+            focusInRow(row, snapshot.testid, snapshot.action);
+        };
+
         const renderTable = (policies) => {
+            const snapshot = captureFocus();
+            // A redraw ends any question that was open on the old rows.
+            openConfirmIds.clear();
+            section.classList.remove('retention-confirm-open');
             lastPolicies = policies;
             policyById = new Map();
             for (let i = 0; i < policies.length; i++) {
@@ -891,9 +1046,24 @@ const Retention = {
                         : 'Policies appear here once an admin adds one; each says how long one class of records is kept.',
                     isAdmin ? this._renderPoliciesStartButton() : ''
                 );
+                selectedPolicyId = null;
+                restoreFocus(snapshot);
                 return;
             }
             tableHost.innerHTML = toolbar + this._renderPolicyTable(policies, isAdmin, datasetNameById);
+            if (selectedPolicyId !== null && selectedPolicyId !== undefined) {
+                const chosen = tableHost.querySelector('[data-testid="retention-policy-row"][data-id="'
+                    + String(selectedPolicyId).replace(/"/g, '') + '"]');
+                if (chosen) {
+                    chosen.classList.add('wh-retention-row-selected');
+                    chosen.setAttribute('data-selected', 'true');
+                    chosen.setAttribute('aria-selected', 'true');
+                    chosen.setAttribute('aria-current', 'true');
+                } else {
+                    selectedPolicyId = null;
+                }
+            }
+            restoreFocus(snapshot);
         };
 
         const showPoliciesError = (res) => {
@@ -1077,66 +1247,354 @@ const Retention = {
         const actionsCellOf = (row) =>
             row.querySelector('[data-testid="retention-policy-actions"]');
 
+        const syncConfirmOpenState = () => {
+            section.classList.toggle('retention-confirm-open', openConfirmIds.size > 0);
+            const table = tableHost.querySelector('[data-testid="retention-policy-table"]');
+            if (table) table.classList.toggle('wh-retention-table-confirm-open', openConfirmIds.size > 0);
+        };
+
+        // A question takes every column but the name: the other cells
+        // leave the row and one cell spanning the rest carries the
+        // question.  The Dataset cell stays in the row, hidden, so a
+        // late datasets answer can still fill it while a question is
+        // open; the row's buttons leave the row with the other cells.
+        const expandRow = (row, html) => {
+            if (!row) return null;
+            if (row.dataset.confirmOpen === 'true') restoreRowLayout(row);
+            const cells = Array.from(row.children).filter((el) => el.tagName === 'TD');
+            if (cells.length < 2) {
+                const cell = actionsCellOf(row);
+                if (cell) cell.innerHTML = html;
+                return cell;
+            }
+            const spanCell = document.createElement('td');
+            spanCell.className = 'wh-retention-confirm-span';
+            spanCell.setAttribute('colspan', String(cells.length - 1));
+            spanCell.innerHTML = html;
+            row._confirmHiddenCells = [cells[1]];
+            row._confirmRemovedCells = cells.slice(2);
+            cells[0].after(spanCell);
+            cells[1].classList.add('wh-retention-cell-hidden');
+            cells[1].hidden = true;
+            for (let i = 2; i < cells.length; i++) cells[i].remove();
+            row.dataset.confirmOpen = 'true';
+            openConfirmIds.add(String(row.dataset.id));
+            syncConfirmOpenState();
+            return spanCell;
+        };
+
+        const restoreRowLayout = (row) => {
+            if (!row) return;
+            const span = row.querySelector('.wh-retention-confirm-span');
+            if (span) span.remove();
+            const hidden = row._confirmHiddenCells;
+            if (Array.isArray(hidden) && hidden.length) {
+                for (let i = 0; i < hidden.length; i++) {
+                    hidden[i].classList.remove('wh-retention-cell-hidden');
+                    hidden[i].hidden = false;
+                }
+                delete row._confirmHiddenCells;
+            }
+            const removed = row._confirmRemovedCells;
+            if (Array.isArray(removed) && removed.length) {
+                const anchor = Array.isArray(hidden) && hidden.length
+                    ? hidden[hidden.length - 1]
+                    : Array.from(row.children).find((el) => el.tagName === 'TD');
+                if (anchor) {
+                    for (let i = removed.length - 1; i >= 0; i--) anchor.after(removed[i]);
+                } else {
+                    for (let i = 0; i < removed.length; i++) row.appendChild(removed[i]);
+                }
+                delete row._confirmRemovedCells;
+            }
+            delete row.dataset.confirmOpen;
+            openConfirmIds.delete(String(row.dataset.id));
+            syncConfirmOpenState();
+        };
+
+        const setConfirmBusy = (confirmEl, busy) => {
+            if (!confirmEl) return;
+            const buttons = confirmEl.querySelectorAll('button');
+            for (let i = 0; i < buttons.length; i++) {
+                if (busy) {
+                    buttons[i].removeAttribute('disabled');
+                    buttons[i].setAttribute('aria-disabled', 'true');
+                } else {
+                    buttons[i].removeAttribute('aria-disabled');
+                }
+            }
+        };
+
+        const scrollConfirmIntoView = (row) => {
+            if (!row || !row.isConnected) return;
+            const confirmEl = row.querySelector('[data-testid="retention-enable-confirm"], [data-testid="retention-sweep-confirm"], .wh-retention-delete-confirm');
+            if (!confirmEl || !confirmEl.isConnected) return;
+            confirmEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            const wrapRect = tableHost.getBoundingClientRect();
+            const toolbar = tableHost.querySelector('.wh-retention-toolbar');
+            const headerCell = tableHost.querySelector('.wh-retention-table thead th');
+            let stickyHeight = 0;
+            if (toolbar) stickyHeight += toolbar.getBoundingClientRect().height;
+            if (headerCell) stickyHeight += headerCell.getBoundingClientRect().height;
+            let rect = confirmEl.getBoundingClientRect();
+            if (rect.top < wrapRect.top + stickyHeight + 1) {
+                tableHost.scrollTop -= (wrapRect.top + stickyHeight + 1 - rect.top);
+            }
+            rect = confirmEl.getBoundingClientRect();
+            if (rect.bottom > wrapRect.bottom - 1) {
+                tableHost.scrollTop += (rect.bottom - wrapRect.bottom + 1);
+            }
+            rect = confirmEl.getBoundingClientRect();
+            if (rect.left < wrapRect.left + 1) {
+                tableHost.scrollLeft -= (wrapRect.left + 1 - rect.left);
+            }
+            rect = confirmEl.getBoundingClientRect();
+            if (rect.right > wrapRect.right - 1 && rect.width <= wrapRect.width) {
+                tableHost.scrollLeft += (rect.right - wrapRect.right + 1);
+            }
+        };
+
+        const _previewCount = (value) => {
+            if (typeof value === 'number' && Number.isFinite(value)) return value;
+            if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value.trim()))) {
+                return Number(value.trim());
+            }
+            return null;
+        };
+
+        const previewText = (policy, data) => {
+            const failure = 'Could not count the rows that a sweep would delete.';
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return { text: failure, state: 'failed' };
+            const errorDetail = this._text(data.error_detail).trim();
+            if (errorDetail !== '') {
+                return { text: 'No sweep can carry out this policy: ' + errorDetail + '.', state: 'blocked' };
+            }
+            const total = _previewCount(data.records_total);
+            const purge = _previewCount(data.records_to_purge);
+            if (total === null || purge === null) return { text: failure, state: 'failed' };
+            let prefix = 'Rows that a sweep would delete now: ';
+            if (policy && policy.scope === 'dataset') {
+                const datasetName = this._datasetLabel(policy.dataset_id, datasetNameById);
+                if (datasetName !== '') prefix = 'Rows of ' + datasetName + ' that a sweep would delete now: ';
+            }
+            let first = prefix + purge.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US');
+            if (purge > 0) {
+                if (policy && (policy.table_class === 'ingested_records' || policy.table_class === 'ingested_payloads')) {
+                    first += ', those not loaded again since ' + this._stamp(data.cutoff);
+                } else if (policy && policy.table_class === 'field_profiles') {
+                    first += ', those not renewed since ' + this._stamp(data.cutoff);
+                } else {
+                    first += ', those from before ' + this._stamp(data.cutoff);
+                }
+            }
+            first += '.';
+            const kept = _previewCount(data.records_kept);
+            if (kept !== null && kept > 0) {
+                let keptSentence = 'Old rows that would stay: ' + kept.toLocaleString('en-US');
+                if (Array.isArray(data.kept_datasets)) {
+                    const names = [];
+                    for (let i = 0; i < data.kept_datasets.length; i++) {
+                        const name = this._text(data.kept_datasets[i]).trim();
+                        if (name !== '') names.push(name);
+                    }
+                    if (names.length) {
+                        const shown = names.slice(0, 3).join(', ');
+                        keptSentence += names.length > 3
+                            ? ' (' + shown + ' and ' + (names.length - 3) + ' more)'
+                            : ' (' + shown + ')';
+                    }
+                }
+                first += ' ' + keptSentence + '. A load asks for changed rows only, so an old row may still be current.';
+            }
+            return { text: first, state: 'ready' };
+        };
+
+        const loadPreview = async (row, kind) => {
+            if (!row) return;
+            const selector = kind === 'enable'
+                ? '[data-testid="retention-enable-confirm"]'
+                : '[data-testid="retention-sweep-confirm"]';
+            const confirmEl = row.querySelector(selector);
+            if (!confirmEl) return;
+            const figuresEl = confirmEl.querySelector('[data-testid="retention-figures"]');
+            if (figuresEl) figuresEl.textContent = 'Counting the rows that a sweep would delete\u2026';
+            if (kind === 'enable') {
+                const yesBtn = confirmEl.querySelector('[data-testid="retention-enable-yes"]');
+                if (yesBtn) yesBtn.setAttribute('aria-disabled', 'true');
+            }
+            const id = String(row.dataset.id);
+            const seq = (previewSeqById.get(id) || 0) + 1;
+            previewSeqById.set(id, seq);
+            let res = null;
+            try {
+                res = await ApiClient.get('/retention-policies/' + encodeURIComponent(id) + '/preview');
+            } catch (_err) {
+                res = { ok: false };
+            }
+            if (previewSeqById.get(id) !== seq) return;
+            if (!row.isConnected) return;
+            const currentConfirm = row.querySelector(selector);
+            if (!currentConfirm || !currentConfirm.isConnected) return;
+            const currentFigures = currentConfirm.querySelector('[data-testid="retention-figures"]');
+            if (!currentFigures) return;
+            let result;
+            if (!res || !res.ok) {
+                result = { text: 'Could not count the rows that a sweep would delete.', state: 'failed' };
+            } else {
+                result = previewText(policyFromId(id), res.data);
+            }
+            currentFigures.textContent = result.text;
+            if (kind === 'enable' && result.state !== 'blocked') {
+                const yesBtn = currentConfirm.querySelector('[data-testid="retention-enable-yes"]');
+                if (yesBtn) yesBtn.removeAttribute('aria-disabled');
+            }
+            const active = document.activeElement;
+            if (active && row.contains(active)) scrollConfirmIntoView(row);
+        };
+
         const startDelete = (row) => {
-            const cell = actionsCellOf(row);
-            if (!cell) return;
-            cell.innerHTML = this._renderDeleteConfirm(policyFromId(row.dataset.id));
+            expandRow(row, this._renderDeleteConfirm(policyFromId(row.dataset.id)));
+            const cancelBtn = row.querySelector('[data-testid="retention-policy-delete-cancel"]');
+            if (cancelBtn) cancelBtn.focus();
+            scrollConfirmIntoView(row);
         };
 
         const cancelDelete = (row) => {
-            const cell = actionsCellOf(row);
-            if (!cell) return;
-            cell.innerHTML = this._renderRowActions(policyFromId(row.dataset.id));
+            restoreRowLayout(row);
+            const deleteBtn = row.querySelector('[data-testid="retention-policy-delete"]');
+            if (deleteBtn) deleteBtn.focus();
         };
 
         const confirmDelete = async (row) => {
-            const cell = actionsCellOf(row);
-            const buttons = row.querySelectorAll(
-                '[data-action="delete-confirm"], [data-action="delete-cancel"]'
-            );
-            for (let i = 0; i < buttons.length; i++) buttons[i].disabled = true;
+            if (row.dataset.deleteBusy === 'true') return;
+            const confirmEl = row.querySelector('.wh-retention-delete-confirm');
+            if (!confirmEl) return;
+            if (confirmEl.querySelector('[data-testid="retention-policy-delete-confirm"]')
+                && confirmEl.querySelector('[data-testid="retention-policy-delete-confirm"]').getAttribute('aria-disabled') === 'true') return;
+            row.dataset.deleteBusy = 'true';
+            setConfirmBusy(confirmEl, true);
             const id = row.dataset.id;
+            const rowsBefore = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
+            let indexBefore = -1;
+            for (let i = 0; i < rowsBefore.length; i++) {
+                if (rowsBefore[i] === row) indexBefore = i;
+            }
+            const wasSelected = selectedPolicyId !== null && String(selectedPolicyId) === String(id);
             const res = await ApiClient.delete('/retention-policies/' + encodeURIComponent(id));
+            delete row.dataset.deleteBusy;
+            if (!row.isConnected && !res.ok) return;
             if (res.ok) {
+                if (wasSelected) {
+                    selectedPolicyId = null;
+                    runsForPolicyId = null;
+                    runsHost.innerHTML = 'Select a policy to see its runs.';
+                }
+                pendingFocus = { kind: 'delete', index: indexBefore, testid: 'retention-policy-delete', action: 'delete' };
                 await reloadTable();
                 return;
             }
-            if (cell && cell.isConnected) {
-                cell.innerHTML = '<span data-testid="retention-policy-delete-error">'
-                    + this._esc('Could not delete the policy.') + '</span> '
-                    + this._renderRowActions(policyFromId(row.dataset.id));
+            if (!row.isConnected) return;
+            restoreRowLayout(row);
+            const cell = actionsCellOf(row);
+            if (cell) {
+                cell.classList.add('wh-retention-actions-stacked');
+                cell.innerHTML = '<div class="wh-retention-action-note">'
+                    + '<span data-testid="retention-policy-delete-error">'
+                    + this._esc('Could not delete the policy.') + '</span></div>'
+                    + '<div class="wh-retention-action-buttons">'
+                    + this._renderRowActions(policyFromId(id)) + '</div>';
             }
+            const deleteBtn = row.querySelector('[data-testid="retention-policy-delete"]');
+            if (deleteBtn) deleteBtn.focus();
+        };
+
+        const showUpdateError = (row) => {
+            const cell = row.querySelector('[data-testid="retention-policy-enabled"]');
+            if (!cell || !cell.isConnected) return;
+            if (cell.querySelector('[data-testid="retention-policy-update-error"]')) return;
+            const note = document.createElement('span');
+            note.setAttribute('data-testid', 'retention-policy-update-error');
+            note.textContent = 'Could not update the policy.';
+            const group = cell.querySelector('.wh-retention-enabled-group') || cell;
+            group.appendChild(note);
+        };
+
+        const startEnable = (row) => {
+            expandRow(row, this._renderEnableConfirm(policyFromId(row.dataset.id)));
+            loadPreview(row, 'enable');
+            const cancelBtn = row.querySelector('[data-testid="retention-enable-cancel"]');
+            if (cancelBtn) cancelBtn.focus();
+            scrollConfirmIntoView(row);
+        };
+
+        const cancelEnable = (row) => {
+            restoreRowLayout(row);
+            const toggle = row.querySelector('[data-testid="retention-policy-toggle"]');
+            if (toggle) toggle.focus();
+        };
+
+        const confirmEnable = async (row) => {
+            if (row.dataset.enableBusy === 'true') return;
+            const confirmEl = row.querySelector('[data-testid="retention-enable-confirm"]');
+            if (!confirmEl) return;
+            const yesBtn = confirmEl.querySelector('[data-testid="retention-enable-yes"]');
+            if (!yesBtn || yesBtn.getAttribute('aria-disabled') === 'true') return;
+            row.dataset.enableBusy = 'true';
+            setConfirmBusy(confirmEl, true);
+            const res = await ApiClient.put(
+                '/retention-policies/' + encodeURIComponent(row.dataset.id),
+                { is_enabled: true }
+            );
+            delete row.dataset.enableBusy;
+            if (!row.isConnected) return;
+            if (res.ok) {
+                pendingFocus = { kind: 'control', rowId: String(row.dataset.id), testid: 'retention-policy-toggle', action: 'toggle-enabled' };
+                await reloadTable();
+                return;
+            }
+            restoreRowLayout(row);
+            showUpdateError(row);
+            const toggle = row.querySelector('[data-testid="retention-policy-toggle"]');
+            if (toggle) toggle.focus();
         };
 
         const toggleEnabled = async (row) => {
             const policy = policyFromId(row.dataset.id);
+            if (!this._enabledBoolean(policy && policy.is_enabled)) {
+                startEnable(row);
+                return;
+            }
+            if (row.dataset.toggleBusy === 'true') return;
             const cell = row.querySelector('[data-testid="retention-policy-enabled"]');
             const button = cell
                 ? cell.querySelector('[data-action="toggle-enabled"]')
                 : null;
-            if (button) button.disabled = true;
-            const opposite = !this._enabledBoolean(policy && policy.is_enabled);
+            if (button) {
+                button.removeAttribute('disabled');
+                button.setAttribute('aria-disabled', 'true');
+            }
+            row.dataset.toggleBusy = 'true';
             const res = await ApiClient.put(
                 '/retention-policies/' + encodeURIComponent(row.dataset.id),
-                { is_enabled: opposite }
+                { is_enabled: false }
             );
+            delete row.dataset.toggleBusy;
+            if (!row.isConnected) return;
             if (res.ok) {
+                pendingFocus = { kind: 'control', rowId: String(row.dataset.id), testid: 'retention-policy-toggle', action: 'toggle-enabled' };
                 await reloadTable();
                 return;
             }
-            if (cell && cell.isConnected) {
-                const note = document.createElement('span');
-                note.setAttribute('data-testid', 'retention-policy-update-error');
-                note.textContent = 'Could not update the policy.';
-                cell.appendChild(note);
-            }
-            if (button && button.isConnected) button.disabled = false;
+            if (button && button.isConnected) button.removeAttribute('aria-disabled');
+            showUpdateError(row);
+            if (button && button.isConnected) button.focus();
         };
 
         const selectRow = (row) => {
+            selectedPolicyId = row ? String(row.dataset.id) : null;
             const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
             for (let i = 0; i < rows.length; i++) {
-                const selected = rows[i] === row;
+                const selected = !!row && String(rows[i].dataset.id) === String(selectedPolicyId);
                 rows[i].classList.toggle('wh-retention-row-selected', selected);
                 if (selected) {
                     rows[i].setAttribute('data-selected', 'true');
@@ -1153,19 +1611,25 @@ const Retention = {
         // ---- sweep controls (issue #703) ----------------------------------
 
         /** Enable/disable the open confirmation's "Run sweep" button from
-         *  the typed name: enabled only while the row is not busy and the
-         *  input equals the policy's name exactly (a null/empty name
-         *  never matches, so the button stays disabled). */
+         *  the typed name: enabled only while the row is not busy and
+         *  the input equals the policy's name exactly (a null/empty
+         *  name never matches, so the button stays disabled).  While
+         *  the sweep is out, the buttons carry aria-disabled instead. */
         const syncSweepRunState = (row) => {
             const confirmEl = row.querySelector('[data-testid="retention-sweep-confirm"]');
             if (!confirmEl) return;
             const input = confirmEl.querySelector('[data-testid="retention-sweep-name"]');
             const runBtn = confirmEl.querySelector('[data-action="sweep-run"]');
             if (!input || !runBtn) return;
+            const cancelBtn = confirmEl.querySelector('[data-action="sweep-cancel"]');
             if (row.dataset.sweepBusy === 'true') {
-                runBtn.disabled = true;
+                runBtn.removeAttribute('disabled');
+                runBtn.setAttribute('aria-disabled', 'true');
+                if (cancelBtn) cancelBtn.setAttribute('aria-disabled', 'true');
                 return;
             }
+            runBtn.removeAttribute('aria-disabled');
+            if (cancelBtn) cancelBtn.removeAttribute('aria-disabled');
             const policy = policyFromId(row.dataset.id);
             const name = policy && policy.name !== null && policy.name !== undefined
                 ? String(policy.name)
@@ -1174,16 +1638,18 @@ const Retention = {
         };
 
         const startSweep = (row) => {
-            const cell = actionsCellOf(row);
-            if (!cell) return;
-            cell.innerHTML = this._renderSweepConfirm(policyFromId(row.dataset.id));
+            expandRow(row, this._renderSweepConfirm(policyFromId(row.dataset.id)));
             syncSweepRunState(row);
+            loadPreview(row, 'sweep');
+            const input = row.querySelector('[data-testid="retention-sweep-name"]');
+            if (input) input.focus();
+            scrollConfirmIntoView(row);
         };
 
         const cancelSweep = (row) => {
-            const cell = actionsCellOf(row);
-            if (!cell) return;
-            cell.innerHTML = this._renderRowActions(policyFromId(row.dataset.id));
+            restoreRowLayout(row);
+            const sweepNow = row.querySelector('[data-testid="retention-policy-sweep-now"]');
+            if (sweepNow) sweepNow.focus();
         };
 
         const showSweepError = (row, message) => {
@@ -1203,9 +1669,11 @@ const Retention = {
             const runBtn = confirmEl
                 ? confirmEl.querySelector('[data-action="sweep-run"]')
                 : null;
-            if (!confirmEl || !runBtn || runBtn.disabled) return;
-            runBtn.disabled = true;
+            if (!confirmEl || !runBtn || runBtn.disabled
+                || runBtn.getAttribute('aria-disabled') === 'true'
+                || row.dataset.sweepBusy === 'true') return;
             row.dataset.sweepBusy = 'true';
+            syncSweepRunState(row);
             const res = await ApiClient.post(
                 '/retention-policies/' + encodeURIComponent(row.dataset.id) + '/sweep'
             );
@@ -1215,11 +1683,20 @@ const Retention = {
                 const run = res.data && typeof res.data === 'object' && !Array.isArray(res.data)
                     ? res.data
                     : {};
+                restoreRowLayout(row);
                 const cell = actionsCellOf(row);
-                if (cell) cell.innerHTML = this._renderSweepResult(run);
+                if (cell) {
+                    cell.classList.add('wh-retention-actions-stacked');
+                    cell.innerHTML = '<div class="wh-retention-action-note">'
+                        + this._renderSweepResult(run) + '</div>'
+                        + '<div class="wh-retention-action-buttons">'
+                        + this._renderRowActions(policyFromId(row.dataset.id)) + '</div>';
+                }
                 // The sweep just ran for this policy: select it and
                 // reload its runs so the new run is shown.
                 selectRow(row);
+                const sweepNow = cell ? cell.querySelector('[data-testid="retention-policy-sweep-now"]') : null;
+                if (sweepNow) sweepNow.focus();
                 await renderRuns(row.dataset.id);
                 return;
             }
@@ -1291,17 +1768,39 @@ const Retention = {
                     cancelSweep(actionRow);
                     return;
                 }
+                if (action === 'enable-yes') {
+                    await confirmEnable(actionRow);
+                    return;
+                }
+                if (action === 'enable-cancel') {
+                    cancelEnable(actionRow);
+                    return;
+                }
             }
 
-            // A click inside an open sweep confirmation (the confirm
-            // sentence or the name input) never selects the row either.
-            if (target.closest('[data-testid="retention-sweep-confirm"]')) return;
+            // A click inside an open question (its text, figures or
+            // name input) never selects the row either.
+            if (target.closest('[data-testid="retention-sweep-confirm"], [data-testid="retention-enable-confirm"], .wh-retention-delete-confirm')) return;
 
             const row = target.closest('[data-testid="retention-policy-row"]');
             if (!row) return;
             const policyId = row.dataset.id;
             selectRow(row);
             await renderRuns(policyId);
+        });
+
+        // Enter in the sweep confirmation's name field does what
+        // "Run sweep" does: it sends only when the typed name matches
+        // exactly and no sweep is already out.
+        tableHost.addEventListener('keydown', async (event) => {
+            if (event.key !== 'Enter') return;
+            const target = event.target;
+            if (!target || typeof target.closest !== 'function') return;
+            if (target.getAttribute('data-testid') !== 'retention-sweep-name') return;
+            const row = target.closest('[data-testid="retention-policy-row"]');
+            if (!row) return;
+            event.preventDefault();
+            await runSweep(row);
         });
 
         // Enter or Space on a focused row does what a click on the row

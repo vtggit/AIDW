@@ -339,6 +339,7 @@ test('issue699 freeform', async ({ page }) => {
   const reEnabledToggle = row1.locator('[data-testid="retention-policy-toggle"]');
   await expect(reEnabledToggle).toHaveText('Enable');
   await reEnabledToggle.click();
+  await row1.locator('[data-testid="retention-enable-yes"]').click();
   await expect.poll(() => retentionPuts()).toHaveLength(3);
   expect(JSON.parse(retentionPuts()[2].body)).toEqual({ is_enabled: true });
   await expect(row1.locator('[data-testid="retention-policy-enabled-label"]')).toHaveText('Enabled');

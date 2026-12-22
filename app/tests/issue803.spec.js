@@ -377,7 +377,7 @@ test('issue803 freeform', async ({ page }) => {
   await page.locator('[data-testid="retention-policy-row"][data-id="pol-0"] [data-testid="retention-policy-sweep-now"]').click();
   const sweepText = page.locator('[data-testid="retention-sweep-confirm-text"]');
   await expect(sweepText).toBeVisible();
-  await expect(sweepText).toHaveText('This permanently deletes runs records older than 30 days. Type the policy name to confirm.');
+  await expect(sweepText).toHaveText('This permanently deletes pipeline runs older than 30 days. Type the policy name to confirm.');
   const sweepColor = await page.evaluate(() =>
     getComputedStyle(document.querySelector('[data-testid="retention-sweep-confirm-text"]')).color
   );
