@@ -49,6 +49,18 @@
     gap: var(--space-2);
 }
 
+.wh-list-search {
+    flex: 0 1 16rem;
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+}
+
 /* Toggle chips (aria-pressed carries the state, per the design system's
  * accessibility rules); each shows its own tier count. */
 .wh-filter-chip {
@@ -125,6 +137,10 @@
     background: var(--color-surface);
 }
 
+.wh-inbox.wh-inbox-no-actions {
+    --sug-cols: 72px minmax(0, 1fr) 96px 96px;
+}
+
 /* One element holds all five column labels; it pins to the top of the
  * scrolling #inbox while the rows move under it. */
 .wh-inbox-head {
@@ -182,6 +198,22 @@
     white-space: nowrap;
     font-weight: 500;
     color: var(--color-ink);
+}
+
+.wh-sug-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.wh-sug-origin {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8125rem;
+    color: var(--color-ink-secondary);
 }
 
 .wh-sug-agg {
@@ -288,6 +320,25 @@
         align-items: stretch;
         gap: var(--space-2);
         padding: var(--space-3) var(--space-4);
+    }
+
+    .wh-sug-type,
+    .wh-inbox .wh-conf {
+        align-self: flex-start;
+        width: fit-content;
+        max-width: 100%;
+    }
+
+    .wh-sug-title,
+    .wh-sug-origin {
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+    }
+
+    .wh-list-search {
+        flex: 1 1 100%;
+        width: 100%;
     }
 
     .wh-sug-actions {

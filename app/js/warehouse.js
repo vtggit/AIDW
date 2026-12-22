@@ -47,10 +47,21 @@ const Warehouse = {
         }
         this._suggestions = [];
         this._confidenceFilter = 'all';
+        this._searchQuery = '';
+        this._suggestionsLoaded = false;
+        this._datasetsById = {};
+        this._sourcesById = {};
+        this._originPending = false;
+        this._originStarted = false;
+        this._originPrimed = false;
+        this._pendingDecisions = new Set();
+        this._targetUserChosen = false;
         const inbox = document.getElementById('inbox');
         if (inbox) inbox.addEventListener('click', (e) => this._onCardClick(e));
         const filters = document.querySelector('[data-testid="suggestions-filters"]');
         if (filters) filters.addEventListener('click', (e) => this._onFilterClick(e));
+        const search = document.getElementById('suggestions-search');
+        if (search) search.addEventListener('input', (e) => this._onSearchInput(e));
         this._bindSuggestionsFit();
         this._piiFlags = [];
         this._piiFilter = 'all';
@@ -91,6 +102,9 @@ const Warehouse = {
     },
 
     async refresh() {
+        this._originPrimed = true;
+        this._originPending = true;
+        this._requestOriginLoad();
         await Promise.all([this.loadInbox(), this.loadDashboards(), this.loadPiiFlags()]);
     },
 
@@ -110,6 +124,7 @@ const Warehouse = {
         }
         if (!el) return;
         el.setAttribute('aria-busy', 'true');
+        el.classList.toggle('wh-inbox-no-actions', Warehouse._isKnownNonAdmin());
         if (!el.querySelector('[data-testid="suggestion"]')) {
             this._clearSuggestionCounts();
             el.innerHTML = Warehouse._suggestionsSkeleton();
@@ -131,9 +146,17 @@ const Warehouse = {
                     }
                 });
         }
-        const res = await ApiClient.get('/suggestions');
+        let res;
+        try {
+            res = await ApiClient.get('/suggestions');
+        } catch (err) {
+            res = { ok: false, error: (err && err.message) || 'Request failed' };
+        }
+        if (!res || typeof res !== 'object') res = { ok: false };
         el.removeAttribute('aria-busy');
         if (!res.ok) {
+            this._suggestionsLoaded = false;
+            this._suggestions = [];
             this._clearSuggestionCounts();
             el.replaceChildren(this._buildListErrorNote(
                 'suggestions',
@@ -150,6 +173,7 @@ const Warehouse = {
         this._suggestions = data
             .filter((s) => s && s.status === 'suggested')
             .sort((a, b) => Warehouse._scoreNumber(b.score) - Warehouse._scoreNumber(a.score));
+        this._suggestionsLoaded = true;
         this._renderInbox();
     },
 
@@ -174,6 +198,7 @@ const Warehouse = {
         select.id = 'accept-dashboard-select';
         select.className = 'wh-suggestions-target-select';
         select.dataset.testid = 'accept-dashboard-select';
+        select.addEventListener('change', () => { this._targetUserChosen = true; });
         select.appendChild(Warehouse._targetOption('', 'Default dashboard'));
         target.appendChild(label);
         target.appendChild(select);
@@ -182,23 +207,72 @@ const Warehouse = {
     },
 
     /**
-     * Fill the select from a dashboards read that answered a list: the "Default
-     * dashboard" option first, then one inert option per dashboard (the
-     * name, or the id where the name is missing), keeping the current
-     * choice when the new list still holds it.
+     * Fill the select from a dashboards read that answered a list: the
+     * "Default dashboard" option first, then one inert option per
+     * dashboard (the name, or the id where the name is missing), but
+     * with no leading option once a dashboard is named exactly
+     * "Default Dashboard". Keeping the current choice when the new
+     * list still holds it; with no choice made yet the list stands
+     * on the leading option, or on that dashboard wherever it stands.
      */
     _populateTargetDashboards(dashboards) {
         const select = document.getElementById('accept-dashboard-select');
         if (!select) return;
         const previous = select.value;
-        const options = [Warehouse._targetOption('', 'Default dashboard')];
-        for (const d of Array.isArray(dashboards) ? dashboards : []) {
-            if (!d) continue;
+        const list = Array.isArray(dashboards)
+            ? dashboards.filter((d) => d && typeof d === 'object')
+            : [];
+        const hasDefault = list.some((d) => d.name === 'Default Dashboard');
+        const options = [];
+        if (!hasDefault) options.push(Warehouse._targetOption('', 'Default dashboard'));
+        for (const d of list) {
             options.push(Warehouse._targetOption(String(d.id), String(d.name || d.id)));
         }
         select.replaceChildren(...options);
-        if (previous !== '' && options.some((o) => o.value === previous)) {
-            select.value = previous;
+        let targetValue = null;
+        if (!this._targetUserChosen) {
+            const wanted = Warehouse._dashboardParam();
+            if (wanted && options.some((o) => o.value === wanted)) targetValue = wanted;
+        }
+        if (targetValue === null) {
+            if (previous !== '' && options.some((o) => o.value === previous)) {
+                targetValue = previous;
+            } else if (!hasDefault) {
+                targetValue = '';
+            } else {
+                const def = options.find((o) => o.textContent === 'Default Dashboard');
+                targetValue = def ? def.value : (options.length ? options[0].value : '');
+            }
+        }
+        if (targetValue !== null && options.some((o) => o.value === targetValue)) {
+            select.value = targetValue;
+        }
+    },
+
+    /** The dashboard id named by the page's own ?dashboard= parameter, or ''. */
+    _dashboardParam() {
+        try {
+            if (typeof window === 'undefined') return '';
+            return new URLSearchParams(window.location.search).get('dashboard') || '';
+        } catch {
+            return '';
+        }
+    },
+
+    /** Re-read the dashboards for the target select, keeping the
+     *  choice the current read still holds. */
+    async _reloadTargetDashboards() {
+        if (!document.getElementById('accept-dashboard-select')) return;
+        const generation = (this._targetGeneration = (this._targetGeneration || 0) + 1);
+        let res;
+        try {
+            res = await ApiClient.get('/dashboards');
+        } catch {
+            return;
+        }
+        if (generation !== this._targetGeneration) return;
+        if (res && res.ok && Array.isArray(res.data)) {
+            this._populateTargetDashboards(res.data);
         }
     },
 
@@ -346,6 +420,103 @@ const Warehouse = {
 
     // ---- pure render helpers (data -> HTML) ---------------------------------
 
+    /** True only when the signed-in user is known and is not an admin. */
+    _isKnownNonAdmin() {
+        try {
+            return typeof Auth !== 'undefined' && Auth
+                && typeof Auth.isAuthenticated === 'function'
+                && typeof Auth.isAdmin === 'function'
+                && Auth.isAuthenticated() && !Auth.isAdmin();
+        } catch {
+            return false;
+        }
+    },
+
+    /** The suggestions section is on screen when the shell has not hidden it. */
+    _suggestionsVisible() {
+        const section = document.querySelector('section.wh-panel[data-panel="suggestions"]');
+        return !!section && !section.hidden;
+    },
+
+    /** Read the dataset and source names for suggestion origins, at once
+     *  when the list is on screen, else when it next comes there. */
+    _requestOriginLoad() {
+        if (this._suggestionsVisible()) {
+            this._loadSuggestionOrigins();
+        } else {
+            this._originPending = true;
+        }
+    },
+
+    /** Read /datasets and /sources in their own reads: the list never
+     *  waits for them, and each answer re-renders the rows it fills.
+     *  An answer to a read a newer read of the same kind superseded
+     *  changes nothing. */
+    _loadSuggestionOrigins() {
+        this._originPending = false;
+        this._originStarted = true;
+        const dsGeneration = (this._datasetsGeneration = (this._datasetsGeneration || 0) + 1);
+        const srcGeneration = (this._sourcesGeneration = (this._sourcesGeneration || 0) + 1);
+        Promise.resolve(ApiClient.get('/datasets'))
+            .catch(() => ({ ok: false }))
+            .then((res) => {
+                if (dsGeneration !== this._datasetsGeneration) return;
+                this._datasetsById = (res && res.ok && Array.isArray(res.data))
+                    ? Warehouse._originDatasetMap(res.data)
+                    : {};
+                if (this._suggestionsLoaded) this._renderInbox();
+            });
+        Promise.resolve(ApiClient.get('/sources'))
+            .catch(() => ({ ok: false }))
+            .then((res) => {
+                if (srcGeneration !== this._sourcesGeneration) return;
+                this._sourcesById = (res && res.ok && Array.isArray(res.data))
+                    ? Warehouse._originSourceMap(res.data)
+                    : {};
+                if (this._suggestionsLoaded) this._renderInbox();
+            });
+    },
+
+    _originName(value) {
+        return typeof value === 'string' && value.trim() !== '' ? value : '';
+    },
+
+    _originDatasetMap(list) {
+        const map = {};
+        for (const d of Array.isArray(list) ? list : []) {
+            if (!d || typeof d !== 'object' || d.id == null || d.id === '') continue;
+            map[String(d.id)] = {
+                name: Warehouse._originName(d.name),
+                source_id: d.source_id == null ? null : d.source_id,
+            };
+        }
+        return map;
+    },
+
+    _originSourceMap(list) {
+        const map = {};
+        for (const s of Array.isArray(list) ? list : []) {
+            if (!s || typeof s !== 'object' || s.id == null || s.id === '') continue;
+            map[String(s.id)] = { name: Warehouse._originName(s.name) };
+        }
+        return map;
+    },
+
+    /** The dataset and source names behind a suggestion, in that order,
+     *  with a missing or unreadable name left out. */
+    _originParts(s) {
+        if (!s || s.dataset_id == null || s.dataset_id === '') return [];
+        const ds = this._datasetsById && this._datasetsById[String(s.dataset_id)];
+        if (!ds) return [];
+        const parts = [];
+        if (ds.name) parts.push(ds.name);
+        if (ds.source_id != null && ds.source_id !== '') {
+            const src = this._sourcesById && this._sourcesById[String(ds.source_id)];
+            if (src && src.name) parts.push(src.name);
+        }
+        return parts;
+    },
+
     /**
      * One compact inbox row: type, suggested item, aggregation, the
      * confidence chip and the Accept / Dismiss actions, on the same grid
@@ -354,27 +525,29 @@ const Warehouse = {
      */
     renderSuggestionRow(s) {
         const conf = Warehouse._confidence(s.score);
+        const origin = Warehouse._originParts(s).join(' · ');
+        const actions = Warehouse._isKnownNonAdmin() ? '' :
+            '<span class="wh-sug-actions">'
+            + `<button type="button" class="btn btn-primary btn-sm" data-action="accept" data-id="${Warehouse._attr(s.id)}">Accept</button>`
+            + `<button type="button" class="btn btn-secondary btn-sm" data-action="dismiss" data-id="${Warehouse._attr(s.id)}">Dismiss</button>`
+            + '</span>';
         return `<div class="wh-sug-row" data-testid="suggestion" data-id="${Warehouse._attr(s.id)}">
       <span class="wh-sug-type">${Warehouse._esc(Warehouse._chartLabel(s.item_type))}</span>
-      <span class="wh-sug-title">${Warehouse._esc(s.title || s.name || '')}</span>
+      <span class="wh-sug-item"><span class="wh-sug-title">${Warehouse._esc(s.title || s.name || '')}</span><span class="wh-sug-origin" data-testid="suggestion-origin">${Warehouse._esc(origin)}</span></span>
       <span class="wh-sug-agg">${Warehouse._esc(s.aggregation || '')}</span>
       <span class="wh-conf ${conf.cls}" data-testid="confidence" title="score ${conf.value}">${conf.label}</span>
-      <span class="wh-sug-actions">
-        <button type="button" class="btn btn-primary btn-sm" data-action="accept" data-id="${Warehouse._attr(s.id)}">Accept</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-action="dismiss" data-id="${Warehouse._attr(s.id)}">Dismiss</button>
-      </span>
+      ${actions}
     </div>`;
     },
 
-    /** The sticky column header: ONE element holding the five labels, in column order. */
+    /** The sticky column header: ONE element holding the column labels, in column order. */
     _inboxHead() {
-        return '<div class="wh-inbox-head" data-testid="inbox-header">'
+        const head = '<div class="wh-inbox-head" data-testid="inbox-header">'
             + '<span class="wh-inbox-col">Type</span>'
             + '<span class="wh-inbox-col">Suggested item</span>'
             + '<span class="wh-inbox-col">Aggregation</span>'
-            + '<span class="wh-inbox-col">Confidence</span>'
-            + '<span class="wh-inbox-col">Actions</span>'
-            + '</div>';
+            + '<span class="wh-inbox-col">Confidence</span>';
+        return head + (Warehouse._isKnownNonAdmin() ? '' : '<span class="wh-inbox-col">Actions</span>') + '</div>';
     },
 
     /** The nothing-to-review empty state: the centred heading and the
@@ -426,7 +599,8 @@ const Warehouse = {
      * beside the skeleton element, which holds bars only. */
     _suggestionsSkeleton() {
         const bar = '<div class="wh-skel"></div>';
-        const row = '<div class="wh-skel-row">' + bar + bar + bar + bar + bar + '</div>';
+        const columns = Warehouse._isKnownNonAdmin() ? 4 : 5;
+        const row = '<div class="wh-skel-row">' + bar.repeat(columns) + '</div>';
         return Warehouse._inboxHead()
             + Warehouse._skeletonShell('suggestions', 'wh-skel-rows', row + row + row);
     },
@@ -449,33 +623,100 @@ const Warehouse = {
 
     /**
      * Render #inbox from the cached suggestions: the sticky column header,
-     * then the rows for the active confidence filter (highest confidence
-     * first), or the matching empty state. Also updates the #inbox-count
+     * then the rows for the active confidence filter and typed search
+     * (highest confidence first),
+     * or the matching empty state. Also updates the #inbox-count
      * badge, every chip's own count and its aria-pressed state.
      */
     _renderInbox() {
         const el = document.getElementById('inbox');
         if (!el) return;
-        const all = Array.isArray(this._suggestions) ? this._suggestions : [];
+        el.classList.toggle('wh-inbox-no-actions', Warehouse._isKnownNonAdmin());
+        const focused = Warehouse._captureInboxFocus(el);
+        const scrollTop = el.scrollTop;
+        const total = Array.isArray(this._suggestions) ? this._suggestions : [];
         const filter = this._confidenceFilter || 'all';
         const tierOf = (s) => Warehouse._confidence(s.score).tier;
-        const counts = { all: all.length, high: 0, medium: 0, low: 0 };
-        for (const s of all) counts[tierOf(s)] += 1;
-        const visible = filter === 'all' ? all : all.filter((s) => tierOf(s) === filter);
+        const words = Warehouse._searchWords(this._searchQuery);
+        const found = words.length ? total.filter((s) => Warehouse._matchesSearch(s, words)) : total;
+        const counts = { all: found.length, high: 0, medium: 0, low: 0 };
+        for (const s of found) counts[tierOf(s)] += 1;
+        const visible = filter === 'all' ? found : found.filter((s) => tierOf(s) === filter);
         const badge = document.getElementById('inbox-count');
-        if (badge) badge.textContent = String(counts.all);
+        if (badge) {
+            badge.textContent = (words.length && found.length < total.length)
+                ? `${found.length} of ${total.length}`
+                : String(total.length);
+        }
         for (const key of ['all', 'high', 'medium', 'low']) {
             const countEl = document.getElementById('filter-' + key + '-count');
             if (countEl) countEl.textContent = String(counts[key]);
+        }
+        Warehouse._syncFilterChips(filter);
+        const body = visible.length
+            ? visible.map((s) => Warehouse.renderSuggestionRow(s)).join('')
+            : (words.length && !found.length
+                ? '<div class="wh-sug-empty" data-testid="inbox-empty-search"><p class="wh-sug-empty-copy">No suggestion has these words in its item, dataset or source.</p><button type="button" class="btn" data-action="show-all">Show all</button></div>'
+                : (found.length
+                ? '<div class="wh-sug-empty" data-testid="inbox-empty-filter"><p class="wh-sug-empty-copy">No suggestions at this confidence.</p></div>'
+                : Warehouse._inboxEmpty()));
+        el.innerHTML = Warehouse._inboxHead() + body;
+        el.scrollTop = scrollTop;
+        Warehouse._restoreInboxFocus(el, focused, filter);
+    },
+
+    /** The typed words of a search, lower-cased and in typed order. */
+    _searchWords(query) {
+        return String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    },
+
+    /** A row matches when every word appears in its title, dataset or source. */
+    _matchesSearch(s, words) {
+        if (!words || !words.length) return true;
+        const haystack = [s.title || s.name || '', ...Warehouse._originParts(s)]
+            .join(' ').toLowerCase();
+        return words.every((w) => haystack.includes(w));
+    },
+
+    _syncFilterChips(filter) {
+        for (const key of ['all', 'high', 'medium', 'low']) {
             const chip = document.querySelector('[data-testid="filter-' + key + '"]');
             if (chip) chip.setAttribute('aria-pressed', String(chip.getAttribute('data-filter') === filter));
         }
-        const body = visible.length
-            ? visible.map((s) => Warehouse.renderSuggestionRow(s)).join('')
-            : (counts.all
-                ? '<div class="wh-sug-empty" data-testid="inbox-empty-filter"><p class="wh-sug-empty-copy">No suggestions at this confidence.</p></div>'
-                : Warehouse._inboxEmpty());
-        el.innerHTML = Warehouse._inboxHead() + body;
+    },
+
+    /** Remember a row button that holds the keyboard, if one does. */
+    _captureInboxFocus(el) {
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        if (!active || !el.contains(active)) return null;
+        const btn = active.closest ? active.closest('button[data-action]') : null;
+        if (!btn) return null;
+        const row = active.closest ? active.closest('[data-testid="suggestion"]') : null;
+        if (!row) return null;
+        const rows = Array.from(el.querySelectorAll('[data-testid="suggestion"]'));
+        return {
+            id: row.getAttribute('data-id'),
+            action: btn.getAttribute('data-action'),
+            index: rows.indexOf(row),
+        };
+    },
+
+    /** Give the keyboard back to the same button of the same row, of
+     *  the row now in its place, or of the last row; with no row left,
+     *  to the pressed chip. Never scrolls for it. */
+    _restoreInboxFocus(el, focused, filter) {
+        if (!focused || !focused.action) return;
+        const rows = Array.from(el.querySelectorAll('[data-testid="suggestion"]'));
+        let target = rows.find((r) => r.getAttribute('data-id') === focused.id);
+        if (!target && rows.length) {
+            target = rows[Math.min(Math.max(focused.index, 0), rows.length - 1)];
+        }
+        if (target) {
+            const btn = target.querySelector(`button[data-action="${focused.action}"]`);
+            if (btn) { btn.focus({ preventScroll: true }); return; }
+        }
+        const chip = document.querySelector('[data-testid="filter-' + filter + '"]');
+        if (chip) chip.focus({ preventScroll: true });
     },
 
     /** The suggestions' counts — the #inbox-count badge and the four
@@ -497,7 +738,29 @@ const Warehouse = {
         const filter = chip.getAttribute('data-filter');
         if (!filter || filter === this._confidenceFilter) return;
         this._confidenceFilter = filter;
+        if (!this._suggestionsLoaded) {
+            Warehouse._syncFilterChips(filter);
+            return;
+        }
         this._renderInbox();
+    },
+
+    /** The search follows each key, client-side only; before a list
+     *  has been read, or after a failed read, it only keeps the words. */
+    _onSearchInput(e) {
+        this._searchQuery = e.target.value;
+        if (!this._suggestionsLoaded) return;
+        this._renderInbox();
+    },
+
+    /** Clear the search, press "All" and put the keyboard in the search. */
+    _showAll() {
+        this._searchQuery = '';
+        this._confidenceFilter = 'all';
+        const search = document.getElementById('suggestions-search');
+        if (search) search.value = '';
+        this._renderInbox();
+        if (search) search.focus({ preventScroll: true });
     },
 
     /**
@@ -512,7 +775,13 @@ const Warehouse = {
         if (!section) return;
         const main = section.closest ? section.closest('main.wh-main') : null;
         if (!main) return;
-        const sync = () => main.classList.toggle('suggestions-open', !section.hidden);
+        const sync = () => {
+            main.classList.toggle('suggestions-open', !section.hidden);
+            if (!section.hidden && this._originPrimed
+                && (this._originPending || !this._originStarted)) {
+                this._loadSuggestionOrigins();
+            }
+        };
         sync();
         if (typeof MutationObserver === 'undefined') return;
         this._suggestionsFitObserver = new MutationObserver(sync);
@@ -567,13 +836,14 @@ const Warehouse = {
      * the line — the centred heading, the sentence that says how a tile
      * gets on this dashboard, and, for an admin only, the link into the
      * suggestions tool. */
-    _dashboardItemsEmpty() {
+    _dashboardItemsEmpty(dashboard) {
         const isAdmin = typeof Auth !== 'undefined' && Auth.isAdmin();
         const copy = isAdmin
             ? 'Tiles appear here once you accept a suggested item for this dashboard.'
             : 'Tiles appear here once an admin accepts a suggested item for this dashboard.';
+        const dashId = dashboard && dashboard.id != null ? dashboard.id : '';
         const link = isAdmin
-            ? '<a class="btn btn-primary" data-testid="dashboard-items-start" href="studio.html?panel=suggestions">Review suggestions</a>'
+            ? '<a class="btn btn-primary" data-testid="dashboard-items-start" href="studio.html?panel=suggestions&dashboard=' + Warehouse._attr(dashId) + '">Review suggestions</a>'
             : '';
         return '<div class="wh-empty-state" data-testid="dashboard-items-empty">'
             + '<h4 class="wh-empty-state-title">No tiles yet</h4>'
@@ -614,7 +884,7 @@ const Warehouse = {
                     }
                     return Warehouse.renderDashboardItem(merged, C);
                 }).join('')
-                : Warehouse._dashboardItemsEmpty();
+                : Warehouse._dashboardItemsEmpty(d);
             // The header's controls stand with the dashboard, for an
             // admin only: the layout control where there are tiles to
             // arrange, and the Rename and Delete of the dashboard
@@ -800,11 +1070,24 @@ const Warehouse = {
         if (!btn) return;
         const id = btn.getAttribute('data-id');
         const action = btn.getAttribute('data-action');
-        if (action === 'accept') this.accept(id);
+        if (action === 'show-all') this._showAll();
+        else if (action === 'accept') this.accept(id);
         else if (action === 'dismiss') this.dismiss(id);
     },
 
     async accept(id) {
+        const key = String(id);
+        if (!this._pendingDecisions) this._pendingDecisions = new Set();
+        if (this._pendingDecisions.has(key)) return;
+        this._pendingDecisions.add(key);
+        try {
+            await this._accept(id);
+        } finally {
+            this._pendingDecisions.delete(key);
+        }
+    },
+
+    async _accept(id) {
         // The admin's selector (absent for everyone else) targets a
         // specific dashboard; its "Default dashboard" option, like its
         // absence, keeps the bare accept.
@@ -822,17 +1105,32 @@ const Warehouse = {
             this._removeSuggestion(id, dashId !== ''
                 ? `Accepted — added to ${dashName}.`
                 : 'Accepted — added to a dashboard.');
+            if (dashId === '') await this._reloadTargetDashboards();
         } else {
-            this._toast('Accept failed.', true);
+            const reason = Warehouse._errText(res, '');
+            this._toast(reason ? `Accept failed. ${reason}` : 'Accept failed.', true);
         }
     },
 
     async dismiss(id) {
+        const key = String(id);
+        if (!this._pendingDecisions) this._pendingDecisions = new Set();
+        if (this._pendingDecisions.has(key)) return;
+        this._pendingDecisions.add(key);
+        try {
+            await this._dismiss(id);
+        } finally {
+            this._pendingDecisions.delete(key);
+        }
+    },
+
+    async _dismiss(id) {
         const res = await ApiClient.post(`/suggestions/${encodeURIComponent(id)}/dismiss`);
         if (res.ok) {
             this._removeSuggestion(id, 'Dismissed.');
         } else {
-            this._toast('Dismiss failed.', true);
+            const reason = Warehouse._errText(res, '');
+            this._toast(reason ? `Dismiss failed. ${reason}` : 'Dismiss failed.', true);
         }
     },
 

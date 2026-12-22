@@ -243,9 +243,11 @@ test('issue1125 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="suggestions-topbar"]'),
     'the top bar still renders for the viewer')
     .toBeVisible();
-  await expect(acceptOf('s-1'), 'the inbox still renders for the viewer')
+  await expect(page.locator('[data-testid="suggestion"][data-id="s-1"]'),
+    'the inbox still renders for the viewer')
     .toBeVisible();
-  await expect(acceptOf('s-2'), 'both rows stand for the viewer').toBeVisible();
+  await expect(page.locator('[data-testid="suggestion"][data-id="s-2"]'),
+    'both rows stand for the viewer').toBeVisible();
 
   await expect(page.locator('[data-testid="suggestions-target"]'),
     'no target control for the non-admin')
