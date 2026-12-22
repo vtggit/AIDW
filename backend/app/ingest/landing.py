@@ -9,6 +9,9 @@ active ``suppression_entries`` entry for that dataset.
 
 from __future__ import annotations
 
+import json
+import math
+import re
 import uuid
 from datetime import date
 from typing import Any
@@ -37,6 +40,41 @@ def _number_case(alias: str, measure: str) -> tuple[str, list[object]]:
     )
 
 
+# The characters PostgreSQL text and jsonb cannot hold: NUL and lone surrogates.
+_REFUSED = re.compile(r"[\x00\ud800-\udfff]")
+
+# The most characters written in a landed row's name column.
+_NAME_MAX = 255
+
+
+def storable(value: Any) -> Any:
+    """Return *value* in a form PostgreSQL jsonb can hold.
+
+    A text loses every U+0000 and every lone surrogate (U+D800 to U+DFFF);
+    every other character stays, a whole pair included (Python holds that
+    as one character).  A float that is not finite becomes its own text,
+    as ``json.dumps`` writes it: ``NaN``, ``Infinity`` or ``-Infinity``.
+    An object and a list are gone through at every depth, and an object's
+    field names are cleaned like any text.  Anything else is returned as
+    it is.
+
+    One such value would fail the page it is on, and with it every later
+    run of the dataset.
+    """
+    if isinstance(value, str):
+        return _REFUSED.sub("", value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return json.dumps(value)
+    if isinstance(value, dict):
+        return {
+            storable(key) if isinstance(key, str) else key: storable(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [storable(item) for item in value]
+    return value
+
+
 def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) -> int:
     """Insert or update payloads for *dataset_id*.
 
@@ -47,6 +85,9 @@ def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) ->
     batch already holds and at the end — so a repeated key is written twice,
     in order, and its name stays the first row's, because the conflict updates
     only the payload and the times.  Idempotent re-ingest never duplicates.
+    The name written is the payload's ``name`` as text, cut to
+    ``_NAME_MAX`` characters, or an empty text when the payload has no
+    ``name`` or it is null.
 
     Returns the number of rows written.
     """
@@ -72,7 +113,8 @@ def upsert_payloads(cur: Any, dataset_id: str, rows: list[dict[str, object]]) ->
             )
             values = []
             keys = set()
-        name = payload_dict.get("name", "") if isinstance(payload_dict, dict) else ""
+        raw_name = payload_dict.get("name") if isinstance(payload_dict, dict) else None
+        name = "" if raw_name is None else str(raw_name)[:_NAME_MAX]
         values.append(
             (uuid.uuid4().hex, name, dataset_id, business_key, Json(payload_dict))
         )

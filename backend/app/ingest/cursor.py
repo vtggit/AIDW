@@ -22,7 +22,7 @@ from psycopg2.extensions import adapt
 from psycopg2.extras import execute_values
 
 from app.governance.hashing import subject_key_hash
-from app.ingest.landing import BATCH_ROWS, upsert_payloads
+from app.ingest.landing import BATCH_ROWS, storable, upsert_payloads
 from app.ingest.mapper import business_key, normalize_cursor_value
 
 logger = logging.getLogger(__name__)
@@ -132,6 +132,8 @@ def apply_rows(
     (suppression is not a data error; a suppressed row at the page tail must not stall the
     cursor). The dataset's suppression hashes load once per page, and hashing (which needs
     the pepper) happens only when the dataset actually has suppression entries."""
+    # Every row is made storable first, before the key, the cursor value or the payload
+    # is taken from it, so the key and the payload always agree.
     now = now or datetime.now(timezone.utc)
     inserts = updates = skipped = suppressed_count = 0
     suppressed_hashes = _load_suppressed_hashes(cur, dataset_id)
@@ -187,6 +189,7 @@ def apply_rows(
         batch_keys = set()
 
     for row in rows:
+        row = storable(row)
         key = business_key(row, key_fields)
         if key is None:
             skipped += 1
