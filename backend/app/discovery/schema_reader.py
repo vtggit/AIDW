@@ -12,7 +12,44 @@ the result. This keeps the reader exhaustively testable against checked-in AND l
 from __future__ import annotations
 
 import dataclasses
+import re
 import xml.etree.ElementTree as ET
+
+# The two elements a service description is made of, as tag names: ``Edmx``
+# in any case, or ``Schema`` written just so, each with or without a
+# namespace prefix.  Only a tag occurrence counts — the name right after
+# ``<`` or ``</`` and ending at whitespace, ``/`` or ``>`` — so the name
+# inside a namespace URI or in text does not match.  ``xs:schema`` of an
+# XML schema file is lowercase and does not count; some sources leave the
+# outer ``Edmx`` out, so a lone ``Schema`` is a description.
+_EDMX_TAG = re.compile(rb"</?(?:[A-Za-z_][A-Za-z0-9_.-]*:)?[Ee][Dd][Mm][Xx](?=[\s/>])")
+_SCHEMA_TAG = re.compile(rb"</?(?:[A-Za-z_][A-Za-z0-9_.-]*:)?Schema(?=[\s/>])")
+
+
+def holds_description(document: bytes) -> bool:
+    """Say, without parsing, whether the document holds a service description.
+
+    True when the document holds a tag ``Edmx`` in any case, or a tag
+    ``Schema`` written just so, each with or without a prefix.  A document
+    in UTF-16 has a NUL byte beside every letter, so the check looks past
+    them.
+    """
+    text = document.replace(b"\x00", b"")
+    return bool(_EDMX_TAG.search(text) or _SCHEMA_TAG.search(text))
+
+
+class NotAServiceDescription(ValueError):
+    """The fetched document is not an OData service description.
+
+    The message is fixed: "the address did not answer with an OData service
+    description; check the endpoint URL".
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the address did not answer with an OData service description; "
+            "check the endpoint URL"
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -56,10 +93,21 @@ class ODataSchemaReader(SchemaReader):
 
     EntitySets become datasets; each resolves to its EntityType, whose Properties become fields
     (name, native type, nullable, is_key). NavigationProperties are intentionally skipped (they're
-    relationships, not columns)."""
+    relationships, not columns).
+
+    Raises:
+        NotAServiceDescription: when the document is not XML, when it holds
+            neither the ``Edmx`` nor the ``Schema`` element a description is
+            made of, or when it holds one but fails to parse.
+    """
 
     def read(self, metadata: bytes) -> list[DiscoveredDataset]:
-        root = ET.fromstring(metadata)
+        if not holds_description(metadata):
+            raise NotAServiceDescription()
+        try:
+            root = ET.fromstring(metadata)
+        except ET.ParseError as exc:
+            raise NotAServiceDescription() from exc
 
         # 1) index EntityTypes by BOTH short name and Namespace-qualified name (EntitySets
         #    reference the qualified form, e.g. "NorthwindModel.Customer").

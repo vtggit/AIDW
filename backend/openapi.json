@@ -2111,7 +2111,7 @@
           "connection-tests"
         ],
         "summary": "Run Connection Test",
-        "description": "Execute a live connectivity check against the test's source metadata URL.\n\nThe fetch is delegated to the egress subsystem (``app.egress.http.fetch_bytes``),\nwhich resolves the applicable stored credential and applies its authorization.\nThis module performs no credential handling of its own.",
+        "description": "Execute a live connectivity check against the test's source metadata URL.\n\nThe fetch is delegated to the egress subsystem (``app.egress.http.fetch_bytes``),\nwhich resolves the applicable stored credential and applies its authorization.\nThis module performs no credential handling of its own.\n\nA 2xx body is ``ok`` only when it is a parseable OData service description\n(passes the ``holds_description`` pre-filter and parses as XML); every\nother body is stored as ``unreachable``.",
         "operationId": "run_connection_test_api_connection_tests__entity_id__run_post",
         "parameters": [
           {
