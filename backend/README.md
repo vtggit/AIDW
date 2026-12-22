@@ -135,8 +135,9 @@ application and fails the build if one does not. Routes that need elevated acces
 `require_role("admin")`.
 
 The OData feed under `/api/feed/v4` does not use bearer tokens. It authenticates machine clients
-against feed credentials, presented as `Authorization: Basic base64(principal:key)` or
-`X-Api-Key: <key>`. Feed credentials are managed at `/api/feed-credentials`.
+against feed credentials, presented as `Authorization: Basic base64(user:key)` or
+`X-Api-Key: <key>`. The user name is the credential's `principal`; a credential without one
+takes any user name. Feed credentials are managed at `/api/feed-credentials`.
 
 Each successful feed request records the time on its key (`last_used_at`, returned with the
 credential), at most once a minute per key. If that write fails the request still succeeds, and

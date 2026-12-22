@@ -5,8 +5,13 @@ machine-to-machine feed consumers against the ``feed_credentials`` table.
 
 Two presentation forms are accepted:
 
-* ``Authorization: Basic base64(principal:key)`` — the principal must match the
-  credential's stored ``principal`` and the key must match its ``key_hash``.
+* ``Authorization: Basic base64(user:key)`` — resolved row by row: a
+  credential whose stored ``principal`` is NULL takes any user name, also an
+  empty one and one that holds a colon, and its key is what follows the last
+  colon, because an issued key holds none; a credential with a stored
+  ``principal`` takes only that user name, and its key is everything after
+  the user name and its colon, so the user name and the key may each hold a
+  colon.  Either way the key must match the row's ``key_hash``.
 * ``X-Api-Key: <key>`` — the key must match a credential's ``key_hash``.
 
 When a request presents **both** a parseable Basic credential and an
@@ -59,10 +64,12 @@ def _unauthorized() -> HTTPException:
     )
 
 
-def _parse_basic_authorization(authorization: str) -> tuple[str, str] | None:
-    """Decode an ``Authorization: Basic ...`` header into ``(principal, key)``.
+def _decode_basic_authorization(authorization: str) -> str | None:
+    """Decode an ``Authorization: Basic ...`` header to its ``user:key`` text.
 
-    Returns ``None`` when the header is not a well-formed Basic credential.
+    Returns ``None`` when the header is not a well-formed Basic credential:
+    a missing or non-Basic scheme, a payload that does not base64-decode to
+    UTF-8, or a decoded value without any colon.
     """
     parts = authorization.split(maxsplit=1)
     if len(parts) != 2 or parts[0].lower() != "basic":
@@ -73,8 +80,7 @@ def _parse_basic_authorization(authorization: str) -> tuple[str, str] | None:
         return None
     if ":" not in decoded:
         return None
-    principal, key = decoded.split(":", 1)
-    return principal, key
+    return decoded
 
 
 def _hash_matches(stored_hash, key_digest: str) -> bool:
@@ -93,35 +99,69 @@ def _hash_matches(stored_hash, key_digest: str) -> bool:
     return hmac.compare_digest(stored_bytes, key_digest.encode("utf-8"))
 
 
-def _load_non_revoked_rows(principal: str | None) -> list[dict]:
-    """Return the non-revoked ``feed_credentials`` rows for a principal.
+def _load_non_revoked_rows() -> list[dict]:
+    """Return every non-revoked ``feed_credentials`` row.
 
-    When ``principal`` is ``None`` every non-revoked row is returned; otherwise
-    only rows whose stored ``principal`` equals the presented one.
+    The Basic form is resolved row by row — a NULL-principal row takes any
+    user name — so the presented user name cannot filter the rows in SQL.
     """
     with get_cursor() as cur:
-        if principal is not None:
-            cur.execute(
-                "SELECT id, name, principal, key_hash, key_prefix, revoked, "
-                "pii_reader, created_at, updated_at, last_used_at "
-                "FROM feed_credentials "
-                "WHERE revoked IS NOT TRUE AND principal = %s",
-                (principal,),
-            )
-        else:
-            cur.execute(
-                "SELECT id, name, principal, key_hash, key_prefix, revoked, "
-                "pii_reader, created_at, updated_at, last_used_at "
-                "FROM feed_credentials "
-                "WHERE revoked IS NOT TRUE",
-            )
+        cur.execute(
+            "SELECT id, name, principal, key_hash, key_prefix, revoked, "
+            "pii_reader, created_at, updated_at, last_used_at "
+            "FROM feed_credentials "
+            "WHERE revoked IS NOT TRUE"
+        )
         rows = cur.fetchall()
     return [dict(row) for row in rows]
 
 
-def _match_row(rows: list[dict], key_digest: str) -> dict | None:
-    """Return the first row whose ``key_hash`` matches ``key_digest``, else None."""
+def _key_for_row(decoded: str, principal: str | None) -> str | None:
+    """Return the key part of a decoded Basic credential for one stored row.
+
+    A row whose ``principal`` is NULL takes any user name; its key is what
+    follows the last colon, because an issued key holds none.  A row with a
+    ``principal`` takes only that user name; its key is everything after the
+    user name and its colon, so the user name and the key may each hold a
+    colon.  ``None`` when the credential carries no key part for the row;
+    ``decoded`` always holds at least one colon (see
+    :func:`_decode_basic_authorization`).
+    """
+    if principal is None:
+        return decoded.rsplit(":", 1)[1]
+    prefix = principal + ":"
+    if not decoded.startswith(prefix):
+        return None
+    return decoded[len(prefix) :]
+
+
+def _match_key(rows: list[dict], key: str) -> dict | None:
+    """Return the first row whose ``key_hash`` matches ``key``, else None.
+
+    Only the SHA-256 hex digest of ``key`` is compared (via
+    :func:`hmac.compare_digest`); a ``NULL`` or malformed stored value never
+    matches.
+    """
+    key_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
     for row in rows:
+        if _hash_matches(row.get("key_hash"), key_digest):
+            return row
+    return None
+
+
+def _match_basic(rows: list[dict], decoded: str) -> dict | None:
+    """Resolve a decoded Basic credential row by row against stored rows.
+
+    Each row decides its own user-name rule and key part (see
+    :func:`_key_for_row`); the first row whose key part matches its
+    ``key_hash`` wins.  An empty key part never matches, so a presentation
+    with an empty key, and a row without a stored key, 401.
+    """
+    for row in rows:
+        key = _key_for_row(decoded, row.get("principal"))
+        if not key:
+            continue
+        key_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
         if _hash_matches(row.get("key_hash"), key_digest):
             return row
     return None
@@ -157,16 +197,20 @@ def _record_last_used(credential_id: str) -> None:
 def require_feed_credential(request: Request) -> dict:
     """Authenticate a feed consumer and return the matched credential row.
 
-    Accepts either ``Authorization: Basic base64(principal:key)`` or
+    Accepts ``Authorization: Basic base64(user:key)`` or
     ``X-Api-Key: <key>``.  A valid ``X-Api-Key`` authenticates even when an
     unrelated (non-Basic) ``Authorization`` header is also present; a valid
-    Basic ``Authorization`` header still authenticates.  When both a parseable
-    Basic credential and an ``X-Api-Key`` are presented, both are resolved and
-    must select the same non-revoked row; any disagreement or resolution
-    failure is rejected with the generic 401.  The SHA-256 hex digest of the
-    presented key is compared (via :func:`hmac.compare_digest`) against the
-    ``key_hash`` of non-revoked ``feed_credentials`` rows; for Basic auth the
-    row's ``principal`` must also equal the presented username.  A ``NULL`` or
+    Basic ``Authorization`` header still authenticates.  The Basic credential
+    is resolved row by row: a row whose stored ``principal`` is NULL takes
+    any user name, also an empty one and one that holds a colon, and
+    validates the key part that follows the last colon; a row with a stored
+    ``principal`` matches only that user name and validates everything after
+    the user name and its colon, so the user name and the key may each hold a
+    colon.  When both a parseable Basic credential and an ``X-Api-Key`` are
+    presented, both are resolved and must select the same non-revoked row;
+    any disagreement or resolution failure is rejected with the generic 401.
+    Only the SHA-256 hex digest of the presented key is compared (via
+    :func:`hmac.compare_digest`) against the rows' ``key_hash``; a ``NULL`` or
     malformed ``key_hash`` never matches.
 
     Raises:
@@ -179,20 +223,17 @@ def require_feed_credential(request: Request) -> dict:
     authorization = request.headers.get("Authorization")
     api_key = request.headers.get("X-Api-Key")
 
-    basic = _parse_basic_authorization(authorization) if authorization else None
+    decoded = _decode_basic_authorization(authorization) if authorization else None
 
     # Both a parseable Basic credential and an X-Api-Key are present: resolve
     # each independently and require they select the same non-revoked row.
-    if basic is not None and api_key:
-        basic_principal, basic_key = basic
-        if not basic_key or not api_key:
+    if decoded is not None and api_key is not None:
+        if not api_key:
             raise _unauthorized()
 
-        basic_digest = hashlib.sha256(basic_key.encode("utf-8")).hexdigest()
-        api_digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-
-        basic_row = _match_row(_load_non_revoked_rows(basic_principal), basic_digest)
-        api_row = _match_row(_load_non_revoked_rows(None), api_digest)
+        rows = _load_non_revoked_rows()
+        basic_row = _match_basic(rows, decoded)
+        api_row = _match_key(rows, api_key)
 
         if basic_row is None or api_row is None:
             raise _unauthorized()
@@ -203,18 +244,13 @@ def require_feed_credential(request: Request) -> dict:
 
     # Exactly one form is presented (or a non-Basic Authorization alongside an
     # X-Api-Key): resolve that single form as before.
-    if basic is not None:
-        principal, key = basic
+    if decoded is not None:
+        row = _match_basic(_load_non_revoked_rows(), decoded)
     elif api_key:
-        principal, key = None, api_key
+        row = _match_key(_load_non_revoked_rows(), api_key)
     else:
         raise _unauthorized()
 
-    if not key:
-        raise _unauthorized()
-
-    key_digest = hashlib.sha256(key.encode("utf-8")).hexdigest()
-    row = _match_row(_load_non_revoked_rows(principal), key_digest)
     if row is None:
         raise _unauthorized()
     _record_last_used(row.get("id"))
