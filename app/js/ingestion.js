@@ -59,6 +59,11 @@
  * and a table re-render re-applies them to the selected row.
  *
  * Admin-only controls (rendered only when Auth.isAdmin() is true):
+ *   • A "Load a dataset" button in the panel head (data-testid
+ *     "ingestion-load-open"), mounted through LoadDataset with this
+ *     panel's onCreated: a new pipeline's table is read again, its
+ *     row is chosen and focused, and its first run is started
+ *     through the same Run now path.
  *   • "Run now" button per row (data-requires-role="admin").  Clicking it
  *     sends POST /api/pipelines/<id>/runs with no body; while the request
  *     is open the button carries aria-disabled (and looks faded) instead
@@ -960,7 +965,7 @@ const Ingestion = {
                     'ingestion-pipelines-empty',
                     'No pipelines yet',
                     this._isAdmin()
-                        ? 'Pipelines appear here once you create them through the API (POST /api/pipelines).'
+                        ? 'Load a dataset: its pipeline appears here, with its runs.'
                         : 'Pipelines appear here once an admin creates one.'
                 );
                 return;
@@ -1010,8 +1015,10 @@ const Ingestion = {
             await renderRuns(pipelineId);
         };
 
-        /** "Run now": POST /api/pipelines/<id>/runs (no body).  The
-         *  button takes aria-disabled (and looks faded) while the
+        /** "Run now": POST /api/pipelines/<id>/runs (no body), for the
+         *  given pipeline id; the row is found itself before and after
+         *  the request, so a run starts even when no row is on screen.
+         *  The button takes aria-disabled (and looks faded) while the
          *  request is open — disabled would take the keyboard with it —
          *  and a press while it is open does nothing.  An answer that
          *  carries a pending or running run is followed from this row:
@@ -1026,26 +1033,30 @@ const Ingestion = {
          *  selection.  The in-flight flag is kept on the module so a
          *  table re-render mid-request keeps the button faded; after
          *  the request settles the outcome is applied to the row's
-         *  live DOM (the row captured at click time may have been
+         *  live DOM (the row found before the request may have been
          *  replaced by a re-render). */
-        const handleRunNow = async (row) => {
-            const pipelineId = row.dataset.id;
-            if (this._runNowInFlight.has(pipelineId)) return; // already open
-            this._runNowInFlight.add(pipelineId);
+        const handleRunNow = async (pipelineId) => {
+            const id = String(
+                pipelineId === null || pipelineId === undefined ? '' : pipelineId
+            );
+            if (id === '') return;
+            if (this._runNowInFlight.has(id)) return;
+            this._runNowInFlight.add(id);
             // From this answer on the note tells of the new run only.
-            this._runNowNotes.delete(pipelineId);
-            const button = row.querySelector('[data-testid="ingestion-run-now"]');
-            const statusEl = row.querySelector('[data-testid="ingestion-run-now-status"]');
+            this._runNowNotes.delete(id);
+            const rowBefore = findPipelineRow(id);
+            const button = rowBefore && rowBefore.querySelector('[data-testid="ingestion-run-now"]');
+            const statusEl = rowBefore && rowBefore.querySelector('[data-testid="ingestion-run-now-status"]');
             if (button) button.setAttribute('aria-disabled', 'true');
             if (statusEl) statusEl.textContent = '';
             let result;
             try {
-                result = await this._postRunNow(pipelineId);
+                result = await this._postRunNow(id);
             } finally {
-                this._runNowInFlight.delete(pipelineId);
+                this._runNowInFlight.delete(id);
             }
-            const liveRow = findPipelineRow(pipelineId) || row;
-            const liveButton = liveRow.querySelector('[data-testid="ingestion-run-now"]');
+            const liveRow = findPipelineRow(id);
+            const liveButton = liveRow && liveRow.querySelector('[data-testid="ingestion-run-now"]');
             if (liveButton) liveButton.removeAttribute('aria-disabled');
             const run =
                 result && result.ok && result.data && typeof result.data === 'object' && !Array.isArray(result.data)
@@ -1059,16 +1070,16 @@ const Ingestion = {
                 const runId =
                     run.id !== null && run.id !== undefined ? String(run.id) : null;
                 setRunNowNote(
-                    pipelineId,
+                    id,
                     runId,
                     runStatus === 'pending' ? 'Run queued' : 'Running\u2026'
                 );
-                if (runId !== null) followRun(runId, pipelineId, true);
+                if (runId !== null) followRun(runId, id, true);
             } else {
-                setRunNowNote(pipelineId, null, this._runNowOutcome(result));
+                setRunNowNote(id, null, this._runNowOutcome(result));
             }
-            if (selectedPipelineId === pipelineId) {
-                await renderRuns(pipelineId);
+            if (selectedPipelineId !== null && String(selectedPipelineId) === id) {
+                await renderRuns(id);
             }
         };
 
@@ -1110,7 +1121,7 @@ const Ingestion = {
                 // The second click of a double click (event.detail above
                 // 1) starts no second run.
                 if (event.detail > 1) return;
-                await handleRunNow(row);
+                await handleRunNow(row.dataset.id);
                 return;
             }
             if (target.closest('[data-testid="ingestion-enabled-toggle"]')) {
@@ -1157,6 +1168,26 @@ const Ingestion = {
         document.addEventListener('visibilitychange', () => {
             schedulePolling();
         });
+
+        if (typeof LoadDataset !== 'undefined' && typeof LoadDataset.mount === 'function') {
+            await LoadDataset.mount(section, async (newId) => {
+                if (newId === null || newId === undefined || newId === '') return;
+                const id = String(newId);
+                await loadTable();
+                const row = findPipelineRow(id);
+                if (row) {
+                    await selectPipeline(row);
+                    const liveRow = findPipelineRow(id);
+                    if (liveRow) liveRow.focus();
+                } else {
+                    // No row on screen (the table read failed): the
+                    // first run still starts, and the runs read
+                    // again after it.
+                    selectedPipelineId = id;
+                }
+                await handleRunNow(id);
+            });
+        }
 
         await loadTable();
     },
