@@ -22,6 +22,10 @@
 const Auth = {
     // In-memory auth state (never persisted to localStorage for security)
     _user: null,
+    // The server's word that nobody is signed in — a 401, or a /auth/me
+    // answer that names no user.  Noted by _setUserFromAuthResult; a
+    // missing answer or another error never sets it.
+    _signedOut: false,
     _initialized: false,
 
     /**
@@ -72,26 +76,57 @@ const Auth = {
     },
 
     /**
+     * Is the backend running development auth?  Careful by design: only a
+     * successful /auth/config answer that names the development mode
+     * counts.  A missing answer or an error says nothing, and treating
+     * silence as development would let the dev token be tried against a
+     * production deployment the tab cannot see.
+     */
+    isDevelopmentAuth() {
+        return (this._publicConfig || {}).authMode === 'development';
+    },
+
+    /**
+     * Has the server said nobody is signed in?  Careful by design: only
+     * the server's own word counts — a 401, or a /auth/me answer that
+     * names no user, which _setUserFromAuthResult notes.  Without an
+     * answer, or when the server answers with another error, it is false:
+     * treating that as a sign-out would let the page clear a token the
+     * server may still accept.
+     */
+    isSignedOut() {
+        return this._signedOut === true;
+    },
+
+    /**
      * Parse /api/auth/me response and update local auth state.
      *
      * Expected response shape (governed by backend contract):
      *   { authenticated: boolean, user: { username, roles, ... } | null }
      *
-     * If the response is missing or malformed, auth state is cleared.
+     * A 401 and a successful answer that names no user are the server
+     * saying nobody is signed in; both are noted for isSignedOut().  Any
+     * other outcome — another error, a failed read, a malformed answer —
+     * clears the auth state without that note.
      */
     _setUserFromAuthResult(meResult) {
         try {
             const parsed = ApiClient.assertAuthMe(meResult);
             if (parsed.authenticated && parsed.user) {
                 this._user = parsed.user;
+                this._signedOut = false;
                 console.info(`Authenticated as: ${this._user.username || this._user.sub}`);
             } else {
                 this._user = null;
+                this._signedOut = true;
                 console.warn('No authenticated user — protected operations will be blocked.');
             }
         } catch (e) {
-            // Auth response shape mismatch or network failure
+            // Auth response shape mismatch or failed read.  A 401 is the
+            // server saying nobody is signed in; any other failure is no
+            // answer and is not noted.
             this._user = null;
+            this._signedOut = !!(e && e.status === 401);
             console.warn('Auth initialization failed:', e.message);
         }
     },
@@ -308,6 +343,7 @@ const Auth = {
             const parsed = ApiClient.assertAuthMe(meResult);
             if (parsed.authenticated && parsed.user) {
                 this._user = parsed.user;
+                this._signedOut = false;
                 return { ok: true, user: this._user };
             }
         } catch (e) {
