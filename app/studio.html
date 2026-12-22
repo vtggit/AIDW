@@ -78,13 +78,14 @@
 
     <section class="wh-panel" data-panel="suggestions">
         <div class="wh-suggestions-topbar" data-testid="suggestions-topbar">
-            <h2>Suggested dashboard items <span class="badge wh-count" id="inbox-count"></span></h2>
+            <h2>Suggested dashboard items <span class="badge wh-count" id="inbox-count" role="status"></span></h2>
             <div class="wh-suggestions-filters" role="group" aria-label="Filter suggestions by confidence" data-testid="suggestions-filters">
                 <button type="button" class="wh-filter-chip" data-filter="all" data-testid="filter-all" aria-pressed="true">All <span class="wh-filter-count" id="filter-all-count" data-testid="filter-all-count"></span></button>
                 <button type="button" class="wh-filter-chip" data-filter="high" data-testid="filter-high" aria-pressed="false">High <span class="wh-filter-count" id="filter-high-count" data-testid="filter-high-count"></span></button>
                 <button type="button" class="wh-filter-chip" data-filter="medium" data-testid="filter-medium" aria-pressed="false">Medium <span class="wh-filter-count" id="filter-medium-count" data-testid="filter-medium-count"></span></button>
                 <button type="button" class="wh-filter-chip" data-filter="low" data-testid="filter-low" aria-pressed="false">Low <span class="wh-filter-count" id="filter-low-count" data-testid="filter-low-count"></span></button>
             </div>
+            <input type="search" id="suggestions-search" data-testid="suggestions-search" class="wh-list-search" placeholder="Find an item, dataset or source" aria-label="Find an item, dataset or source">
         </div>
         <div id="inbox" class="wh-inbox" data-testid="inbox" role="region" aria-label="Suggested dashboard items"></div>
     </section>

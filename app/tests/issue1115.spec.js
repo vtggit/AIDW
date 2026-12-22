@@ -175,7 +175,7 @@ test('issue1115 freeform', async ({ page }) => {
   await expect(startLink, 'the admin gets the start link')
     .toHaveCount(1);
   await expect(startLink).toHaveText('Review suggestions');
-  await expect(startLink).toHaveAttribute('href', 'studio.html?panel=suggestions');
+  await expect(startLink).toHaveAttribute('href', 'studio.html?panel=suggestions&dashboard=' + EMPTY_DASH_ID);
   await expect(startLink).toHaveClass(/^btn btn-primary$/);
 
   // AC-3: the empty state spans the tiles grid's columns — its computed
