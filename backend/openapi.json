@@ -503,6 +503,130 @@
         }
       }
     },
+    "/api/sources/{entity_id}/setup": {
+      "get": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Get Source Setup",
+        "operationId": "get_source_setup_api_sources__entity_id__setup_get",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSetupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "sources"
+        ],
+        "summary": "Put Source Setup",
+        "operationId": "put_source_setup_api_sources__entity_id__setup_put",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceSetupUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSetupResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/datasets": {
       "get": {
         "tags": [
@@ -16708,6 +16832,118 @@
         ],
         "title": "SourceResponse",
         "description": "Response model for a source record."
+      },
+      "SourceSetupResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endpoint"
+          },
+          "protocol_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol Version"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SourceSetupResponse",
+        "description": "The set-up of a source, as read or as just written."
+      },
+      "SourceSetupUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Name"
+          },
+          "endpoint": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Endpoint"
+          },
+          "protocol_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol Version"
+          },
+          "sign_in": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceSignIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "endpoint",
+          "protocol_version",
+          "sign_in"
+        ],
+        "title": "SourceSetupUpdate",
+        "description": "Request model for changing a source's set-up.\n\nAll four fields are required; a field left out would not say whether\nit is to stay or to go."
+      },
+      "SourceSignIn": {
+        "properties": {
+          "principal": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Principal"
+          },
+          "secret_ref": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Secret Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "principal",
+          "secret_ref"
+        ],
+        "title": "SourceSignIn",
+        "description": "The sign-in of a source: a principal and a secret reference."
       },
       "SourceUpdate": {
         "properties": {

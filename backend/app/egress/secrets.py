@@ -40,6 +40,35 @@ def allowed_prefixes() -> tuple[str, ...]:
     return parts or ("SOURCE_SECRET_",)
 
 
+def check_secret_ref(secret_ref: str) -> None:
+    """Validate a secret reference without resolving it.
+
+    The two checks a reference must pass before it may name a secret:
+    it matches the required pattern, and it starts with an allowed prefix.
+
+    Raises:
+        SecretRefInvalid: If either check fails.  The message names the
+            offending reference but never a resolved value (there is none
+            at this point).
+    """
+    if not isinstance(secret_ref, str) or not _SECRET_REF_PATTERN.match(secret_ref):
+        # The reference itself is not a secret, so it is safe to name.  No
+        # resolved value is available at this point, so nothing sensitive
+        # can leak.
+        raise SecretRefInvalid(
+            f"Invalid secret reference: {secret_ref!r} does not match "
+            "the required pattern ^[A-Z][A-Z0-9_]{2,63}$."
+        )
+
+    # Restrict resolvable names to the allowlist so a stored reference can
+    # never read an arbitrary environment variable by name.
+    if not any(secret_ref.startswith(prefix) for prefix in allowed_prefixes()):
+        raise SecretRefInvalid(
+            f"Invalid secret reference: {secret_ref!r} does not start with an "
+            "allowed prefix (see SECRET_REF_PREFIXES)."
+        )
+
+
 def resolve_secret(secret_ref: str) -> str:
     """Resolve a secret reference to the value of the named environment variable.
 
@@ -58,22 +87,7 @@ def resolve_secret(secret_ref: str) -> str:
             environment variable is unset or its value is the empty string.
             The message names the variable but never a resolved value.
     """
-    if not isinstance(secret_ref, str) or not _SECRET_REF_PATTERN.match(secret_ref):
-        # The reference itself is not a secret, so it is safe to name.  No
-        # resolved value is available at this point, so nothing sensitive can
-        # leak.
-        raise SecretRefInvalid(
-            f"Invalid secret reference: {secret_ref!r} does not match "
-            "the required pattern ^[A-Z][A-Z0-9_]{2,63}$."
-        )
-
-    # Restrict resolvable names to the allowlist so a stored reference can
-    # never read an arbitrary environment variable by name.
-    if not any(secret_ref.startswith(prefix) for prefix in allowed_prefixes()):
-        raise SecretRefInvalid(
-            f"Invalid secret reference: {secret_ref!r} does not start with an "
-            "allowed prefix (see SECRET_REF_PREFIXES)."
-        )
+    check_secret_ref(secret_ref)
 
     value = os.environ.get(secret_ref)
     if value is None or value == "":
