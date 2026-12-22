@@ -24,9 +24,9 @@ def plan_sweep(policy: dict, now: datetime) -> datetime | None:
     Returns
     -------
     datetime or None
-        ``now - timedelta(days=retention_period_days)`` when the policy
-        is enabled and the period is a valid positive integer; ``None``
-        otherwise.
+        ``now - timedelta(days=retention_period_days)`` when the policy is
+        enabled, the period is a valid positive integer, and the subtraction
+        lands on an existing moment; ``None`` otherwise.
     """
     # Policy must be explicitly enabled
     if not policy.get("is_enabled"):
@@ -38,4 +38,9 @@ def plan_sweep(policy: dict, now: datetime) -> datetime | None:
     if not isinstance(period, int) or isinstance(period, bool) or period <= 0:
         return None
 
-    return now - timedelta(days=period)
+    try:
+        return now - timedelta(days=period)
+    except OverflowError:
+        # A period so long the cutoff would reach before year 1: no such
+        # moment exists, so there is no valid cutoff for it.
+        return None
