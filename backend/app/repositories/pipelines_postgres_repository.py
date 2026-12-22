@@ -90,11 +90,3 @@ class PipelinePostgresRepository:
                     detail=", ".join(fields),
                 )
         return self.get_by_id(entity_id)
-
-    def delete(self, entity_id: str, actor: str | None = None) -> bool:
-        with get_cursor() as cur:
-            cur.execute("DELETE FROM pipelines WHERE id = %s", (entity_id,))
-            deleted = cur.rowcount > 0
-            if actor and deleted:
-                record_audit(cur, actor, "delete", "pipelines", entity_id)
-            return deleted

@@ -4851,6 +4851,9 @@
           "204": {
             "description": "Successful Response"
           },
+          "409": {
+            "description": "Pipeline is still in use."
+          },
           "422": {
             "description": "Validation Error",
             "content": {

@@ -370,6 +370,14 @@ def test_issue1175_freeform(client, admin_headers, monkeypatch):
             "cursor_value": "2026-01-01T00:00:00Z",
         }
     )
+    # Since #1202 a pipeline's removal takes its cursor row with it, but older
+    # databases keep the rows that earlier removals left behind: this row lets
+    # go of its pipeline first, as those did, and so stays when the pipeline goes.
+    with get_cursor() as cur:
+        cur.execute(
+            "UPDATE delta_cursors SET pipeline_id = NULL WHERE name = %s",
+            ("cursor:legacy-d",),
+        )
     assert (
         client.delete(
             f"/api/pipelines/{legacy_pipes[3]}", headers=admin_headers
