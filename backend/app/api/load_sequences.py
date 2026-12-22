@@ -15,10 +15,20 @@ from app.models.load_sequences import (
     LoadSequenceResponse,
     LoadSequenceUpdate,
 )
+from app.models.sequence_steps import (
+    SequenceStepList,
+    SequenceStepResponse,
+)
 from app.repositories.load_sequences_postgres_repository import (
     LoadSequencePostgresRepository,
 )
 from app.services.load_sequences_service import LoadSequenceService
+from app.services.sequence_step_list import (
+    SequenceRunningError,
+    StepListError,
+    read_steps,
+    set_steps,
+)
 
 
 class DueLoadSequenceResponse(BaseModel):
@@ -163,6 +173,46 @@ def delete_load_sequence(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"LoadSequence '{entity_id}' not found.",
         )
+
+
+@router.get("/{sequence_id}/steps", response_model=list[SequenceStepResponse])
+def get_sequence_steps(
+    sequence_id: str,
+    _user: AuthUser = Depends(require_authenticated_user),
+):
+    steps = read_steps(sequence_id)
+    if steps is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"LoadSequence '{sequence_id}' not found.",
+        )
+    return steps
+
+
+@router.put("/{sequence_id}/steps", response_model=list[SequenceStepResponse])
+def replace_sequence_steps(
+    sequence_id: str,
+    payload: SequenceStepList,
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+):
+    try:
+        steps = set_steps(sequence_id, payload.steps, user.username or user.sub)
+    except SequenceRunningError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except StepListError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+    if steps is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"LoadSequence '{sequence_id}' not found.",
+        )
+    return steps
 
 
 @router.get("/{sequence_id}/bpmn")

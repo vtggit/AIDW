@@ -1,6 +1,6 @@
 """SequenceStep data models."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class SequenceStepCreate(BaseModel):
@@ -37,3 +37,24 @@ class SequenceStepResponse(BaseModel):
     label: str | None = None
     created_at: str
     updated_at: str
+
+
+class SequenceStepEntry(BaseModel):
+    """One entry of a whole-list step replacement: keep a step by id or add one by pipeline."""
+
+    id: str | None = Field(default=None)
+    pipeline_id: str | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def _exactly_one_identifier(self):
+        if bool(self.id) == bool(self.pipeline_id):
+            raise ValueError(
+                "Exactly one of 'id' and 'pipeline_id' must be given, not both."
+            )
+        return self
+
+
+class SequenceStepList(BaseModel):
+    """Request model replacing a sequence's steps with a complete ordered list."""
+
+    steps: list[SequenceStepEntry] = Field(..., max_length=200)

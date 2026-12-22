@@ -8549,6 +8549,138 @@
         }
       }
     },
+    "/api/load-sequences/{sequence_id}/steps": {
+      "get": {
+        "tags": [
+          "load-sequences"
+        ],
+        "summary": "Get Sequence Steps",
+        "operationId": "get_sequence_steps_api_load_sequences__sequence_id__steps_get",
+        "parameters": [
+          {
+            "name": "sequence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sequence Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SequenceStepResponse"
+                  },
+                  "title": "Response Get Sequence Steps Api Load Sequences  Sequence Id  Steps Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "load-sequences"
+        ],
+        "summary": "Replace Sequence Steps",
+        "operationId": "replace_sequence_steps_api_load_sequences__sequence_id__steps_put",
+        "parameters": [
+          {
+            "name": "sequence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Sequence Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceStepList"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SequenceStepResponse"
+                  },
+                  "title": "Response Replace Sequence Steps Api Load Sequences  Sequence Id  Steps Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/load-sequences/{sequence_id}/bpmn": {
       "get": {
         "tags": [
@@ -15869,6 +16001,53 @@
         ],
         "title": "SequenceStepCreate",
         "description": "Request model for creating a sequence_step."
+      },
+      "SequenceStepEntry": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "pipeline_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pipeline Id"
+          }
+        },
+        "type": "object",
+        "title": "SequenceStepEntry",
+        "description": "One entry of a whole-list step replacement: keep a step by id or add one by pipeline."
+      },
+      "SequenceStepList": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceStepEntry"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps"
+        ],
+        "title": "SequenceStepList",
+        "description": "Request model replacing a sequence's steps with a complete ordered list."
       },
       "SequenceStepResponse": {
         "properties": {
