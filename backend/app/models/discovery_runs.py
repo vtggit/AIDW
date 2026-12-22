@@ -32,5 +32,6 @@ class DiscoveryRunResponse(BaseModel):
     name: str
     status: str | None = None
     trigger: str | None = None
+    error_detail: str | None = None
     created_at: str
     updated_at: str

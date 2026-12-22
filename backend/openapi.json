@@ -12274,6 +12274,17 @@
             ],
             "title": "Trigger"
           },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"

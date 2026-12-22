@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.db.connection import get_cursor
-from app.discovery.schema_reader import get_reader
+from app.discovery.schema_reader import NotAServiceDescription, get_reader
 from app.egress.http import (
     EgressAuthError,
     EgressError,
@@ -31,9 +31,27 @@ from app.suggestion.service import regenerate_suggestions_for_source
 
 logger = logging.getLogger(__name__)
 
+_UNEXPECTED_ERROR_DETAIL = "an unexpected error; the server log has the details"
+_ERROR_DETAIL_MAX_LENGTH = 1024
+
 
 class DiscoveryError(Exception):
     """A discovery precondition failed (e.g. the source has no connection endpoint)."""
+
+
+class EntitySetsNotFound(ValueError):
+    """A requested entity set is absent from the source's $metadata."""
+
+
+def _error_detail_for(exc: BaseException | None) -> str:
+    """The detail a failed run keeps for *exc*, capped to the column's length."""
+    if isinstance(exc, (DiscoveryError, NotAServiceDescription, EntitySetsNotFound)):
+        detail = str(exc)
+    else:
+        detail = _UNEXPECTED_ERROR_DETAIL
+    if len(detail) > _ERROR_DETAIL_MAX_LENGTH:
+        detail = detail[: _ERROR_DETAIL_MAX_LENGTH - 1] + "…"
+    return detail
 
 
 def _set_run_status(run_id: str, status: str) -> None:
@@ -45,11 +63,16 @@ def _set_run_status(run_id: str, status: str) -> None:
         )
 
 
-def _mark_run_failed(run_id: str) -> None:
+def _mark_run_failed(run_id: str, exc: BaseException | None = None) -> None:
     """Mark the run failed; a failure to mark is logged and never hides the error it
     follows."""
     try:
-        _set_run_status(run_id, "failed")
+        with get_cursor() as cur:
+            cur.execute(
+                "UPDATE discovery_runs SET status = %s, error_detail = %s, "
+                "updated_at = %s WHERE id = %s",
+                ("failed", _error_detail_for(exc), datetime.now(timezone.utc), run_id),
+            )
     except Exception:
         logger.exception("could not mark discovery run %s as failed", run_id)
 
@@ -89,12 +112,12 @@ def _fetch_metadata(url: str, timeout: int = 30) -> bytes:
 
 def _select_entity_sets(datasets: list, entity_sets: list[str]) -> list:
     """Restrict the read entity sets to the requested names, in the order the reader read them.
-    Raises ValueError naming every requested name absent from the metadata, before the caller
+    Raises EntitySetsNotFound naming every requested name absent from the metadata, before the caller
     has written anything."""
     available = {d.name for d in datasets}
     missing = [n for n in dict.fromkeys(entity_sets) if n not in available]
     if missing:
-        raise ValueError(
+        raise EntitySetsNotFound(
             "entity sets not found in source $metadata: " + ", ".join(missing)
         )
     wanted = set(entity_sets)
@@ -106,7 +129,7 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
 
     ``entity_sets`` optionally restricts the run to the named entity sets of the source's
     ``$metadata``: only those sets get datasets/discovered_fields rows, and the response
-    counts report only those sets. A requested name absent from the metadata raises ValueError
+    counts report only those sets. A requested name absent from the metadata raises EntitySetsNotFound
     naming every missing name, before anything is written. Omitted, behaviour is unchanged
     (every set of the source).
 
@@ -116,7 +139,8 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
     ``discovery_run_id``.
 
     Raises LookupError if the source doesn't exist, DiscoveryError if it isn't discoverable,
-    and NotAServiceDescription if the fetched document is not a parseable service description.
+    EntitySetsNotFound if a requested entity set is absent from the $metadata, and
+    NotAServiceDescription if the fetched document is not a parseable service description.
     """
     with get_cursor() as cur:
         cur.execute("SELECT * FROM sources WHERE id = %s", (source_id,))
@@ -242,8 +266,8 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
                             ),
                         )
                         created_f += 1
-    except Exception:
-        _mark_run_failed(run_id)
+    except Exception as exc:
+        _mark_run_failed(run_id, exc)
         raise
 
     # The rows are committed: close the run before the best-effort follow-ups run.
