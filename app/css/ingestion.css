@@ -41,6 +41,194 @@
     padding: var(--space-4);
 }
 
+/* --- The panel head: heading and line at the left, stacked, with the
+ *     "Load a dataset" button at the right end of the first row.  The
+ *     grid keeps the two lines in the first column whatever the
+ *     button's state, so hiding it (or a non-admin, who gets none)
+ *     leaves them in their place. -------------------------------------- */
+
+section.wh-panel[data-panel="ingestion"] > .wh-panel-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space-4);
+    align-items: start;
+}
+
+section.wh-panel[data-panel="ingestion"] > .wh-panel-head h2 {
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+}
+
+section.wh-panel[data-panel="ingestion"] > .wh-panel-head .wh-sub {
+    grid-column: 1;
+    grid-row: 2;
+    min-width: 0;
+}
+
+[data-testid="ingestion-load-open"] {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    height: var(--touch-min);
+    min-height: var(--touch-min);
+}
+
+/* The button's own classes give it a display, so its hidden state
+ * needs this rule to leave the DOM flow. */
+[data-testid="ingestion-load-open"][hidden] {
+    display: none;
+}
+
+/* --- The "Load a dataset" card: the looks of the two regions below
+ *     it, standing at the top of the split. ----------------------------- */
+
+.ingestion-load {
+    flex: 0 0 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+    text-align: left;
+}
+
+.ingestion-load h3 {
+    align-self: flex-start;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.ingestion-load-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    width: 100%;
+    min-width: 0;
+    align-items: stretch;
+}
+
+.ingestion-load .wh-empty {
+    padding: 0;
+    text-align: left;
+}
+
+.ingestion-load .wh-skel-list {
+    width: 100%;
+    margin: 0;
+}
+
+.ingestion-load .wh-skel {
+    width: 100%;
+    margin: 0;
+}
+
+.ingestion-load [data-testid="ingestion-load-nothing"] {
+    align-self: flex-start;
+    margin: 0;
+    text-align: left;
+    color: var(--color-ink-secondary);
+}
+
+.ingestion-load-body > [data-testid="ingestion-load-cancel"],
+.ingestion-load-body > [data-testid="ingestion-load-close"] {
+    align-self: flex-start;
+    height: var(--touch-min);
+    min-height: var(--touch-min);
+}
+
+/* The form: one column below 901 px, one row at 901 px and up.  Each
+ * field is its label, its control and its error line; the actions
+ * stand beside the controls.  Labels and error lines take line-height
+ * 1.5, so their heights are whole pixels beside the 44 px controls. */
+
+.ingestion-load-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    width: 100%;
+    min-width: 0;
+    align-items: start;
+}
+
+.ingestion-load-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.ingestion-load-field > label {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.ingestion-load-field select,
+.ingestion-load-field input {
+    width: 100%;
+    min-width: 0;
+    height: var(--touch-min);
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 0.875rem;
+}
+
+.ingestion-load-error-line,
+.ingestion-load-server-error {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--color-risk);
+}
+
+.ingestion-load-error-line {
+    margin: 0;
+}
+
+.ingestion-load-error-line[hidden],
+.ingestion-load-server-error[hidden] {
+    display: none;
+}
+
+.ingestion-load-server-error {
+    margin: 0;
+}
+
+.ingestion-load-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.ingestion-load-actions .btn {
+    height: var(--touch-min);
+    min-height: var(--touch-min);
+    justify-content: center;
+}
+
+@media (max-width: 900px) {
+    .ingestion-load-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ingestion-load-actions {
+        flex-direction: column;
+        padding-top: 0;
+    }
+}
+
 /* The pipeline region: the card that holds the table (or the empty /
  * error states) and their scrolling. */
 #ingestion-pipeline-table-wrap {
@@ -302,6 +490,25 @@ td[data-testid="ingestion-pipeline-actions"] {
     .ingestion-split {
         flex: 1 1 auto;
         min-height: 0;
+    }
+
+    /* The load card keeps its natural height; the two regions below
+     * it share what is left. */
+    .ingestion-load {
+        flex: 0 0 auto;
+    }
+
+    /* Picker, name and the two buttons in one row, each 44 px tall.
+     * The actions take the label's height above them, so the buttons
+     * stand exactly beside the controls; an error line under a field
+     * grows only its own column, moving none of the row's tops. */
+    .ingestion-load-form {
+        grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 1fr) auto;
+    }
+
+    .ingestion-load-actions {
+        flex-direction: row;
+        padding-top: calc(0.875rem * 1.5 + var(--space-1));
     }
 
     #ingestion-pipeline-table-wrap {

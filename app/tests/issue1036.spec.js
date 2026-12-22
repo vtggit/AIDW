@@ -170,7 +170,7 @@ test('issue1036 freeform', async ({ page }) => {
   await expect(pipelinesEmpty).toHaveClass(/wh-empty-state/);
   await expect(pipelinesEmpty.locator('h3.wh-empty-state-title')).toHaveText('No pipelines yet');
   await expect(pipelinesEmpty.locator('p.wh-empty-state-copy'))
-    .toHaveText('Pipelines appear here once you create them through the API (POST /api/pipelines).');
+    .toHaveText('Load a dataset: its pipeline appears here, with its runs.');
   await expect(pipelinesEmpty.locator('a, button'), 'nothing to press').toHaveCount(0);
   await expect(page.locator('[data-testid="ingestion-runs"]'),
     'the line shown before a pipeline is chosen')
