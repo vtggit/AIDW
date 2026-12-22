@@ -410,6 +410,7 @@ test('issue997 freeform', async ({ page }) => {
   // ------------------------------------------------------------------
   await rowB.locator('[data-testid="retention-policy-toggle"]').click();
 
+  await rowB.locator('[data-testid="retention-enable-yes"]').click();
   await expect.poll(() => togglePuts.length, 'the second toggle went out').toBe(2);
   expect(togglePuts[1].body, 'the toggle sends only the flag')
     .toEqual({ is_enabled: true });

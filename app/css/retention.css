@@ -94,11 +94,81 @@
     /* Wide enough that on a narrow screen the table is wider than the
      * policy region and scrolls sideways inside it (never the page). */
     min-width: 680px;
+    /* The policy table keeps fixed column widths, so a question
+     * spanning the row cannot move any column. */
+    table-layout: fixed;
     /* separate + spacing 0 keeps the sticky header row's own bottom
      * border pinned with it (collapsed borders would scroll away). */
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.875rem;
+}
+
+.wh-retention-table.wh-retention-table-confirm-open {
+    /* While a question is open the table fits what can be seen, so
+     * the question's cell never runs past the visible edge. */
+    min-width: 0;
+}
+
+.wh-retention-table.wh-retention-runs-table {
+    table-layout: auto;
+}
+
+.wh-retention-row .wh-retention-cell-hidden {
+    display: none;
+}
+
+.wh-retention-confirm-span {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: break-word;
+    vertical-align: top;
+}
+
+.wh-retention-enabled-group,
+.wh-retention-actions-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.wh-retention-enabled-group > *,
+.wh-retention-actions-group > * {
+    flex-shrink: 0;
+}
+
+.wh-retention-enabled-group [data-testid="retention-policy-enabled-label"] {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+}
+
+.wh-retention-action-note {
+    display: block;
+    margin-bottom: var(--space-2);
+}
+
+.wh-retention-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+@media (min-width: 1280px) {
+    .wh-retention-enabled-group,
+    .wh-retention-actions-group,
+    .wh-retention-action-buttons {
+        flex-wrap: nowrap;
+    }
+}
+
+.wh-retention-table button[disabled],
+.wh-retention-table button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .wh-retention-table th,
@@ -176,27 +246,56 @@
     cursor: pointer;
 }
 
-/* The row's inline confirmations (delete, sweep) wrap in place, so a
- * long policy name never pushes the row's actions outside the tool. */
+/* A row's question spans the row but the name cell, so its text
+ * stacks in a full-width column of its own and wraps inside it. */
 .wh-retention-sweep-confirm,
-[data-testid="retention-policy-delete-text"] {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
+.wh-retention-enable-confirm,
+.wh-retention-delete-confirm {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: var(--space-2);
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: break-word;
     font-size: 0.8125rem;
     color: var(--color-ink);
 }
 
-/* The delete confirmation's consequence sentence: a line of its own —
- * a block with a small margin above and below — in the row's own ink. */
+.wh-retention-enable-confirm [data-testid="retention-enable-text"],
+.wh-retention-sweep-confirm [data-testid="retention-sweep-confirm-text"],
+.wh-retention-delete-confirm [data-testid="retention-policy-delete-text"],
+.wh-retention-figures {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: break-word;
+    color: var(--color-ink);
+}
+
 .wh-retention-delete-consequence {
     display: block;
     margin: var(--space-2) 0;
     color: var(--color-ink);
+    overflow-wrap: break-word;
 }
 
-.wh-retention-sweep-confirm input {
+.wh-retention-confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.wh-retention-sweep-confirm input,
+.wh-retention-enable-confirm input {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
     min-height: var(--touch-min);
     padding: 0 var(--space-2);
     border: 1px solid var(--color-border);
@@ -423,5 +522,14 @@
     #retention-runs {
         flex: 2 1 0%;
         min-height: 0;
+    }
+}
+
+/* In a short desktop window the runs list and its heading give way
+ * while a question is open, so the question has the room. */
+@media (min-width: 901px) and (max-height: 800px) {
+    section[data-panel="retention"].retention-confirm-open .retention-runs-head,
+    section[data-panel="retention"].retention-confirm-open #retention-runs {
+        display: none;
     }
 }
