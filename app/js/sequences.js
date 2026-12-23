@@ -20,6 +20,7 @@ const Sequences = {
       // crash reading its id and name.
       if (!seq) continue;
       let when = null;
+      let rowHtml = '';
       if (typeof seq.schedule_cadence === 'string' && seq.schedule_cadence.trim() !== ''
           && typeof SequenceSchedule !== 'undefined' && SequenceSchedule
           && typeof SequenceSchedule.describe === 'function') {
@@ -31,10 +32,29 @@ const Sequences = {
         }
       }
       if (when !== null) {
-        html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0"><span class="wh-seq-name">${this._esc(seq.name)}</span><span class="wh-seq-when" data-testid="sequence-when">${this._esc(when)}</span></div>`;
+        rowHtml = `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0"><span class="wh-seq-name">${this._esc(seq.name)}</span><span class="wh-seq-when" data-testid="sequence-when">${this._esc(when)}</span></div>`;
       } else {
-        html += `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0">${this._esc(seq.name)}</div>`;
+        rowHtml = `<div class="wh-seq-row" data-testid="sequence-row" data-id="${this._esc(seq.id)}" tabindex="0"><span class="wh-seq-name">${this._esc(seq.name)}</span></div>`;
       }
+      if (seq !== null && typeof seq === 'object' && seq.last_run !== undefined
+          && typeof SequenceLastRun !== 'undefined' && SequenceLastRun
+          && typeof SequenceLastRun.line === 'function') {
+        try {
+          const lineEl = SequenceLastRun.line(seq.last_run);
+          if (lineEl) {
+            const wrap = document.createElement('div');
+            wrap.innerHTML = rowHtml;
+            const rowEl = wrap.firstElementChild;
+            if (rowEl) {
+              rowEl.appendChild(lineEl);
+              rowHtml = rowEl.outerHTML;
+            }
+          }
+        } catch (_err) {
+          // A line that cannot be drawn leaves the row without one.
+        }
+      }
+      html += rowHtml;
     }
     if (html === '') {
       // Every element was null: the terminal state is the empty state.
