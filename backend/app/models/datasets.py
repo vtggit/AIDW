@@ -43,3 +43,42 @@ class DatasetResponse(BaseModel):
     object_type: str | None = None
     created_at: str
     updated_at: str
+
+
+class DatasetPipeline(BaseModel):
+    """A pipeline of a dataset, in a dataset overview."""
+
+    id: str
+    name: str
+    is_enabled: bool = True
+
+
+class DatasetTile(BaseModel):
+    """A dashboard item belonging to a dataset, in a dataset overview."""
+
+    id: str
+    name: str
+    dashboard_name: str | None = None
+
+
+class DatasetLastLoad(BaseModel):
+    """The newest finished run of a dataset, in a dataset overview."""
+
+    status: str
+    capped: bool = False
+    finished_at: str | None = None
+    error_detail: str | None = None
+
+
+class DatasetOverview(BaseModel):
+    """Overview of one dataset: counts, pipelines, tiles and last load."""
+
+    source_id: str | None = None
+    source_name: str | None = None
+    fields: int = 0
+    rows: int = 0
+    pipelines: list[DatasetPipeline] = Field(default_factory=list)
+    tiles: list[DatasetTile] = Field(default_factory=list)
+    last_load: DatasetLastLoad | None = None
+    id: str
+    name: str
