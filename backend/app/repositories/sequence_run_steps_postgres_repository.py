@@ -40,7 +40,7 @@ class SequenceRunStepPostgresRepository:
         now = datetime.now(timezone.utc)
         with get_cursor() as cur:
             cur.execute(
-                "INSERT INTO sequence_run_steps (id, name, run_id, step_id, status, started_at, finished_at, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "INSERT INTO sequence_run_steps (id, name, run_id, step_id, status, started_at, finished_at, error_detail, created_at, updated_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     new_id,
                     data.get("name"),
@@ -49,6 +49,7 @@ class SequenceRunStepPostgresRepository:
                     data.get("status"),
                     data.get("started_at"),
                     data.get("finished_at"),
+                    data.get("error_detail"),
                     now,
                     now,
                 ),
@@ -63,6 +64,7 @@ class SequenceRunStepPostgresRepository:
             "status",
             "started_at",
             "finished_at",
+            "error_detail",
         )
         fields = [k for k in updatable if k in data]
         if not fields:

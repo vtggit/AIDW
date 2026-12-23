@@ -23,6 +23,59 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_GENERIC_FAILURE_DETAIL = "an unexpected error; the server log has the details"
+_SKIPPED_AFTER_FAILURE_DETAIL = "an earlier step failed"
+_ERROR_DETAIL_MAX_LENGTH = 1024
+
+
+def _bounded_detail(text: str | None) -> str | None:
+    """Bound a stored reason to the column width, dropping NUL bytes.
+
+    A reason longer than the column cannot be written and would leave the
+    run running, so the excess is replaced by a single ellipsis.
+    """
+    if text is None:
+        return None
+    if not isinstance(text, str):
+        text = str(text)
+    text = text.replace("\x00", "")
+    if len(text) > _ERROR_DETAIL_MAX_LENGTH:
+        return text[: _ERROR_DETAIL_MAX_LENGTH - 1] + "…"
+    return text
+
+
+def _detail_from_run_body(run_body: object) -> str:
+    """The reason for a step whose load returned a non-succeeded run body."""
+    if isinstance(run_body, dict):
+        detail = _bounded_detail(run_body.get("error_detail"))
+        if detail:
+            return detail
+        status = run_body.get("status")
+        if isinstance(status, str) and status.replace("\x00", ""):
+            return (
+                _bounded_detail(f"the load ended as {status}")
+                or _GENERIC_FAILURE_DETAIL
+            )
+    return _GENERIC_FAILURE_DETAIL
+
+
+def _detail_from_exception(exc: Exception) -> str:
+    """The reason stored for a raised failure.
+
+    Classified domain errors keep their text; anything else degrades to a
+    fixed phrase so no part of an unclassified message is stored. A
+    ``KeyError`` is a ``LookupError`` but not the plain one raised for a
+    missing pipeline, so it degrades too.
+    """
+    from app.ingest.service import IngestError
+
+    if isinstance(exc, IngestError) or type(exc) is LookupError:
+        detail = _bounded_detail(str(exc))
+        if detail:
+            return detail
+    return _GENERIC_FAILURE_DETAIL
+
+
 def _touch_running_run(run_id: str) -> bool:
     """Refresh the run's updated_at heartbeat while it is still running.
 
@@ -41,17 +94,20 @@ def _touch_running_run(run_id: str) -> bool:
         return cur.rowcount > 0
 
 
-def _finish_run(run_id: str, final_status: str) -> None:
+def _finish_run(
+    run_id: str, final_status: str, error_detail: str | None = None
+) -> None:
     """Write the run's final status with finished_at and the heartbeat, fenced
     on the run still being running: a run the reaper already failed (or that
-    was deleted) is left exactly as it stands."""
+    was deleted) is left exactly as it stands. A failed run's reason is
+    written together with its status; any other final status keeps none."""
     now = _now_iso()
     with get_cursor() as cur:
         cur.execute(
             "UPDATE sequence_runs "
-            "SET status = %s, finished_at = %s, updated_at = %s "
+            "SET status = %s, error_detail = %s, finished_at = %s, updated_at = %s "
             "WHERE id = %s AND status = 'running'",
-            (final_status, now, now, run_id),
+            (final_status, _bounded_detail(error_detail), now, now, run_id),
         )
 
 
@@ -225,6 +281,8 @@ def execute_sequence_run(run_id: str) -> dict:
             run_step_id, {"status": "running", "started_at": step_start}
         )
 
+        has_non_succeeded_body = False
+        non_succeeded_body: object = None
         try:
             # 4b. Trigger the pipeline via the ingest service directly
             from app.ingest.service import PipelineDisabled, start_run
@@ -236,6 +294,8 @@ def execute_sequence_run(run_id: str) -> dict:
             if not (
                 isinstance(run_body, dict) and run_body.get("status") == "succeeded"
             ):
+                has_non_succeeded_body = True
+                non_succeeded_body = run_body
                 raise RuntimeError(
                     "start_run returned a non-succeeded run body "
                     f"(pipeline_id={pipeline_id!r})"
@@ -257,7 +317,7 @@ def execute_sequence_run(run_id: str) -> dict:
                 run_step_id, {"status": "success", "finished_at": step_finish}
             )
 
-        except PipelineDisabled:
+        except PipelineDisabled as exc:
             # 4e. The pipeline's switch is off — skip the step and go on; a run
             # whose steps all load or are skipped this way ends 'completed'.
             # Refresh the heartbeat before writing anything about the step; a
@@ -273,10 +333,20 @@ def execute_sequence_run(run_id: str) -> dict:
                 break
             _run_step_repo.update(
                 run_step_id,
-                {"status": "skipped", "started_at": None, "finished_at": None},
+                {
+                    "status": "skipped",
+                    "started_at": None,
+                    "finished_at": None,
+                    "error_detail": _bounded_detail(str(exc)) or None,
+                },
             )
 
-        except Exception:
+        except Exception as exc:
+            if has_non_succeeded_body:
+                failure_detail = _detail_from_run_body(non_succeeded_body)
+            else:
+                logger.exception("sequence run %s failed at step %s", run_id, step_name)
+                failure_detail = _detail_from_exception(exc)
             # The pipeline raised — refresh the heartbeat before writing
             # anything about the step; a run that is no longer running
             # stops the executor (5).
@@ -292,7 +362,12 @@ def execute_sequence_run(run_id: str) -> dict:
             # 4f. Failure — mark this step as failed
             step_finish = _now_iso()
             _run_step_repo.update(
-                run_step_id, {"status": "failed", "finished_at": step_finish}
+                run_step_id,
+                {
+                    "status": "failed",
+                    "finished_at": step_finish,
+                    "error_detail": failure_detail,
+                },
             )
 
             # Mark all remaining steps as skipped
@@ -308,11 +383,12 @@ def execute_sequence_run(run_id: str) -> dict:
                     "status": "skipped",
                     "started_at": None,
                     "finished_at": None,
+                    "error_detail": _SKIPPED_AFTER_FAILURE_DETAIL,
                 }
                 _run_step_repo.create(rem_run_step_data)
 
             # Mark the run as failed
-            _finish_run(run_id, "failed")
+            _finish_run(run_id, "failed", f"{step_name}: {failure_detail}")
             failed = True
 
     # 6. If all steps succeeded, mark run as completed

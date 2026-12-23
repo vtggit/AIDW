@@ -16112,6 +16112,17 @@
             ],
             "title": "Status"
           },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -16203,6 +16214,17 @@
             ],
             "title": "Status"
           },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -16286,6 +16308,17 @@
               }
             ],
             "title": "Status"
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
           },
           "started_at": {
             "anyOf": [

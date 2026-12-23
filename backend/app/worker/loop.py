@@ -167,12 +167,26 @@ def reap_stranded_scheduled(max_age_seconds: int | None = None) -> int:
     return reaped
 
 
+_CUT_OFF_DETAIL = "cut off before it ended"
+
+
+def _bounded_reaped_detail(text: str) -> str:
+    """Bound a composed reaped-run reason to the column width, dropping NULs."""
+    text = text.replace("\x00", "")
+    if len(text) > 1024:
+        return text[:1023] + "…"
+    return text
+
+
 def reap_stale_sequence_runs(max_age_seconds: int | None = None) -> int:
     """Finalize ``sequence_runs`` rows whose executor died: status ``running`` with
     ``updated_at`` older than the cutoff → ``failed`` with ``finished_at`` and
-    ``updated_at`` stamped now, and each of its ``sequence_run_steps`` rows still
+    ``updated_at`` stamped now and the reason it was cut off, and each of its
+    ``sequence_run_steps`` rows still
     ``running`` or ``pending`` → ``failed`` with ``finished_at`` and ``updated_at``
-    stamped now. Steps that already succeeded keep their status. The run and its
+    stamped now and the same reason. The run's reason names the earliest
+    non-terminal step, or stands alone when no step had started. Steps that
+    already succeeded keep their status. The run and its
     steps change in one transaction. Bounded pass: at most
     ``STALE_SEQUENCE_RUN_BATCH`` runs per call, so a large backlog cannot wedge the
     worker loop. Returns the number of runs finalised.
@@ -200,17 +214,32 @@ def reap_stale_sequence_runs(max_age_seconds: int | None = None) -> int:
             run_id = row["id"]
             sequence_id = row["sequence_id"]
             cur.execute(
-                "UPDATE sequence_runs SET status = 'failed', finished_at = %s, "
-                "updated_at = %s WHERE id = %s AND status = 'running'",
-                (now_iso, now, run_id),
+                "SELECT name FROM sequence_run_steps "
+                "WHERE run_id = %s AND status IN ('running', 'pending') "
+                "ORDER BY created_at ASC, id ASC LIMIT 1",
+                (run_id,),
+            )
+            earliest = cur.fetchone()
+            earliest_name = earliest["name"] if earliest else None
+            if isinstance(earliest_name, str) and earliest_name.replace("\x00", ""):
+                run_detail = _bounded_reaped_detail(
+                    f"{earliest_name}: {_CUT_OFF_DETAIL}"
+                )
+            else:
+                run_detail = _CUT_OFF_DETAIL
+            cur.execute(
+                "UPDATE sequence_runs SET status = 'failed', error_detail = %s, "
+                "finished_at = %s, updated_at = %s "
+                "WHERE id = %s AND status = 'running'",
+                (run_detail, now_iso, now, run_id),
             )
             if not cur.rowcount:
                 continue  # a concurrent worker finalised it first
             cur.execute(
-                "UPDATE sequence_run_steps SET status = 'failed', finished_at = %s, "
-                "updated_at = %s WHERE run_id = %s "
+                "UPDATE sequence_run_steps SET status = 'failed', "
+                "error_detail = %s, finished_at = %s, updated_at = %s WHERE run_id = %s "
                 "AND status IN ('running', 'pending')",
-                (now_iso, now, run_id),
+                (_CUT_OFF_DETAIL, now_iso, now, run_id),
             )
             finalised.append((run_id, sequence_id, cur.rowcount))
     for run_id, sequence_id, steps_failed in finalised:

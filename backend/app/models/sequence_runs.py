@@ -39,6 +39,7 @@ class SequenceRunResponse(BaseModel):
     name: str
     sequence_id: str | None = None
     status: str | None = None
+    error_detail: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
     created_at: str
