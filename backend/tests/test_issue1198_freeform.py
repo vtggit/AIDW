@@ -501,6 +501,34 @@ def test_issue1198_freeform(client, admin_headers, user_headers, monkeypatch, ca
     assert len(executed["steps"][0]["error_detail"]) == 1024
 
     # ------------------------------------------------------------------
+    # A reason holding a NUL byte, which a text column cannot hold, is
+    # kept without it, and the run has ended.
+    # ------------------------------------------------------------------
+    def start_run_nul(pipeline_id, trigger="manual"):
+        return {
+            "id": "nul",
+            "pipeline_id": pipeline_id,
+            "status": "failed",
+            "error_detail": "bad\x00byte",
+        }
+
+    monkeypatch.setattr(ingest_service, "start_run", start_run_nul)
+    _, run_nul = _make_sequence(
+        client, admin_headers, "nul", [("Nul reason", pipeline_ok)]
+    )
+    executed = _execute(client, admin_headers, run_nul)
+    assert executed["status"] == "failed"
+    assert executed["finished_at"] is not None
+    _assert_reasons_agree(
+        client,
+        user_headers,
+        executed,
+        run_nul,
+        [("Nul reason", "failed", "badbyte")],
+        "Nul reason: badbyte",
+    )
+
+    # ------------------------------------------------------------------
     # The second of three steps outlives the time limit: the clean-up
     # ends the run while it loads, and nothing is written afterwards.
     # ------------------------------------------------------------------
