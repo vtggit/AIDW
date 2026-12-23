@@ -47,6 +47,7 @@ from app.egress.http import fetch_bytes, for_source
 from app.governance.hashing import subject_key_hash
 from app.ingest import time_grain
 from app.ingest.landing import (
+    LinkedField,
     aggregate_series,
     aggregate_time_series,
     aggregate_total,
@@ -502,7 +503,7 @@ def item_data(
         agg = (item.get("aggregation") or "").lower()
 
         cur.execute(
-            "SELECT dif.field_role, df.id, df.name, df.dataset_id "
+            "SELECT dif.field_role, dif.link_id, df.id, df.name, df.dataset_id "
             "FROM dashboard_item_fields dif "
             "JOIN discovered_fields df ON df.id = dif.discovered_field_id "
             "WHERE dif.dashboard_item_id = %s "
@@ -516,10 +517,66 @@ def item_data(
         ) or next((f for f in fields if f["field_role"] == "temporal"), None)
         measure = next((f for f in fields if f["field_role"] == "measure"), None)
 
-        dataset_ids = {f["dataset_id"] for f in fields}
-        if len(dataset_ids) > 1:
-            raise ChartDataError("item fields span multiple datasets")
-        dataset_id = next(iter(dataset_ids), None)
+        linked: dict | None = None
+        linked_fields = [f for f in fields if f.get("link_id")]
+        if linked_fields:
+            # Only the axis field may carry a link, and only when the link
+            # leads to the field's own dataset; the tile's dataset is then
+            # the dataset the link starts from.
+            if (
+                dimension is None
+                or len(linked_fields) != 1
+                or linked_fields[0] is not dimension
+            ):
+                raise ChartDataError("item fields span multiple datasets")
+            cur.execute(
+                "SELECT id, name, dataset_id, linked_dataset_id, fields, "
+                "linked_fields FROM dataset_links WHERE id = %s",
+                (dimension["link_id"],),
+            )
+            link_row = cur.fetchone()
+            if (
+                link_row is None
+                or link_row["linked_dataset_id"] != dimension["dataset_id"]
+                or any(
+                    f["dataset_id"] != link_row["dataset_id"]
+                    for f in fields
+                    if f is not dimension
+                )
+            ):
+                raise ChartDataError("item fields span multiple datasets")
+            cur.execute(
+                "SELECT name FROM discovered_fields WHERE dataset_id = %s "
+                "AND is_key ORDER BY field_position NULLS LAST, name",
+                (link_row["linked_dataset_id"],),
+            )
+            key_order = [r["name"] for r in cur.fetchall()]
+            pairs = list(zip(link_row["fields"] or [], link_row["linked_fields"] or []))
+            source_by_linked = {
+                linked_name: source_name for source_name, linked_name in pairs
+            }
+            key: list[str] = []
+            for linked_name in key_order:
+                source_name = source_by_linked.get(linked_name)
+                if source_name is not None and source_name not in key:
+                    key.append(source_name)
+            for source_name, _linked_name in pairs:
+                if source_name not in key:
+                    key.append(source_name)
+            linked = {
+                "name": link_row["name"],
+                "dataset_id": link_row["linked_dataset_id"],
+                "key": tuple(key),
+                "field": LinkedField(
+                    dimension["name"], link_row["linked_dataset_id"], tuple(key)
+                ),
+            }
+            dataset_id = link_row["dataset_id"]
+        else:
+            dataset_ids = {f["dataset_id"] for f in fields}
+            if len(dataset_ids) > 1:
+                raise ChartDataError("item fields span multiple datasets")
+            dataset_id = next(iter(dataset_ids), None)
         if dataset_id is None:
             # field-less item (e.g. a row-count KPI): resolve the dataset via its suggestion
             cur.execute(
@@ -539,6 +596,15 @@ def item_data(
         ds = cur.fetchone()
         if ds is None:
             raise ChartDataError("item dataset no longer exists")
+        linked_ds = None
+        if linked is not None:
+            cur.execute(
+                "SELECT id, name, source_id FROM datasets WHERE id = %s",
+                (linked["dataset_id"],),
+            )
+            linked_ds = cur.fetchone()
+            if linked_ds is None:
+                raise ChartDataError("item fields span multiple datasets")
 
         cur.execute(
             "SELECT endpoint FROM source_connections WHERE source_id = %s "
@@ -552,6 +618,13 @@ def item_data(
             (dataset_id,),
         )
         has_landed = cur.fetchone()["has_rows"]
+        has_linked_landed = None
+        if linked is not None:
+            cur.execute(
+                "SELECT EXISTS(SELECT 1 FROM ingested_payloads WHERE dataset_id = %s) AS has_rows",
+                (linked["dataset_id"],),
+            )
+            has_linked_landed = cur.fetchone()["has_rows"]
 
         if detail_table.is_table(item):
             return _table_item_data(
@@ -568,10 +641,13 @@ def item_data(
             )
 
         # withhold outright when ANY referenced field carries an active PII flag
+        flag_dataset_ids = [dataset_id]
+        if linked is not None:
+            flag_dataset_ids.append(linked["dataset_id"])
         cur.execute(
-            "SELECT DISTINCT discovered_field_id FROM pii_flags WHERE dataset_id = %s "
+            "SELECT DISTINCT discovered_field_id FROM pii_flags WHERE dataset_id IN %s "
             "AND status IN ('flagged', 'confirmed') AND discovered_field_id IS NOT NULL",
-            (dataset_id,),
+            (tuple(flag_dataset_ids),),
         )
         flagged = {r["discovered_field_id"] for r in cur.fetchall()}
         withheld = sorted(f["name"] for f in fields if f["id"] in flagged)
@@ -632,13 +708,24 @@ def item_data(
             )
             # an axis on the currency field draws one point per currency: its
             # answer carries no breakdown
-            if found is not None and (dimension is None or dimension["name"] != found):
+            # A linked axis is a field of another dataset, so a shared name
+            # with the measure's own currency field does not make it that field.
+            if found is not None and (
+                dimension is None or linked is not None or dimension["name"] != found
+            ):
                 currency_name = found
 
     if agg not in ("count", "sum", "avg"):
         raise ChartDataError(f"aggregation '{agg or 'none'}' is not chartable")
     if agg in ("sum", "avg") and measure is None:
         raise ChartDataError(f"aggregation '{agg}' needs a measure field")
+
+    if linked is not None and (not has_landed or not has_linked_landed):
+        missing = ds if not has_landed else linked_ds
+        raise ChartDataError(
+            f"{missing['name']} has no loaded rows yet, and grouping by the "
+            f"{dimension['name']} of {linked_ds['name']} needs them"
+        )
 
     period: time_grain.Period | None = None
     period_info: dict | None = None
@@ -710,11 +797,14 @@ def item_data(
                     )
             else:
                 measure_name = measure["name"] if measure else None
+                dimension_arg = (
+                    linked["field"] if linked is not None else dimension["name"]
+                )
                 if temporal:
                     agg_result = aggregate_time_series(
                         cur,
                         dataset_id,
-                        dimension["name"],
+                        dimension_arg,
                         agg,
                         measure_name,
                         period=period,
@@ -723,7 +813,7 @@ def item_data(
                     agg_result = aggregate_series(
                         cur,
                         dataset_id,
-                        dimension["name"],
+                        dimension_arg,
                         agg,
                         measure_name,
                         top_n=_MAX_BUCKETS,
@@ -752,6 +842,12 @@ def item_data(
                 "grid_col_span": item.get("grid_col_span"),
                 "grid_row_span": item.get("grid_row_span"),
             }
+            if linked is not None:
+                landed["linked"] = {
+                    "name": linked["name"],
+                    "dataset": linked_ds["name"],
+                    "unlinked_rows": agg_result["unlinked_rows"],
+                }
             if currency_name is not None:
                 # the same rows the figure aggregates: same window, same rule for
                 # erased subjects, same text that is a number

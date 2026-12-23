@@ -54,6 +54,22 @@ def business_key(row: dict, key_fields: list[str]) -> str | None:
     return "|".join(parts)[:_KEY_MAX]
 
 
+def business_key_sql(payload: str, count: int) -> str:
+    """The SQL twin of ``business_key`` for a JSONB column named by *payload*.
+
+    Returns an expression yielding the texts of *count* fields of the column,
+    each ``payload->>%s``, joined with ``|`` and cut at ``_KEY_MAX``
+    characters. Concatenation propagates NULL, so the expression is NULL
+    when any field has no value: SQL NULL, or a field the JSON has no
+    entry for. An empty string is a present value and is kept in the
+    joined key. The caller binds one field name per field, in order.
+    """
+    if count <= 0:
+        return "''"
+    joined = " || '|' || ".join(f"({payload}->>%s)" for _ in range(count))
+    return f"LEFT({joined}, {_KEY_MAX})"
+
+
 def normalize_cursor_value(value) -> str | None:
     """Project a row's cursor-field value to a comparable string. V2 ``/Date(ms)/`` becomes its
     millisecond count (compare as numeric); everything else is ``str()``-projected (ISO-8601
