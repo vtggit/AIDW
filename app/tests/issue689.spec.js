@@ -227,7 +227,7 @@ test('issue689 freeform', async ({ page }) => {
   await expect(row1.locator('td[data-testid="retention-policy-name"]')).toHaveText('Purge stale audit rows');
   await expect(row1.locator('td[data-testid="retention-policy-dataset"]')).toHaveText('ds-audit');
   await expect(row1.locator('td[data-testid="retention-policy-table-class"]')).toHaveText('audit');
-  await expect(row1.locator('td[data-testid="retention-policy-action"]')).toHaveText('purge');
+  await expect(row1.locator('td[data-testid="retention-policy-action"]')).toHaveText('Purge');
   await expect(row1.locator('td[data-testid="retention-policy-period"]')).toHaveText('30 days');
   await expect(row1.locator('td[data-testid="retention-policy-scope"]')).toHaveText('rows');
   // The Enabled/Disabled text renders in the label span: for this admin
@@ -237,7 +237,7 @@ test('issue689 freeform', async ({ page }) => {
   await expect(row2.locator('td[data-testid="retention-policy-name"]')).toHaveText('Anonymize export PII');
   await expect(row2.locator('td[data-testid="retention-policy-dataset"]')).toHaveText('ds-exports');
   await expect(row2.locator('td[data-testid="retention-policy-table-class"]')).toHaveText('exports');
-  await expect(row2.locator('td[data-testid="retention-policy-action"]')).toHaveText('anonymize');
+  await expect(row2.locator('td[data-testid="retention-policy-action"]')).toHaveText('Anonymize');
   await expect(row2.locator('td[data-testid="retention-policy-period"]')).toHaveText('90 days');
   await expect(row2.locator('td[data-testid="retention-policy-scope"]')).toHaveText('columns');
   await expect(row2.locator('td[data-testid="retention-policy-enabled"] [data-testid="retention-policy-enabled-label"]')).toHaveText('Disabled');

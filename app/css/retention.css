@@ -328,11 +328,12 @@
  * region scrolls when the form is taller than it, so nothing is cut off
  * or pushed outside the tool. */
 .wh-retention-form {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    max-width: 34rem;
-    padding: var(--space-4);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+    gap: var(--space-2);
+    max-width: 72rem;
+    box-sizing: border-box;
+    padding: var(--space-3);
 }
 
 .wh-retention-field {
@@ -341,6 +342,24 @@
     gap: var(--space-1);
     font-size: 0.875rem;
     color: var(--color-ink-secondary);
+}
+
+.wh-retention-field > label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.wh-retention-field-enabled > label {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.wh-retention-field-enabled input[type="checkbox"] {
+    width: auto;
+    flex: none;
 }
 
 .wh-retention-field[hidden] {
@@ -352,6 +371,9 @@
 
 .wh-retention-field input,
 .wh-retention-field select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     min-height: var(--touch-min);
     padding: 0 var(--space-3);
     border: 1px solid var(--color-border);
@@ -360,6 +382,16 @@
     color: var(--color-ink);
     font: inherit;
     font-size: 0.875rem;
+}
+
+.wh-retention-form-figures {
+    grid-column: 1 / -1;
+    min-height: calc(3 * 1.6 * 0.875rem);
+    line-height: 1.6;
+    font-size: 0.875rem;
+    color: var(--color-ink-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
 }
 
 /* The Enabled box's hint: a quiet line under the box in the same field —
@@ -375,9 +407,16 @@
  * the surface background behind a hairline border instead of the accent
  * fill, and Save's own touch target, font size and corner radius. */
 .wh-retention-form-actions {
+    grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-start;
     gap: var(--space-2) var(--space-3);
+}
+
+.wh-retention-form-actions button[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .wh-retention-form-actions button {
@@ -403,7 +442,10 @@
 }
 
 .wh-retention-form-error {
-    padding: 0 var(--space-4) var(--space-4);
+    flex: 1 1 auto;
+    min-width: 12rem;
+    padding: 0;
+    margin: 0;
     color: var(--color-risk);
     font-size: 0.875rem;
     white-space: pre-wrap;
@@ -443,6 +485,17 @@
 .wh-retention-runs-table th.is-num,
 .wh-retention-runs-table td.is-num {
     text-align: right;
+}
+
+/* The line "Select a policy to see its runs." is the region's only
+ * content without an element of its own. It stands var(--space-3)
+ * below the region's upper edge; the space is content, not padding,
+ * so the region keeps its place and size in the split, and the runs
+ * table's pinned header row still meets the region's top edge. */
+#retention-runs:not(:has(*))::before {
+    content: "";
+    display: block;
+    height: var(--space-3);
 }
 
 .wh-retention-runs-table td.is-num {
@@ -523,6 +576,22 @@
         flex: 2 1 0%;
         min-height: 0;
     }
+
+    /* While the runs give way (below), the policy region takes the
+     * whole split so the form is seen whole. */
+    section[data-panel="retention"].retention-form-open #retention-policy-table-wrap,
+    section[data-panel="retention"].retention-hide-runs #retention-policy-table-wrap {
+        flex: 1 1 auto;
+    }
+}
+
+/* While the form is open (or the policies read is refused to a
+ * non-admin) the runs list and its heading give way, at every width. */
+section[data-panel="retention"].retention-form-open .retention-runs-head,
+section[data-panel="retention"].retention-form-open #retention-runs,
+section[data-panel="retention"].retention-hide-runs .retention-runs-head,
+section[data-panel="retention"].retention-hide-runs #retention-runs {
+    display: none;
 }
 
 /* In a short desktop window the runs list and its heading give way

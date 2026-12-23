@@ -251,15 +251,14 @@ test('issue729 freeform', async ({ page }) => {
   expect(await form.locator('[data-testid="retention-form-name"]').getAttribute('required')).not.toBeNull();
   // ... table class, action and scope are fixed selects ...
   expect(await form.locator('[data-testid="retention-form-table-class"] option').allTextContents()).toEqual(
-    ['connection_tests', 'runs', 'discovery_runs', 'ingested_records', 'ingested_payloads', 'field_profiles']
+    ['Connection tests', 'Pipeline runs', 'Discovery runs', 'Load log entries', 'Loaded rows', 'Field profiles']
   );
   expect(await form.locator('[data-testid="retention-form-action"] option').allTextContents()).toEqual([
-    'purge',
-    'anonymize',
+    'Purge',
   ]);
   expect(await form.locator('[data-testid="retention-form-scope"] option').allTextContents()).toEqual([
-    'class',
-    'dataset',
+    'All records',
+    'One dataset',
   ]);
   // ... the period is a required number with minimum 1 ...
   expect(await form.locator('[data-testid="retention-form-period"]').getAttribute('type')).toBe('number');
@@ -271,7 +270,7 @@ test('issue729 freeform', async ({ page }) => {
   await expect(form.locator('[data-testid="retention-form-dataset"]')).toBeHidden();
 
   await form.locator('[data-testid="retention-form-name"]').fill('Purge connection tests');
-  await form.locator('[data-testid="retention-form-table-class"]').selectOption('runs');
+  await form.locator('[data-testid="retention-form-table-class"]').selectOption('ingested_records');
   await form.locator('[data-testid="retention-form-action"]').selectOption('purge');
   await form.locator('[data-testid="retention-form-period"]').fill('30');
   await form.locator('[data-testid="retention-form-scope"]').selectOption('dataset');
@@ -285,6 +284,7 @@ test('issue729 freeform', async ({ page }) => {
         options.map((option) => ({ label: option.textContent, value: option.value }))
       )
   ).toEqual([
+    { label: 'Choose a dataset', value: '' },
     { label: 'Orders', value: 'ds-orders' },
     { label: 'Payments', value: 'ds-payments' },
   ]);
@@ -297,7 +297,7 @@ test('issue729 freeform', async ({ page }) => {
   expect(retentionPosts()[0].url.endsWith('/api/retention-policies')).toBe(true);
   expect(JSON.parse(retentionPosts()[0].body)).toEqual({
     name: 'Purge connection tests',
-    table_class: 'runs',
+    table_class: 'ingested_records',
     action: 'purge',
     retention_period_days: 30,
     scope: 'dataset',
@@ -319,7 +319,7 @@ test('issue729 freeform', async ({ page }) => {
   const classForm = page.locator('[data-testid="retention-policy-form"]');
   await classForm.locator('[data-testid="retention-form-name"]').fill('Anonymize field profiles');
   await classForm.locator('[data-testid="retention-form-table-class"]').selectOption('field_profiles');
-  await classForm.locator('[data-testid="retention-form-action"]').selectOption('anonymize');
+  await classForm.locator('[data-testid="retention-form-action"]').selectOption('purge');
   await classForm.locator('[data-testid="retention-form-period"]').fill('14');
   await classForm.locator('[data-testid="retention-form-enabled"]').uncheck();
   await classForm.locator('[data-testid="retention-form-save"]').click();
@@ -327,7 +327,7 @@ test('issue729 freeform', async ({ page }) => {
   expect(JSON.parse(retentionPosts()[1].body)).toEqual({
     name: 'Anonymize field profiles',
     table_class: 'field_profiles',
-    action: 'anonymize',
+    action: 'purge',
     retention_period_days: 14,
     scope: 'class',
     dataset_id: null,
@@ -467,6 +467,7 @@ test('issue729 freeform', async ({ page }) => {
   const dsForm2 = page.locator('[data-testid="retention-policy-form"]');
   await dsForm2.locator('[data-testid="retention-form-name"]').fill('Dataset scope blocked');
   await dsForm2.locator('[data-testid="retention-form-period"]').fill('10');
+  await dsForm2.locator('[data-testid="retention-form-table-class"]').selectOption('ingested_records');
   await dsForm2.locator('[data-testid="retention-form-scope"]').selectOption('dataset');
   await expect(dsForm2.locator('[data-testid="retention-form-dataset"]')).toBeVisible();
   await expect(dsForm2.locator('[data-testid="retention-form-dataset"]')).toBeDisabled();
