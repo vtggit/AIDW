@@ -13,12 +13,14 @@ import json
 import math
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
 from psycopg2.extras import Json, execute_values
 
 from app.ingest import time_grain
+from app.ingest.mapper import business_key_sql
 
 # The most rows one INSERT writes: ingest sends a page's op-log rows and their payloads
 # in batches of up to this many.
@@ -163,13 +165,74 @@ def _kept_row_ids(
 _WINDOW = " WHERE day BETWEEN %s AND %s"
 
 
+@dataclass(frozen=True)
+class LinkedField:
+    """A dimension or date field read from another dataset through a link.
+
+    *name* is the field over there and *dataset_id* the dataset it belongs
+    to. *key* holds the fields of the rows here that name the key over
+    there, in the key's order, so a row here joins to the one row over
+    there whose ``business_key`` is those fields joined with ``|``.
+    """
+
+    name: str
+    dataset_id: str
+    key: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "key", tuple(self.key or ()))
+
+
+def _linked_join(
+    alias: str, linked: LinkedField, linked_kept_ids: object = None
+) -> tuple[str, list[object]]:
+    """(join clause, params): LEFT JOIN the linked dataset's rows onto *alias*.
+
+    The joined row is the one of *linked.dataset_id* whose business key
+    is *business_key_sql* of *linked.key* over *alias*'s payload. When
+    *linked_kept_ids* is given, only those linked rows join — the
+    suppression exclusion of the linked dataset; an empty tuple joins
+    none. ``None`` joins every row of the linked dataset.
+    """
+    clause = (
+        f" LEFT JOIN ingested_payloads lp ON lp.dataset_id = %s "
+        f"AND lp.business_key = {business_key_sql(f'{alias}.payload', len(linked.key))}"
+    )
+    params: list[object] = [linked.dataset_id, *linked.key]
+    if linked_kept_ids is not None:
+        if not linked_kept_ids:
+            clause += " AND FALSE"
+        else:
+            clause += " AND lp.id IN %s"
+            params.append(tuple(linked_kept_ids))  # type: ignore[arg-type]
+    return clause, params
+
+
+def _linked_source(
+    linked: LinkedField, linked_kept_ids: object = None
+) -> tuple[str, list[object]]:
+    """(source, params): the landed rows with the linked row's payload carried along.
+
+    The source is aliased ``ip`` and exposes the row's own ``id``,
+    ``dataset_id`` and ``payload``, plus ``linked_payload`` — the joined
+    row's payload, or NULL when no row over there leads from this one.
+    """
+    join_clause, join_params = _linked_join("ip", linked, linked_kept_ids)
+    source = (
+        "(SELECT ip.id, ip.dataset_id, ip.payload, ip.ingested_at, "
+        f"lp.payload AS linked_payload FROM ingested_payloads ip{join_clause}) ip"
+    )
+    return source, join_params
+
+
 def _dated_source(
-    field: str,
+    field: str | LinkedField,
     source: str,
     source_params: list[object],
     where_sql: str,
     where_params: list[object],
     extra_columns: tuple[str, ...] | list[str] | None = None,
+    linked_kept_ids: object = None,
     **_kwargs: object,
 ) -> tuple[str, list[object]]:
     """(from_sql, params): *source*'s rows as ``ip(day, payload)``, ``day`` the date *field* names.
@@ -190,11 +253,24 @@ def _dated_source(
     order, after ``payload``; each is selected as ``ip.<name>`` from the
     inner subquery and again from the outer one, so a statement reading the
     source keeps them alongside ``day``.
+
+    With a *LinkedField*, ``day`` dates the linked row's field instead:
+    the source is joined to the one row of the linked dataset whose
+    business key the row names, and a row that leads nowhere dates to
+    NULL. The result also carries ``linked_payload``, the joined row's
+    payload or NULL. When the source already carries a ``linked_payload``
+    column the date reads from it; otherwise the join is made here, with
+    *linked_kept_ids* restricting it as ``_linked_join`` does.
     """
     if extra_columns is None:
         for alias in ("carry", "carry_columns", "extra", "columns"):
             if alias in _kwargs:
                 extra_columns = _kwargs.pop(alias)
+                break
+    if linked_kept_ids is None:
+        for alias in ("linked_kept", "linked_ids", "kept_linked_ids"):
+            if alias in _kwargs:
+                linked_kept_ids = _kwargs.pop(alias)
                 break
     if _kwargs:
         raise TypeError(f"unexpected keyword argument(s): {', '.join(sorted(_kwargs))}")
@@ -202,22 +278,56 @@ def _dated_source(
     for column in extra:
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column):
             raise ValueError(f"invalid extra column: {column!r}")
+    is_linked = isinstance(field, LinkedField)
+    field_name = field.name if is_linked else field
+    prejoined = is_linked and "linked_payload" in source
+    join_clause = ""
+    join_params: list[object] = []
+    if is_linked and not prejoined:
+        if "linked_payload" not in extra:
+            extra = extra + ("linked_payload",)
+        join_clause, join_params = _linked_join("ip", field, linked_kept_ids)
+        strip_basis = "lp.payload->>%s"
+    elif is_linked:
+        strip_basis = "ip.linked_payload->>%s"
+    else:
+        strip_basis = "ip.payload->>%s"
     day_sql, day_params = time_grain.named_date_sql()
-    strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
+    strip_sql, strip_params = time_grain.strip_text_sql(strip_basis)
     scope = f" WHERE {where_sql}" if where_sql else ""
-    inner_extra = "".join(f", ip.{column} AS {column}" for column in extra)
+    if is_linked and not prejoined:
+        inner_extra = "".join(
+            (
+                ", lp.payload AS linked_payload"
+                if column == "linked_payload"
+                else f", ip.{column} AS {column}"
+            )
+            for column in extra
+        )
+    else:
+        inner_extra = "".join(f", ip.{column} AS {column}" for column in extra)
     outer_extra = "".join(f", ip.{column}" for column in extra)
     from_sql = (
         f"(SELECT {day_sql} AS day, ip.payload{outer_extra} FROM "
-        f"(SELECT ip.payload, {strip_sql} AS s{inner_extra} FROM {source}{scope} OFFSET 0) ip) ip"
+        f"(SELECT ip.payload, {strip_sql} AS s{inner_extra} FROM {source}{join_clause}{scope} OFFSET 0) ip) ip"
     )
-    return from_sql, [*day_params, field, *strip_params, *source_params, *where_params]
+    return (
+        from_sql,
+        [
+            *day_params,
+            field_name,
+            *strip_params,
+            *source_params,
+            *join_params,
+            *where_params,
+        ],
+    )
 
 
 def aggregate_series(
     cur: Any,
     dataset_id: str,
-    dimension: str,
+    dimension: str | LinkedField,
     agg: str,
     measure: str | None = None,
     top_n: int = 20,
@@ -231,8 +341,9 @@ def aggregate_series(
         Active cursor for query execution.
     dataset_id : str
         Scope to a single dataset.
-    dimension : str
-        JSONB key inside ``payload`` used as the series label.
+    dimension : str or LinkedField
+        JSONB key inside ``payload`` used as the series label, or a
+        ``LinkedField`` whose label is read from the row over there.
     agg : {"count", "sum", "avg"}
         Aggregation function.  ``sum`` and ``avg`` require *measure*.
     measure : str or None
@@ -252,12 +363,15 @@ def aggregate_series(
         buckets_total – pre-cap distinct-label count (for avg, only the labels
                       holding a number count)
         refreshed_at – MAX(ingested_at) as ISO-8601 string or None
+        unlinked_rows – with a ``LinkedField`` only: how many of ``total_rows``
+                       lead to no row over there.
     """
     if agg not in ("count", "sum", "avg"):
         raise ValueError(f"Unsupported aggregation: {agg}")
     if agg in ("sum", "avg") and measure is None:
         raise ValueError("measure is required for sum/avg aggregations")
 
+    is_linked = isinstance(dimension, LinkedField)
     ids_filter = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
 
     # Placeholder order is TEXTUAL in psycopg2: the bucket query binds
@@ -269,29 +383,52 @@ def aggregate_series(
 
     if ids_filter is not None:
         if len(ids_filter) == 0:
-            return {
+            result: dict[str, object] = {
                 "series": [],
                 "total_rows": 0,
                 "buckets_total": 0,
                 "refreshed_at": None,
             }
+            if is_linked:
+                result["unlinked_rows"] = 0
+            return result
         where_clauses.append("ip.id IN %s")
         where_params.append(ids_filter)
 
     where_sql = " AND ".join(where_clauses)
+    linked_kept_ids = None
+    if is_linked:
+        linked_kept_ids = _kept_row_ids(
+            cur, dimension.dataset_id, _suppressed_hashes(cur, dimension.dataset_id)
+        )
     # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the
     # period.  The buckets and the total span the period too, when one is requested: the
     # statement that adds the rows up dates each row by ``period.field``, in the subquery
     # ``_dated_source`` opens to strip that row's text once — so a window costs the two
     # dates it binds instead of the ids of the rows it holds.
-    from_sql = f"FROM ingested_payloads ip WHERE {where_sql}"
-    from_params: list[object] = list(where_params)
+    if is_linked:
+        linked_source, linked_params = _linked_source(dimension, linked_kept_ids)
+        from_sql = f"FROM {linked_source} WHERE {where_sql}"
+        from_params: list[object] = [*linked_params, *where_params]
+    else:
+        from_sql = f"FROM ingested_payloads ip WHERE {where_sql}"
+        from_params = list(where_params)
     window = ""
     window_params: list[object] = []
     if period is not None:
-        source, from_params = _dated_source(
-            period.field, "ingested_payloads ip", [], where_sql, where_params
-        )
+        if is_linked:
+            source, from_params = _dated_source(
+                period.field,
+                linked_source,
+                linked_params,
+                where_sql,
+                where_params,
+                extra_columns=("linked_payload",),
+            )
+        else:
+            source, from_params = _dated_source(
+                period.field, "ingested_payloads ip", [], where_sql, where_params
+            )
         from_sql = f"FROM {source}"
         window, window_params = _WINDOW, list(period.bounds())
 
@@ -309,17 +446,31 @@ def aggregate_series(
         agg_expr = f"SUM({case_expr}) AS val, COUNT({case_expr}) AS n"
         measure_params = case_params * 2
 
-    bucket_query = f"""
-        SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
-        {from_sql}
-        {window}
-        GROUP BY label
-        ORDER BY val DESC, label ASC
-    """
+    if is_linked:
+        bucket_query = f"""
+            SELECT COALESCE(NULLIF(ip.linked_payload->>%s, ''), '(blank)') AS label,
+                   {agg_expr},
+                   SUM(CASE WHEN ip.linked_payload IS NULL THEN 1 ELSE 0 END) AS unlinked
+            {from_sql}
+            {window}
+            GROUP BY label
+            ORDER BY val DESC, label ASC
+        """
+        label_params: list[object] = [dimension.name]
+    else:
+        bucket_query = f"""
+            SELECT COALESCE(NULLIF(ip.payload->>%s, ''), '(blank)') AS label, {agg_expr}
+            {from_sql}
+            {window}
+            GROUP BY label
+            ORDER BY val DESC, label ASC
+        """
+        label_params = [dimension]
     cur.execute(
-        bucket_query, [dimension] + measure_params + from_params + window_params
+        bucket_query, label_params + measure_params + from_params + window_params
     )
     buckets = cur.fetchall()
+    unlinked_rows = sum(int(b["unlinked"]) for b in buckets) if is_linked else 0
     if agg == "avg":
         # a bucket whose rows hold no number has no average: it leaves the series
         # and the bucket count, its rows staying in total_rows
@@ -367,12 +518,15 @@ def aggregate_series(
         for b in buckets:
             series.append([b["label"], float(b["val"])])
 
-    return {
+    result = {
         "series": series,
         "total_rows": total_rows,
         "buckets_total": len(buckets),
         "refreshed_at": refreshed_at,
     }
+    if is_linked:
+        result["unlinked_rows"] = unlinked_rows
+    return result
 
 
 def aggregate_total(
@@ -687,7 +841,7 @@ def totals_by_currency(
 def aggregate_time_series(
     cur: Any,
     dataset_id: str,
-    dimension: str,
+    dimension: str | LinkedField,
     agg: str,
     measure: str | None = None,
     period: time_grain.Period | None = None,
@@ -710,6 +864,11 @@ def aggregate_time_series(
     Returns the keys of ``aggregate_series`` — ``series`` (chronological ``[label, value]``
     pairs), ``total_rows``, ``buckets_total`` (the number of points) and ``refreshed_at`` —
     plus the axis: ``grain`` (None when no row names a date) and ``undated_rows``.
+    With a ``LinkedField`` dimension the date is read from the row over
+    there, a row that leads nowhere counts as undated, and the answer also
+    carries ``unlinked_rows``: how many of ``total_rows`` lead nowhere. A
+    period whose field has the linked field's name dates by that date over
+    there; any other period field dates by the rows here.
     Suppressed subjects are in no figure at all, as in ``aggregate_series``.
     """
     if agg not in ("count", "sum", "avg"):
@@ -717,9 +876,10 @@ def aggregate_time_series(
     if agg in ("sum", "avg") and measure is None:
         raise ValueError("measure is required for sum/avg aggregations")
 
+    is_linked = isinstance(dimension, LinkedField)
     kept = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
     if kept is not None and not kept:
-        return {
+        empty: dict[str, object] = {
             "series": [],
             "total_rows": 0,
             "buckets_total": 0,
@@ -727,6 +887,9 @@ def aggregate_time_series(
             "grain": None,
             "undated_rows": 0,
         }
+        if is_linked:
+            empty["unlinked_rows"] = 0
+        return empty
 
     if measure is None:
         num_sql, num_params = "NULL::numeric", []
@@ -739,6 +902,12 @@ def aggregate_time_series(
         where_sql += " AND ip.id IN %s"
         where_params.append(kept)
 
+    linked_kept_ids = None
+    if is_linked:
+        linked_kept_ids = _kept_row_ids(
+            cur, dimension.dataset_id, _suppressed_hashes(cur, dimension.dataset_id)
+        )
+
     # where_sql is the SUPPRESSION scope: refreshed_at spans it, in or out of the period.
     # The chart spans the period too, when one is requested, in the one statement that adds
     # the rows up: ``_dated_source`` opens the subquery that strips a row's text once and
@@ -746,41 +915,74 @@ def aggregate_time_series(
     # puts inside its bounds — a window over another field narrows the rows by that field's
     # own text first.  undated_rows is counted over the rows the window leaves, so a date
     # outside the window is never one of them.
-    source, source_params = _dated_source(
-        dimension, "ingested_payloads ip", [], where_sql, where_params
-    )
+    if is_linked:
+        source, source_params = _dated_source(
+            dimension,
+            "ingested_payloads ip",
+            [],
+            where_sql,
+            where_params,
+            linked_kept_ids=linked_kept_ids,
+        )
+    else:
+        source, source_params = _dated_source(
+            dimension, "ingested_payloads ip", [], where_sql, where_params
+        )
     window = ""
     window_params: list[object] = []
     if period is not None:
-        if period.field == dimension:
+        if period.field == (dimension.name if is_linked else dimension):
             window, window_params = _WINDOW, list(period.bounds())
         else:
             windowed, windowed_params = _dated_source(
                 period.field, "ingested_payloads ip", [], where_sql, where_params
             )
-            source, source_params = _dated_source(
-                dimension,
-                f"(SELECT ip.payload FROM {windowed}{_WINDOW}) ip",
-                [*windowed_params, *period.bounds()],
-                "",
-                [],
-            )
+            if is_linked:
+                source, source_params = _dated_source(
+                    dimension,
+                    f"(SELECT ip.payload FROM {windowed}{_WINDOW}) ip",
+                    [*windowed_params, *period.bounds()],
+                    "",
+                    [],
+                    linked_kept_ids=linked_kept_ids,
+                )
+            else:
+                source, source_params = _dated_source(
+                    dimension,
+                    f"(SELECT ip.payload FROM {windowed}{_WINDOW}) ip",
+                    [*windowed_params, *period.bounds()],
+                    "",
+                    [],
+                )
 
     # Placeholder order is TEXTUAL in psycopg2: number -> dated source (strip, scope) ->
     # window.
-    query = (
-        "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
-        "COUNT(num) AS num_count "
-        f"FROM (SELECT ip.day AS day, {num_sql} AS num FROM {source}) per_row"
-        f"{window} GROUP BY day"
-    )
+    if is_linked:
+        query = (
+            "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
+            "COUNT(num) AS num_count, "
+            "SUM(CASE WHEN linked_payload IS NULL THEN 1 ELSE 0 END) AS n_unlinked "
+            f"FROM (SELECT ip.day AS day, ip.linked_payload AS linked_payload, "
+            f"{num_sql} AS num FROM {source}) per_row"
+            f"{window} GROUP BY day"
+        )
+    else:
+        query = (
+            "SELECT day, COUNT(*) AS n_rows, COALESCE(SUM(num), 0) AS num_sum, "
+            "COUNT(num) AS num_count "
+            f"FROM (SELECT ip.day AS day, {num_sql} AS num FROM {source}) per_row"
+            f"{window} GROUP BY day"
+        )
     cur.execute(query, [*num_params, *source_params, *window_params])
 
     daily: list[tuple[date, int, float, int]] = []
     undated_rows = 0
+    unlinked_rows = 0
     total_rows = 0
     for row in cur.fetchall():
         total_rows += int(row["n_rows"])
+        if is_linked:
+            unlinked_rows += int(row["n_unlinked"])
         if row["day"] is None:
             undated_rows += int(row["n_rows"])
         else:
@@ -800,7 +1002,7 @@ def aggregate_time_series(
     refreshed = cur.fetchone()["max_ingested"]
     series, grain = time_grain.day_series(daily, agg, period)
 
-    return {
+    answer: dict[str, object] = {
         "series": series,
         "total_rows": total_rows,
         "buckets_total": len(series),
@@ -808,3 +1010,6 @@ def aggregate_time_series(
         "grain": grain,
         "undated_rows": undated_rows,
     }
+    if is_linked:
+        answer["unlinked_rows"] = unlinked_rows
+    return answer
