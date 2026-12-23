@@ -360,6 +360,21 @@ const SequenceRuns = {
       }
     };
 
+    // Redraw one sequence's last-run line from a run, when the
+    // module that draws it is loaded.  It touches only that
+    // sequence's row, so a run started for a sequence no longer
+    // chosen still updates its own row.
+    const followLast = (sequenceId, run) => {
+      try {
+        if (typeof SequenceLastRun !== 'undefined' && SequenceLastRun
+            && typeof SequenceLastRun.follow === 'function') {
+          SequenceLastRun.follow(sequenceId, run);
+        }
+      } catch (_err) {
+        // A line that cannot be redrawn keeps the one it already shows.
+      }
+    };
+
     // The chosen sequence's runs: read and rendered into the block —
     // the heading, the history and the Execute button for an admin —
     // or, when the read fails, the heading and the failed read's note
@@ -426,6 +441,7 @@ const SequenceRuns = {
       // The "No runs yet" empty state is not the sequence's runs on screen:
       // a re-read of it goes to the skeleton rows.
       runsOnScreenId = filteredRuns.length > 0 ? id : null;
+      followLast(id, filteredRuns.length > 0 ? filteredRuns[0] : null);
 
       // Bind execute click
       const executeBtn = container.querySelector('[data-testid="sequence-execute"]');
@@ -490,6 +506,13 @@ const SequenceRuns = {
         }
 
         const finalRun = execRes.data;
+
+        // The started run is the newest of its sequence whether or
+        // not the block still shows this sequence: its row's line
+        // follows it even when the press's block is dropped below.
+        if (finalRun && typeof finalRun === 'object') {
+          followLast(id, finalRun);
+        }
 
         // The run is created and started: the button is on again.
         executeBtn.disabled = false;
@@ -571,6 +594,7 @@ const SequenceRuns = {
             this.renderRunSteps(polledRun.steps || [], polledRun.status),
             history.concat([polledRun])
           );
+          followLast(id, polledRun);
           runsOnScreenId = id;
           return terminal ? 'done' : 'running';
         };

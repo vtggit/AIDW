@@ -186,21 +186,20 @@
 
 .wh-seq-row {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: baseline;
     gap: var(--space-2);
     min-height: var(--row-min);
-    padding: 0 var(--space-4);
+    padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--color-border-subtle);
     font-size: 0.9375rem;
     color: var(--color-ink);
-    white-space: nowrap;
     overflow: hidden;
-    text-overflow: ellipsis;
     cursor: pointer;
 }
 
 .wh-seq-row .wh-seq-name {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -213,8 +212,23 @@
     color: var(--color-ink-secondary);
 }
 
+.wh-seq-row .wh-seq-last {
+    flex: 1 1 100%;
+    min-width: 0;
+    font-size: 0.75rem;
+    color: var(--color-ink-secondary);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.wh-seq-row .wh-seq-last[data-status="failed"] {
+    color: var(--color-risk);
+    font-weight: bold;
+}
+
 .wh-seq-row[aria-current="true"] .wh-seq-name,
-.wh-seq-row[aria-current="true"] .wh-seq-when {
+.wh-seq-row[aria-current="true"] .wh-seq-when,
+.wh-seq-row[aria-current="true"] .wh-seq-last {
     color: var(--color-accent-contrast);
 }
 
