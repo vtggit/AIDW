@@ -172,7 +172,7 @@ class ODataSchemaReader(SchemaReader):
 
         def _collect_bindings(el: ET.Element, owner: str | None) -> None:
             local = _local(el.tag)
-            if local == "EntitySet":
+            if local in ("EntitySet", "Singleton"):
                 owner = el.get("Name") or owner
             if local == "NavigationPropertyBinding":
                 bindings.append(
@@ -193,7 +193,7 @@ class ODataSchemaReader(SchemaReader):
             if not assoc_name:
                 continue
             ends: list[dict] = []
-            constraints_v2: list[list[dict]] = []
+            constraints_v2: list[dict[str, list[str]]] = []
             for child in el:
                 lt = _local(child.tag)
                 if lt == "End":
@@ -205,19 +205,19 @@ class ODataSchemaReader(SchemaReader):
                         }
                     )
                 elif lt == "ReferentialConstraint":
-                    refs: list[dict] = []
-                    for pr in child:
-                        if _local(pr.tag) == "PropertyRef":
-                            refs.append(
-                                {
-                                    "name": pr.get("PropertyName")
-                                    or pr.get("Name")
-                                    or "",
-                                    "entity_set": pr.get("EntitySet") or "",
-                                    "role": pr.get("Role") or "",
-                                }
-                            )
-                    constraints_v2.append(refs)
+                    # V2 and V3 state the fields as a Principal and a
+                    # Dependent, each naming the role of its end and
+                    # holding that end's PropertyRefs, pair by pair in
+                    # the same order.
+                    sides: dict[str, list[str]] = {}
+                    for side in child:
+                        if _local(side.tag) in ("Principal", "Dependent"):
+                            sides[side.get("Role") or ""] = [
+                                pr.get("Name") or ""
+                                for pr in side
+                                if _local(pr.tag) == "PropertyRef"
+                            ]
+                    constraints_v2.append(sides)
             entry_assoc = {
                 "name": assoc_name,
                 "ends": ends,
@@ -294,63 +294,20 @@ def _resolve_type(types: dict, ref: str) -> dict | None:
 
 
 def _pair_v2_constraint(
-    refs: list[dict],
-    ends: list[dict],
-    from_role: str,
-    to_role: str,
-    source_name: str,
-    target_name: str,
+    sides: dict[str, list[str]], from_role: str, to_role: str
 ) -> list[tuple[str, str]] | None:
-    if not refs:
+    """Pair the fields of a V2/V3 ReferentialConstraint for one navigation.
+
+    The end whose role is the navigation's FromRole names the fields here,
+    the end whose role is its ToRole the key fields there, pair by pair in
+    the order they are stated. None when an end is missing or the two ends
+    name a different number of fields.
+    """
+    here = sides.get(from_role) if from_role else None
+    there = sides.get(to_role) if to_role else None
+    if not here or not there or len(here) != len(there):
         return None
-    here: list[str] = []
-    there: list[str] = []
-    unidentified: list[dict] = []
-    for ref in refs:
-        if ref["role"] and ref["role"] == from_role:
-            here.append(ref["name"])
-        elif ref["role"] and ref["role"] == to_role:
-            there.append(ref["name"])
-        elif source_name != target_name and ref["entity_set"] == source_name:
-            here.append(ref["name"])
-        elif source_name != target_name and ref["entity_set"] == target_name:
-            there.append(ref["name"])
-        else:
-            unidentified.append(ref)
-    if here or there:
-        if not unidentified:
-            if not here or not there or len(here) != len(there):
-                return None
-            return list(zip(here, there))
-        if source_name != target_name:
-            return None
-        # A self-association names the same set on both ends, so an
-        # unidentified ref is placed by position below, not by set.
-    if len(refs) == len(ends) and ends:
-        here = []
-        there = []
-        for ref, end in zip(refs, ends):
-            if end["role"] == from_role:
-                here.append(ref["name"])
-            elif end["role"] == to_role:
-                there.append(ref["name"])
-        if here and there and len(here) == len(there):
-            return list(zip(here, there))
-        return None
-    if len(ends) == 2 and len(refs) % 2 == 0 and len(refs) > len(ends):
-        half = len(refs) // 2
-        groups = (refs[:half], refs[half:])
-        here = []
-        there = []
-        for group, end in zip(groups, ends):
-            names = [ref["name"] for ref in group]
-            if end["role"] == from_role:
-                here = names
-            elif end["role"] == to_role:
-                there = names
-        if here and there and len(here) == len(there):
-            return list(zip(here, there))
-    return None
+    return list(zip(here, there))
 
 
 def _compute_links(
@@ -403,12 +360,7 @@ def _compute_links(
             stated = None
             if assoc["constraints"]:
                 stated = _pair_v2_constraint(
-                    assoc["constraints"][0],
-                    assoc["ends"],
-                    nav["from_role"],
-                    nav["to_role"],
-                    source_name,
-                    to_assoc_end["entity_set"],
+                    assoc["constraints"][0], nav["from_role"], nav["to_role"]
                 )
                 if stated is None:
                     continue

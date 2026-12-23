@@ -93,9 +93,23 @@ _V4_TEXT = """<?xml version="1.0" encoding="utf-8"?>
         <Property Name="AltOrderID" Type="Edm.Int32"/>
         <NavigationProperty Name="AltOrder" Type="Alt.Order"/>
       </EntityType>
+      <EntityType Name="Warehouse">
+        <Key><PropertyRef Name="WarehouseID"/></Key>
+        <Property Name="WarehouseID" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="ZoneID" Type="Edm.Int32"/>
+        <NavigationProperty Name="Zones" Type="Collection(Shop.Zone)"/>
+      </EntityType>
+      <EntityType Name="Zone">
+        <Key><PropertyRef Name="ZoneID"/></Key>
+        <Property Name="ZoneID" Type="Edm.Int32" Nullable="false"/>
+      </EntityType>
       <EntityContainer Name="Container">
-        <EntitySet Name="Customers" EntityType="Shop.Customer"/>
-        <EntitySet Name="Orders" EntityType="Shop.Order"/>
+        <EntitySet Name="Customers" EntityType="Shop.Customer">
+          <NavigationPropertyBinding Path="FavoriteOrder" Target="Orders"/>
+        </EntitySet>
+        <EntitySet Name="Orders" EntityType="Shop.Order">
+          <NavigationPropertyBinding Path="Customer" Target="Container/Customers"/>
+        </EntitySet>
         <EntitySet Name="Products" EntityType="Shop.Product"/>
         <EntitySet Name="OrderLines" EntityType="Shop.OrderLine"/>
         <EntitySet Name="Shipments" EntityType="Shop.Shipment"/>
@@ -112,8 +126,13 @@ _V4_TEXT = """<?xml version="1.0" encoding="utf-8"?>
         <EntitySet Name="AltRefs" EntityType="Shop.Ref"/>
         <EntitySet Name="Invoices" EntityType="Shop.Invoice"/>
         <EntitySet Name="AltOrders" EntityType="Alt.Order"/>
-        <NavigationPropertyBinding Path="Customers/FavoriteOrder" Target="Orders"/>
-        <NavigationPropertyBinding Path="Orders/Customer" Target="Container/Customers"/>
+        <EntitySet Name="Warehouses" EntityType="Shop.Warehouse">
+          <NavigationPropertyBinding Path="Zones" Target="Zones"/>
+        </EntitySet>
+        <EntitySet Name="Zones" EntityType="Shop.Zone"/>
+        <Singleton Name="TopCustomer" Type="Shop.Customer">
+          <NavigationPropertyBinding Path="Widget" Target="Widgets"/>
+        </Singleton>
       </EntityContainer>
     </Schema>
     <Schema Namespace="Alt" xmlns="http://docs.oasis-open.org/odata/ns/edm">
@@ -133,8 +152,8 @@ _V4_SECOND_TEXT = (
         '<NavigationProperty Name="Purchases"',
     )
     .replace(
-        '<NavigationPropertyBinding Path="Customers/FavoriteOrder"',
-        '<NavigationPropertyBinding Path="Customers/Purchases"',
+        '<NavigationPropertyBinding Path="FavoriteOrder"',
+        '<NavigationPropertyBinding Path="Purchases"',
     )
     .replace(
         '<Property Name="ManagerID" Type="Edm.Int32"/>',
@@ -177,16 +196,16 @@ _V2 = b"""<?xml version="1.0" encoding="utf-8"?>
         <End Role="Buyer" Type="Shop.Person" Multiplicity="1"/>
         <End Role="Deal" Type="Shop.Deal" Multiplicity="*"/>
         <ReferentialConstraint>
-          <PropertyRef PropertyName="PersonID" EntitySet="Buyers"/>
-          <PropertyRef PropertyName="BuyerID" EntitySet="Deals"/>
+          <Principal Role="Buyer"><PropertyRef Name="PersonID"/></Principal>
+          <Dependent Role="Deal"><PropertyRef Name="BuyerID"/></Dependent>
         </ReferentialConstraint>
       </Association>
       <Association Name="Deal_Seller">
         <End Role="Seller" Type="Shop.Person" Multiplicity="1"/>
         <End Role="Deal" Type="Shop.Deal" Multiplicity="*"/>
         <ReferentialConstraint>
-          <PropertyRef PropertyName="PersonID" EntitySet="Sellers"/>
-          <PropertyRef PropertyName="SellerID" EntitySet="Deals"/>
+          <Principal Role="Seller"><PropertyRef Name="PersonID"/></Principal>
+          <Dependent Role="Deal"><PropertyRef Name="SellerID"/></Dependent>
         </ReferentialConstraint>
       </Association>
       <Association Name="Deal_Auditor">
@@ -197,8 +216,8 @@ _V2 = b"""<?xml version="1.0" encoding="utf-8"?>
         <End Role="Employee" Type="Shop.Employee" Multiplicity="*"/>
         <End Role="Manager" Type="Shop.Employee" Multiplicity="1"/>
         <ReferentialConstraint>
-          <PropertyRef PropertyName="ManagerID" EntitySet="Employees"/>
-          <PropertyRef PropertyName="EmployeeID" EntitySet="Employees"/>
+          <Principal Role="Manager"><PropertyRef Name="EmployeeID"/></Principal>
+          <Dependent Role="Employee"><PropertyRef Name="ManagerID"/></Dependent>
         </ReferentialConstraint>
       </Association>
       <EntityContainer Name="Container">
@@ -206,7 +225,13 @@ _V2 = b"""<?xml version="1.0" encoding="utf-8"?>
         <EntitySet Name="Sellers" EntityType="Shop.Person"/>
         <EntitySet Name="Auditors" EntityType="Shop.Person"/>
         <EntitySet Name="Deals" EntityType="Shop.Deal"/>
+        <EntitySet Name="OldBuyers" EntityType="Shop.Person"/>
+        <EntitySet Name="OldDeals" EntityType="Shop.Deal"/>
         <EntitySet Name="Employees" EntityType="Shop.Employee"/>
+        <AssociationSet Name="Old_Deal_Buyer_Set" Association="Shop.Deal_Buyer">
+          <End Role="Buyer" EntitySet="OldBuyers"/>
+          <End Role="Deal" EntitySet="OldDeals"/>
+        </AssociationSet>
         <AssociationSet Name="Deal_Buyer_Set" Association="Shop.Deal_Buyer">
           <End Role="Buyer" EntitySet="Buyers"/>
           <End Role="Deal" EntitySet="Deals"/>
@@ -331,6 +356,9 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
     _discover(client, admin_headers, monkeypatch, sid_v4, _V4)
     ids = _dataset_ids(client, admin_headers, sid_v4)
     customers = _links(client, admin_headers, ids["Customers"])
+    # The TopCustomer singleton binds its Widget to Widgets. That binding
+    # is its own: Customers, whose Widget may lead to Widgets or Gadgets,
+    # has no Widget link.
     assert [link["name"] for link in customers] == ["FavoriteOrder", "Manager"]
     assert customers[0]["dataset"] == {"id": ids["Orders"], "name": "Orders"}
     assert customers[0]["fields"] == [
@@ -370,6 +398,8 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
     assert invoices[0]["fields"] == [
         {"field": "AltOrderID", "linked_field": "AltOrderID"}
     ]
+    # Warehouses: its ZoneID names one zone and its Zones is bound to
+    # the Zones set, but Zones leads to many rows, so it is no link.
     for name in (
         "Products",
         "OrderLines",
@@ -377,6 +407,8 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
         "Vendors",
         "Widgets",
         "Gadgets",
+        "Warehouses",
+        "Zones",
     ):
         assert _links(client, admin_headers, ids[name]) == [], name
     # A signed-in non-admin may read links.
@@ -396,7 +428,7 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
     assert deals[1]["fields"] == [{"field": "BuyerID", "linked_field": "PersonID"}]
     assert deals[2]["dataset"] == {"id": ids_v2["Sellers"], "name": "Sellers"}
     assert deals[2]["fields"] == [{"field": "SellerID", "linked_field": "PersonID"}]
-    # A stated self-association keeps its fields, paired by role order.
+    # A stated self-association keeps its fields, each end found by its role.
     employees = _links(client, admin_headers, ids_v2["Employees"])
     assert len(employees) == 1
     assert employees[0]["name"] == "Manager"
@@ -407,7 +439,14 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
     assert employees[0]["fields"] == [
         {"field": "ManagerID", "linked_field": "EmployeeID"}
     ]
-    for name in ("Buyers", "Sellers", "Auditors"):
+    # OldDeals has the type of Deals and its own set of the buyer
+    # association, listed first: its buyer leads to OldBuyers, and the
+    # seller and auditor associations have no set for it.
+    old_deals = _links(client, admin_headers, ids_v2["OldDeals"])
+    assert [link["name"] for link in old_deals] == ["buyer"]
+    assert old_deals[0]["dataset"] == {"id": ids_v2["OldBuyers"], "name": "OldBuyers"}
+    assert old_deals[0]["fields"] == [{"field": "BuyerID", "linked_field": "PersonID"}]
+    for name in ("Buyers", "Sellers", "Auditors", "OldBuyers"):
         assert _links(client, admin_headers, ids_v2[name]) == [], name
 
     # Unknown and unauthenticated requests.
@@ -462,6 +501,33 @@ def test_issue1211_freeform(client, admin_headers, user_headers, monkeypatch):
     assert [
         link["name"] for link in _links(client, admin_headers, ids["Customers"])
     ] == ["Manager"]
+    # The rows go, not only the answer: no row names Orders on either
+    # side, and the link of Customers to it is gone.
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT name FROM dataset_links"
+            " WHERE dataset_id = %s OR linked_dataset_id = %s",
+            (ids["Orders"], ids["Orders"]),
+        )
+        assert cur.fetchall() == []
+        cur.execute(
+            "SELECT name FROM dataset_links WHERE dataset_id = %s ORDER BY name",
+            (ids["Customers"],),
+        )
+        assert [row["name"] for row in cur.fetchall()] == ["Manager"]
+
+    # Only the two run columns may be empty.
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_schema = current_schema()"
+            " AND table_name = 'dataset_links' AND is_nullable = 'YES'"
+            " ORDER BY column_name"
+        )
+        assert [row["column_name"] for row in cur.fetchall()] == [
+            "first_seen_run_id",
+            "last_seen_run_id",
+        ]
 
     # The table goes and comes back with the migration.
     assert _table_exists("dataset_links")
