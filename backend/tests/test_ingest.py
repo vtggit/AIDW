@@ -521,7 +521,7 @@ def test_deleted_cursor_field_degrades_without_wiping_cursor(
     b2 = client.post(f"/api/pipelines/{pid}/runs", headers=admin_headers).json()
     assert b2["status"] == "succeeded"
     assert b2["updates"] == 10  # unfiltered full page, replayed idempotently
-    assert "$filter" not in calls[1] and "$orderby" not in calls[1]
+    assert "$orderby=OrderID%20asc" in calls[1] and "$filter" not in calls[1]
     cursor2 = _cursor_for_pipeline(client, admin_headers, pid)
     assert cursor2["cursor_field_id"] is None  # FK SET NULL did its thing
     assert cursor2["cursor_value"] == "1998-05-10T00:00:00Z"  # NOT wiped
@@ -576,7 +576,7 @@ def test_dataset_without_temporal_field_full_page_ingests(
 
     b1 = client.post(f"/api/pipelines/{pid}/runs", headers=admin_headers).json()
     assert b1["status"] == "succeeded" and b1["inserts"] == 1
-    assert "$orderby" not in calls[0] and "$filter" not in calls[0]
+    assert "$orderby=WidgetID%20asc" in calls[0] and "$filter" not in calls[0]
     assert _cursor_for_pipeline(client, admin_headers, pid) is None
 
     b2 = client.post(f"/api/pipelines/{pid}/runs", headers=admin_headers).json()

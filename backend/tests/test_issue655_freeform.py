@@ -12,15 +12,15 @@ Proves, in a single test:
   partially read one.
 * an ``&`` inside the ``$filter`` literal is percent-encoded — an unencoded ``&`` would split
   the query string into a stray parameter and break the page URL;
-* a capped run whose last page yields no admissible cursor value (a keyless tail at the cap
-  cut) leaves the watermark at its previous value — the cut value is unknown, so no tie group
-  is provably exhausted.
+* a cut page with no admissible cursor value leaves the watermark unchanged, checked directly:
+  ``_run_watermark([[t1], []], None, "timestamp", True, False)`` is ``None``; a run capped on
+  such a page reads on past the cap and finishes the set.
 """
 
 import json
 import urllib.parse
 
-from app.ingest.service import _max_rows_per_run
+from app.ingest.service import _max_rows_per_run, _run_watermark
 from app.repositories.delta_cursors_postgres_repository import (
     DeltaCursorPostgresRepository,
 )
@@ -350,10 +350,10 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
     assert {r["business_key"] for r in oplog} == {str(i) for i in range(1, 6)}
     assert _cursor_value(client, admin_headers, pid) == t3
 
-    # --- 7. capped with a valueless last page: the watermark does NOT advance --
-    # (the cap cut a page that yielded no admissible cursor values — a naive
-    # max-of-all-read-values would advance to t1, but the keyless row at the cut may
-    # share t1 and its tie group continues past the cut)
+    # --- 7. a cut page with no admissible cursor value: the run reads on --------
+    # (the cap cut a page that yielded no admissible cursor values, so stopping
+    # would not advance the watermark; the run reads whole pages past the cap)
+    assert _run_watermark([[t1], []], None, "timestamp", True, False) is None
     monkeypatch.setenv("INGEST_MAX_ROWS_PER_RUN", "2")
     pid, did = _make_pipeline(client, admin_headers, monkeypatch, "7")
     calls = _arm(
@@ -366,16 +366,18 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
                 [{"OrderDate": t1, "Freight": 9.0}, {"OrderDate": t1, "Freight": 9.0}],
                 ENDPOINT + "/Orders?$page=3",
             ),
+            _page([{"OrderDate": t1, "Freight": 9.0}, _row(2, t2)]),
         ],
     )
     body = _run(client, admin_headers, pid)
     assert body["status"] == "succeeded"
-    assert body["rows_read"] == 2  # the keyless tail row counts against the cap
-    assert body["rows_written"] == 1 and body["skipped_no_key"] == 1
-    assert len(calls) == 2
-    # nothing is provably fully exhausted — the watermark stays at its previous value
-    assert _cursor_value(client, admin_headers, pid) is None
-    # the unchanged watermark re-reads from the start (no filter) and finishes the set
+    assert body["rows_read"] == 4
+    assert body["rows_written"] == 2 and body["skipped_no_key"] == 2
+    assert len(calls) == 3
+    assert "$skip=2" in _unq(calls[2])
+    assert body["capped"] is False
+    assert _cursor_value(client, admin_headers, pid) == t2
+    # the first run now finishes the set; a second run over the same pages goes too
     monkeypatch.delenv("INGEST_MAX_ROWS_PER_RUN")
     calls = _arm(
         client,
@@ -392,7 +394,7 @@ def test_issue655_freeform(client, admin_headers, monkeypatch):
     )
     body = _run(client, admin_headers, pid)
     assert body["status"] == "succeeded"
-    assert "$filter" not in _unq(calls[0])
+    assert f"$filter=OrderDate gt {t2} or OrderDate eq {t2}" in _unq(calls[0])
     assert _cursor_value(client, admin_headers, pid) == t2
     oplog = _oplog(client, admin_headers, did)
     assert {r["business_key"] for r in oplog} == {"1", "2"}  # keyless rows never stored

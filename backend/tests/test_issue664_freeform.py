@@ -4,8 +4,9 @@
 Proves, in a single node:
 
 * AC-2/AC-4: ``build_page_url`` renders ``$orderby`` as cursor then business keys when key
-  fields are given (``$orderby=<cursor> asc,<key1> asc,...``) and is unchanged without key
-  fields (or without a cursor field); ``$skip`` is only rendered when given.
+  fields are given (``$orderby=<cursor> asc,<key1> asc,...``), by the business keys alone
+  without a cursor field, and with no ``$orderby`` when neither is given; ``$skip`` is only
+  rendered when given.
 * AC-1/AC-4: a 3-page set (500 + 500 + 120 entries) served WITHOUT any
   ``@odata.nextLink``, every row sharing one timestamp, is fully stored in ONE run; the second
   and third requests carry ``$skip=500`` and ``$skip=1000`` with the same ``$filter``/``$orderby``;
@@ -149,8 +150,9 @@ def _cursor_for_pipeline(client, admin_headers, pid):
 
 def test_issue664_freeform(client, admin_headers, monkeypatch):
     # ------------------------------------------------------------------
-    # AC-2/AC-4: build_page_url — $orderby is cursor then keys; unchanged
-    # without key fields (or without a cursor field); $skip only when given.
+    # AC-2/AC-4: build_page_url — $orderby is cursor then keys, or the keys
+    # alone without a cursor field, and absent when neither is given; $skip
+    # only when given.
     # ------------------------------------------------------------------
     base = "https://svc.example/odata"
     # no key fields: byte-for-byte the shape rendered before this issue
@@ -172,10 +174,10 @@ def test_issue664_freeform(client, admin_headers, monkeypatch):
         base, "Orders", 500, "V4", "OrderDate", None, "timestamp", ["K1", "K2"]
     )
     assert "$orderby=OrderDate asc,K1 asc,K2 asc" in urllib.parse.unquote(url)
-    # no cursor field: unchanged from today even when key fields are given
+    # no cursor field: ordered by the key fields alone, ending in $orderby=OrderID asc
     assert (
         build_page_url(base, "Orders", 500, "V4", None, None, None, ["OrderID"])
-        == "https://svc.example/odata/Orders?$top=500&$format=json"
+        == "https://svc.example/odata/Orders?$top=500&$format=json&$orderby=OrderID%20asc"
     )
     # $skip only renders when given, alongside the same $filter/$orderby/$top
     url = build_page_url(

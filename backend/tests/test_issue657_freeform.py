@@ -40,7 +40,7 @@ from app.ingest.service import IngestError, start_run
 
 _ENDPOINT = "https://svc.example/odata"
 _METADATA_URL = f"{_ENDPOINT}/$metadata"
-_PAGE_URL = f"{_ENDPOINT}/products?$top=500&$format=json"
+_PAGE_URL = f"{_ENDPOINT}/products?$top=500&$format=json&$orderby=ProductID%20asc"
 _TRANSPORT_URL = "http://127.0.0.1:9/metadata"
 
 # Sentinel secret value that must never appear in any exposed error message.
