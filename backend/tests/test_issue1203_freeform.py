@@ -436,6 +436,11 @@ def test_issue1203_freeform(client, admin_headers, user_headers, monkeypatch):
         "/api/dashboard-items",
         {"name": "Products by hand", "item_type": "bar", "aggregation": "sum"},
     )
+    # A title left empty is no title: the tile goes by its name.
+    with get_cursor() as cur:
+        cur.execute(
+            "UPDATE dashboard_items SET title = '' WHERE id = %s", (hand_tile["id"],)
+        )
     hand_field = _create(
         client,
         admin_headers,
@@ -478,6 +483,17 @@ def test_issue1203_freeform(client, admin_headers, user_headers, monkeypatch):
         before,
     )
     _delete_db("ingested_records", loaded_id)
+
+    # One dataset with loaded rows is counted as one.
+    before = _snapshot()
+    _refuse(
+        client,
+        admin_headers,
+        source_id,
+        "Source 'Northwind' is in use: 1 dataset with loaded rows "
+        "(Customers). Remove those first.",
+        before,
+    )
     _delete_db("ingested_payloads", payload_id)
 
     # An erasure done, and one only asked for, while a pipeline uses it.
