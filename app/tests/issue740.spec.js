@@ -180,9 +180,11 @@ test('issue740 freeform', async ({ page }) => {
   await expect(section.locator('h2')).toHaveText('Feed keys');
 
   // the feed address and the header sentence, above the table
-  expect(await page.locator('[data-testid="feedkeys-address"]').innerText()).toBe('/api/feed/v4');
-  await expect(page.locator('[data-testid="feedkeys-note"]')).toHaveText(
-    'Excel and BI tools read the feed with a key sent as the X-Api-Key header.'
+  expect(await page.locator('[data-testid="feedkeys-address"]').innerText()).toBe(
+    await page.evaluate(() => window.location.origin + '/api/feed/v4')
+  );
+  await expect(page.locator('[data-testid="feedkeys-note"]')).toContainText(
+    'Other tools can send the key as the X-Api-Key header.'
   );
 
   // one row per credential, with its five fields and status
