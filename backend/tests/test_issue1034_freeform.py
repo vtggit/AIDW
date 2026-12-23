@@ -27,6 +27,7 @@ RUN_FIELDS = {
     "name",
     "sequence_id",
     "status",
+    "error_detail",
     "triggered_by",
     "started_at",
     "finished_at",
