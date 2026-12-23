@@ -1434,7 +1434,7 @@ const Warehouse = {
         }
         if (!focused) return;
         if (focused.kind === 'search') return;
-        if (invalidatedOpener && ['batch-question', 'row', 'batch-ask', 'batch-progress'].includes(focused.kind)) {
+        if (invalidatedOpener && ['batch-question', 'batch-ask', 'batch-progress'].includes(focused.kind)) {
             if (!this._focusPiiBatchAsk(invalidatedOpener)) this._focusPiiChip(filter);
             return;
         }

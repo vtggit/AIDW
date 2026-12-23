@@ -493,6 +493,7 @@ test('issue1236 freeform', async ({ page }) => {
     flags: [makeFlag('s-1', 'ds-a', 'fld-a1', 'contact', 'alpha token'), makeFlag('s-2', 'ds-a', 'fld-a2', 'financial', 'alpha token')],
   });
   await gotoAdminPii();
+  await expect(row('s-1'), 'the list is drawn before its next read is held').toBeVisible();
   setHeld('GET /api/pii-flags');
   await row('s-1').locator('[data-action="pii-dismiss"]').click();
   await expect.poll(() => (heldRoutes['GET /api/pii-flags'] || []).length, 'first list is held').toBeGreaterThan(0);
@@ -602,8 +603,28 @@ test('issue1236 freeform', async ({ page }) => {
   await expect(decisionRequests.filter((r) => r.pathname.endsWith('/dismiss'))).toHaveLength(0);
   await expect(askConfirm()).toHaveText('Confirm these 3');
   await expect(askDismiss()).toHaveCount(0);
-  await expect.poll(() => activeInfo(), 'focus goes to the pressed chip when the asking button is gone').toMatchObject({ testid: 'pii-filter-all' });
+  await expect.poll(() => activeInfo(), 'a row button keeps the row rule: the Confirm of the row now in its place').toMatchObject({ action: 'pii-confirm', rowId: 'q-2' });
   expect(await page.evaluate(() => window.__pwned1236), 'no injected markup ran').toBeUndefined();
+  // ---- The keyboard in the question when a read takes it away, and with it the
+  // button that asked: a flag of the category `health` comes in, so the pressed
+  // chip gets the keyboard, and nothing is sent.
+  resetState({
+    datasets: [{ id: 'ds-a', name: 'Alpha', source_id: 'src-a' }],
+    sources: [{ id: 'src-a', name: 'Alpha Source', type: 'odata' }],
+    fields: [{ id: 'fld-a1', name: 'alpha_email', dataset_id: 'ds-a' }, { id: 'fld-a2', name: 'alpha_phone', dataset_id: 'ds-a' }, { id: 'fld-new', name: 'health_note', dataset_id: 'ds-a' }],
+    flags: [makeFlag('k-1', 'ds-a', 'fld-a1', 'contact', 'alpha token'), makeFlag('k-2', 'ds-a', 'fld-a2', 'financial', 'alpha token'), makeFlag('k-3', 'ds-a', 'fld-a1', 'contact', 'alpha token')],
+  });
+  await gotoAdminPii();
+  await searchInput().click(); await page.keyboard.type('alpha');
+  await askDismiss().click();
+  await expect.poll(() => activeInfo(), 'the answer of the question has the keyboard').toMatchObject({ action: 'pii-batch-go', batchQuestion: true });
+  flags.push(makeFlag('k-new', 'ds-a', 'fld-new', 'health', 'alpha token'));
+  await page.evaluate(() => { Warehouse.loadPiiFlags(); });
+  await expect(page.locator('[data-testid="pii-batch-question"]'), 'the read takes the question away').toHaveCount(0);
+  await expect(askConfirm()).toHaveText('Confirm these 4');
+  await expect(askDismiss()).toHaveCount(0);
+  await expect.poll(() => activeInfo(), 'the pressed chip gets the keyboard when the button that asked is gone').toMatchObject({ testid: 'pii-filter-all' });
+  expect(decisionRequests, 'nothing is sent').toHaveLength(0);
   // ---- Go is inert while a list reload is in flight.
   resetState(batchData());
   await gotoAdminPii();
@@ -701,5 +722,16 @@ test('issue1236 freeform', async ({ page }) => {
   });
   await expect(page.locator('#dashboards [data-testid="dashboards-error"]')).toHaveCount(0);
   await expect(page.locator('#dashboards [data-testid="notice"]')).toBeVisible();
+  // ---- A source's name is text, never markup.
+  resetState({
+    datasets: [{ id: 'ds-x', name: 'Xray', source_id: 'src-x' }],
+    sources: [{ id: 'src-x', name: 'Shop <img src=x onerror=window.__pwnedSource1236=1>', type: 'odata' }],
+    fields: [{ id: 'fld-x', name: 'x_email', dataset_id: 'ds-x' }],
+    flags: [makeFlag('x-1', 'ds-x', 'fld-x', 'contact', 'x token')],
+  });
+  await gotoAdminPii();
+  await expect(groupSource('ds-x')).toHaveText('Shop <img src=x onerror=window.__pwnedSource1236=1>');
+  await expect(section().locator('img'), 'a source named with markup is text, not an element').toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwnedSource1236), 'no markup from a source name ran').toBeUndefined();
   expect(pageErrors, 'no page error was raised').toEqual([]);
 });
