@@ -93,36 +93,40 @@ def build_page_url(
     ``$top`` sample of the set; with a cursor field the page is ordered by it ascending — the
     business-key fields following it (``$orderby=<cursor> asc,<key1> asc,...``) so rows sharing
     a cursor value keep one stable order across ``$skip`` pages — and, once a watermark exists,
-    filtered to rows at-or-after the watermark. That at-or-after (``ge``) comparison is rendered
+    filtered to rows at-or-after the watermark. Without a cursor field the page is ordered by
+    the business-key fields alone (``$orderby=<key1> asc,...``), and with neither a cursor
+    field nor key fields there is no ``$orderby``; a ``$filter`` still needs a cursor field.
+    That at-or-after (``ge``) comparison is rendered
     as ``field gt X or field eq X`` — OData comparison operators bind tighter than ``or``, so it
     selects exactly the rows ``ge X`` would: rows sharing the watermark value are re-read rather
     than skipped. Safe because records upsert by business key, so the re-read adds no duplicates
     while a tie group at the watermark can never be lost to the filter. ``skip``, when given,
     appends ``$skip=<n>`` — the client-side continuation of a FULL page that carried no
-    ``@odata.nextLink``; with no key fields, or with no cursor field, the URL is unchanged from
-    the no-skip form. A V2 timestamp watermark is rendered as ``datetime'...'``, or as
+    ``@odata.nextLink``. A V2 timestamp watermark is rendered as ``datetime'...'``, or as
     ``datetimeoffset'...'`` when ``cursor_type`` names a ``DateTimeOffset`` field; V4 timestamp
     watermarks stay bare ISO-8601."""
     base = endpoint.rstrip("/")
     parts = [f"$top={int(top)}", "$format=json"]
+    order = []
     if cursor_field:
-        order = [f"{cursor_field} asc"]
-        for key_field in key_fields or []:
-            order.append(f"{key_field} asc")
+        order.append(f"{cursor_field} asc")
+    for key_field in key_fields or []:
+        order.append(f"{key_field} asc")
+    if order:
         parts.append(
             "$orderby=" + urllib.parse.quote(",".join(order), safe=_QUERY_SAFE)
         )
-        if watermark is not None and watermark != "":
-            literal = _filter_literal(
-                watermark, cursor_kind, protocol_version, data_type=cursor_type
+    if cursor_field and watermark is not None and watermark != "":
+        literal = _filter_literal(
+            watermark, cursor_kind, protocol_version, data_type=cursor_type
+        )
+        parts.append(
+            "$filter="
+            + urllib.parse.quote(
+                f"{cursor_field} gt {literal} or {cursor_field} eq {literal}",
+                safe=_QUERY_SAFE,
             )
-            parts.append(
-                "$filter="
-                + urllib.parse.quote(
-                    f"{cursor_field} gt {literal} or {cursor_field} eq {literal}",
-                    safe=_QUERY_SAFE,
-                )
-            )
+        )
     if skip is not None:
         parts.append(f"$skip={int(skip)}")
     return f"{base}/{urllib.parse.quote(entity_set)}?{'&'.join(parts)}"

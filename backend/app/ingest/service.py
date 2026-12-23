@@ -10,8 +10,8 @@ those the first containing ``created``, failing those the first temporal field; 
 ``timestamp``; datasets with no temporal field ingest full pages each run — the op-log unique
 key keeps that idempotent), build the watermark page URL (``ge`` filter — rows sharing the
 watermark are re-read, and the business-key upsert keeps that duplicate-free; ``$orderby`` is
-the cursor field followed by the business-key fields, so a tie group keeps one stable order
-across pages), then fetch + apply page by page through the fixture-tested
+the date field, where there is one, then the business-key fields, each ascending, so a tie
+group keeps one stable order across pages), then fetch + apply page by page through the fixture-tested
 mapper/filters/cursor modules: every page is fetched through the egress module (destination
 policy and credentials apply to each page). One request is the run's first page address or a
 ``$skip`` page, plus the pages its links add: the page's ``@odata.nextLink`` is the
@@ -28,13 +28,14 @@ entries the server has SERVED so far in this run (same ``$filter``, ``$orderby``
 one that resumes after the cap cut a page; links that go on past ``$top`` are followed to the
 end of the set, with no further request after it. The run continues until it has read
 ``INGEST_MAX_ROWS_PER_RUN`` rows (read from the environment at call time) or a not-FULL page
-carries no link; a run that hits the cap where stopping would not advance the watermark (it
-has read admissible cursor values, the cut page holds one, and the watermark it would record
-is not later than the one it started from) instead keeps reading whole pages past the cap —
-when the cap cut its page, resuming at the first row it did not read (the run's first page
-URL with ``$skip`` at the entries served before that row, a pending link not followed then, it
-would skip the rest of the page) — and stops once the watermark can advance or the set ends,
-so ``rows_read`` counts every row read and may exceed the cap; a page the server repeats —
+carries no link; at the cap, when rows are left, it stops only if it has read no keyed row
+whose date field is missing, null or empty and the watermark it would record is later than
+the one it started from (no starting watermark counts as earlier than any) — otherwise it
+keeps reading whole pages past the cap, when the cap cut its page resuming at the first row
+it did not read (the run's first page URL with ``$skip`` at the entries served before that
+row, a pending link not followed then, it would skip the rest of the page), until the
+watermark can advance or the set ends, so ``rows_read`` counts every row read and may exceed
+the cap; a page the server repeats —
 its entries, as served and before any cap truncation, equal to those of the previous page —
 fails the run before that page is stored (it does not honour ``$skip``, or its link repeats),
 so does a ``$skip`` request answered with the same first page as the request before it (with
@@ -42,8 +43,12 @@ entries — the source does not honour ``$skip``), and a FULL page with no dict 
 rather than spin. The watermark advances only once, after every page of the run has been
 stored — to the last fully exhausted cursor value, never to or past a tie group cut by the row
 cap or by a full final page (a run that stops at the cap with a full last page, as served, is
-a cut, exactly as when a link remains); a run that fails part-way leaves the watermark
-unchanged. It then finalizes the run,
+a cut, exactly as when a link remains); a keyed row whose date field is missing, null or
+empty leaves no place to go on from, so the run records no watermark and the next run asks
+without a ``$filter`` (a date that is present but cannot be read is passed over); a run
+counts as capped when the cap cut the last page of the set, but the watermark still judges
+the cut by a full page or a link, so the next run goes on from the last date read; a run that
+fails part-way leaves the watermark unchanged. It then finalizes the run,
 and on success fires the §6 automatic
 pass: profile + re-score this source's suggestions. ``start_run`` composes both for the interim
 in-API executor; the worker (``app.worker``) calls the same ``execute_run`` — identical rows
@@ -481,13 +486,14 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         inserts = updates = 0
         page_values: list[list[str]] = []
         capped = False
+        reported_capped = False
+        has_undated_keyed_row = False
         last_page_full = False
         skip_offset = 0
         request_served = 0
         prev_request_first: list | None = None
         request_is_skip = False
         is_request_head = True
-        warned_unstable_order = False
         past_cap = False
         prev_entries: list | None = None
 
@@ -603,6 +609,12 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 for row in rows:
                     if business_key(row, key_names) is None:
                         continue
+                    raw_date = row.get(cursor_field_name)
+                    if raw_date is None or (
+                        isinstance(raw_date, str) and raw_date == ""
+                    ):
+                        has_undated_keyed_row = True
+                        continue
                     value = normalize_cursor_value(row.get(cursor_field_name))
                     if value is not None and _acceptable(value, cursor_kind):
                         values.append(value)
@@ -611,37 +623,33 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             if rows_read >= max_rows:
                 # the cap was reached: rows may remain when a FULL final page (as served)
                 # may have cut its max value's tie group at the $top boundary, a pending
-                # nextLink always means more rows to come, or the cap cut this page short —
-                # all three read as a cut (the watermark stays below it)
+                # nextLink always means more rows to come, or the cap cut this page short.
+                # The watermark judges the cut by a full page or a link; the run is
+                # reported as capped also when the cap cut the last page of the set.
                 capped = page_full or next_link is not None
+                reported_capped = capped or cut_short
                 if not (capped or cut_short):
                     # the cap landed exactly where the set ends — a not-full page with no
                     # nextLink that the cap did not cut: nothing remains, stop as before
                     break
-                # the watermark the run would record stopping on this cut, under today's
-                # rule
+                # the watermark the run would record stopping on this cut
                 stop_watermark = _run_watermark(
                     page_values, watermark, cursor_kind, capped, page_full
                 )
-                # the run stalls when stopping records no watermark advance: it has read at
-                # least one admissible cursor value, the cut page holds one (so the cut
-                # value is known), and that watermark is not later than the one the run
-                # started from (no watermark counts as earlier than any value)
-                stalls = (
-                    any(v for page in page_values for v in page)
-                    and bool(page_values[-1])
-                    and (
-                        stop_watermark is None
-                        or not _later(stop_watermark, watermark, cursor_kind)
-                    )
+                # Stop only when no keyed row lacked a date and the watermark would
+                # advance past the one the run started from (no starting watermark
+                # counts as earlier than any). Otherwise keep reading whole pages past
+                # the cap: the next run would start where this one did.
+                advances = stop_watermark is not None and _later(
+                    stop_watermark, watermark, cursor_kind
                 )
-                if not stalls:
+                if not has_undated_keyed_row and advances:
                     break
                 if not past_cap:
                     past_cap = True
                     logger.warning(
                         "run %s hit its row cap where stopping would not advance the "
-                        "watermark (the cut page's tie group continues past the cut) — "
+                        "watermark — the next run would start where this one did — "
                         "keeping whole pages past the cap until the watermark can "
                         "advance or the set ends",
                         run_id,
@@ -689,14 +697,6 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 # a FULL page with no link does not end the set — request the next page
                 # ourselves: the run's first page URL with $skip = the entries the server has
                 # served so far in this run (same $filter, $orderby, $top)
-                if not (cursor_field_name and key_names) and not warned_unstable_order:
-                    warned_unstable_order = True
-                    logger.warning(
-                        "run %s pages with $skip without a guaranteed order (no cursor "
-                        "field or no key fields) — rows may repeat or be missed across "
-                        "pages",
-                        run_id,
-                    )
                 url = _next_skip_request(skip_offset)
         # the watermark advance lands ONCE, after every page of the run has been stored — a
         # run that failed part-way (caught below) never reaches this point, so its watermark
@@ -704,6 +704,10 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         new_watermark = _run_watermark(
             page_values, watermark, cursor_kind, capped, last_page_full
         )
+        if has_undated_keyed_row:
+            # a keyed row without a date leaves no place to go on from: record no
+            # position, so the next run asks without a $filter
+            new_watermark = None
         finished = datetime.now(timezone.utc)
         with get_cursor() as cur:
             cur.execute(
@@ -716,7 +720,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     rows_read,
                     rows_written,
                     rows_suppressed,
-                    capped,
+                    reported_capped,
                     skipped_no_key,
                     finished,
                     finished,
