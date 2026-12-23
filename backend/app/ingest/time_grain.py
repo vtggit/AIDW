@@ -85,8 +85,8 @@ _STRIP_CODEPOINTS = (
 )
 
 # The SQL twins of the two patterns above, for the database's regex engine.  The ISO twin
-# folds the clock checks into the shape — hour, minute, second and the offset's total
-# minutes are matched in range — so one match answers both the shape and the ranges.
+# folds the clock checks into the shape — the hour, minute and second, and the offset's
+# hour and minute, are matched in range — so one match answers both the shape and the ranges.
 _WS_CLASS = (
     "["
     + "".join("\\" + chr(c) if chr(c) in "\\^-]" else chr(c) for c in _STRIP_CODEPOINTS)
@@ -97,7 +97,7 @@ _ISO_SQL_RE = (
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
     r"(?:[Tt ](?:[01][0-9]|2[0-3])"
     r"(?::?[0-5][0-9](?::?[0-5][0-9](?:\.[0-9]+)?)?)?"
-    r"(?:[Zz]|[+-](?:(?:[01][0-9]|2[0-2]):?[0-9]{2}|23:[0-5][0-9]|23[0-5][0-9]))?)?"
+    r"(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?)?"
     r"\Z"
 )
 _V2_SQL_RE = (
@@ -138,6 +138,56 @@ def named_date(value: object) -> date | None:
     return candidate
 
 
+def named_moment(text) -> str | None:
+    """The date *text* names, as ``2026-05-04``, with its time when it names one.
+
+    A time other than midnight follows the date as ``HH:MM``: the time as
+    written for an ISO date-time (seconds dropped, an offset not converted),
+    or the UTC time of an OData V2 ``/Date(ms)/`` value.  A midnight time,
+    and a date with no time, answer with the date alone.  Returns None when
+    the text names no date, as ``named_date`` decides it.
+    """
+    if isinstance(text, datetime):
+        if not MIN_YEAR <= text.year <= MAX_YEAR:
+            return None
+        if text.hour or text.minute:
+            return f"{text.date().isoformat()} {text.hour:02d}:{text.minute:02d}"
+        return text.date().isoformat()
+    if isinstance(text, date):
+        if not MIN_YEAR <= text.year <= MAX_YEAR:
+            return None
+        return text.isoformat()
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    iso = _ISO_DATE.fullmatch(stripped)
+    if iso:
+        if not _clock_is_valid(iso):
+            return None
+        try:
+            day = date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        except ValueError:
+            return None
+        if not MIN_YEAR <= day.year <= MAX_YEAR:
+            return None
+        hour, minute = (int(group) if group else 0 for group in iso.group(4, 5))
+        if hour or minute:
+            return f"{day.isoformat()} {hour:02d}:{minute:02d}"
+        return day.isoformat()
+    v2 = _V2_DATE.fullmatch(stripped)
+    if v2:
+        try:
+            moment = _EPOCH + timedelta(milliseconds=int(v2.group(1)))
+        except (OverflowError, OSError, ValueError):
+            return None
+        if not MIN_YEAR <= moment.year <= MAX_YEAR:
+            return None
+        if moment.hour or moment.minute:
+            return f"{moment.date().isoformat()} {moment.hour:02d}:{moment.minute:02d}"
+        return moment.date().isoformat()
+    return None
+
+
 def _date_from_text(text: str) -> date | None:
     text = text.strip()
     iso = _ISO_DATE.fullmatch(text)
@@ -161,12 +211,17 @@ def _clock_is_valid(match: re.Match[str]) -> bool:
     """Whether the time and the offset *match* names are within their ISO 8601 ranges."""
     hour, minute, second = (int(g) if g else 0 for g in match.group(4, 5, 6))
     offset = match.group(7)
-    offset_minutes = 0
+    offset_hour = 0
+    offset_minute = 0
     if offset and offset not in ("Z", "z"):
         digits = offset[1:].replace(":", "")
-        offset_minutes = int(digits[:2]) * 60 + int(digits[2:])
+        offset_hour, offset_minute = int(digits[:2]), int(digits[2:])
     return (
-        hour <= 23 and minute <= 59 and second <= 59 and offset_minutes <= 23 * 60 + 59
+        hour <= 23
+        and minute <= 59
+        and second <= 59
+        and offset_hour <= 23
+        and offset_minute <= 59
     )
 
 

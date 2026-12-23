@@ -21,6 +21,17 @@ exactly, so the hashes line up with what the erasure recorded.
 PII: an item referencing a field with an ACTIVE flag ('flagged' or 'confirmed') is withheld
 outright — charts must never surface a PII field's values, and a pending review reads as
 PII until decided (mirrors profiling's detect-before-write withholding).
+
+Tables: a tile whose type is ``table`` and whose aggregation is ``none`` or empty
+answers differently.  Its columns are its display fields, one left out and named in
+``withheld_columns`` for every active PII flag on it; when none is left it is
+withheld outright, as above.  Its rows are the newest ones, each a list of cells
+in column order, ordered by the day its date field names — the item's temporal
+field, else the dataset's first date field with no active flag — or by load
+order when there is none.  A dataset with landed rows answers from them, as a
+chart's landed answer does; any other answers from the live sample, once erased
+subjects are dropped and a requested window applied.  A requested window is
+answered as for a chart, and ``compare=previous`` answers ``comparison`` null.
 """
 
 import logging
@@ -29,6 +40,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
+from app.dashboard import chart_edit, detail_table
 from app.dashboard.currency import currency_field
 from app.db.connection import get_cursor
 from app.egress.http import fetch_bytes, for_source
@@ -38,6 +50,7 @@ from app.ingest.landing import (
     aggregate_series,
     aggregate_time_series,
     aggregate_total,
+    newest_rows,
     totals_by_currency,
 )
 from app.ingest.mapper import business_key, parse_rows
@@ -229,6 +242,193 @@ def _last_load(cur, dataset_id: str) -> dict | None:
     }
 
 
+def _flagged_ids(cur, dataset_id: str) -> set:
+    cur.execute(
+        "SELECT DISTINCT discovered_field_id FROM pii_flags WHERE dataset_id = %s "
+        "AND status IN %s AND discovered_field_id IS NOT NULL",
+        (dataset_id, chart_edit._ACTIVE_FLAG_STATUSES),
+    )
+    return {row["discovered_field_id"] for row in cur.fetchall()}
+
+
+def _dataset_fields(cur, dataset_id: str) -> list[dict]:
+    cur.execute(
+        "SELECT id, name, data_type FROM discovered_fields "
+        "WHERE dataset_id = %s ORDER BY field_position NULLS LAST, name",
+        (dataset_id,),
+    )
+    return [dict(row) for row in cur.fetchall()]
+
+
+def _table_selection(fields: list[dict], dataset_fields: list[dict], flagged: set):
+    by_id = {field["id"]: field for field in dataset_fields}
+    shown: list[dict] = []
+    withheld: list[str] = []
+    for field in fields:
+        if field["field_role"] != "display":
+            continue
+        if field["id"] in flagged:
+            withheld.append(field["name"])
+            continue
+        enriched = dict(field)
+        if field["id"] in by_id:
+            enriched["data_type"] = by_id[field["id"]].get("data_type")
+        shown.append(enriched)
+    return shown, withheld
+
+
+def _table_date_field(fields: list[dict], dataset_fields: list[dict], flagged: set):
+    for field in fields:
+        if field["field_role"] == "temporal" and field["id"] not in flagged:
+            return field["name"]
+    for candidate in dataset_fields:
+        if candidate.get("data_type") is None:
+            continue
+        if candidate["data_type"].rsplit(".", 1)[-1] not in _DATE_TYPES:
+            continue
+        if candidate["id"] in flagged:
+            continue
+        return candidate["name"]
+    return None
+
+
+def _table_period(first, last, date_field_name):
+    if first is None and last is None:
+        return None, None, False
+    if date_field_name is None:
+        return None, None, True
+    period = time_grain.Period(date_field_name, first, last)
+    period_info = {
+        "field": date_field_name,
+        "from": first.isoformat() if first is not None else None,
+        "to": last.isoformat() if last is not None else None,
+    }
+    return period, period_info, True
+
+
+def _withheld_error(withheld: list[str]) -> ChartDataError:
+    return ChartDataError(
+        "withheld: field(s) "
+        + ", ".join(sorted(withheld))
+        + " carry an active PII flag"
+    )
+
+
+def _table_item_data(
+    item,
+    fields: list[dict],
+    dataset_id: str,
+    ds,
+    conn,
+    has_landed: bool,
+    allow_live_fetch: bool,
+    first,
+    last,
+    compare,
+) -> dict:
+    agg = (item.get("aggregation") or "").lower()
+    display = [field for field in fields if field["field_role"] == "display"]
+    if not display:
+        raise ChartDataError(f"aggregation '{agg or 'none'}' is not chartable")
+    with get_cursor() as cur:
+        flagged = _flagged_ids(cur, dataset_id)
+        dataset_fields = _dataset_fields(cur, dataset_id)
+    shown, withheld = _table_selection(fields, dataset_fields, flagged)
+    if not shown:
+        raise _withheld_error(withheld)
+    date_field_name = _table_date_field(fields, dataset_fields, flagged)
+    period, period_info, has_window = _table_period(first, last, date_field_name)
+    compare_previous = compare == "previous"
+
+    if has_landed:
+        with get_cursor() as cur:
+            result = newest_rows(
+                cur,
+                dataset_id,
+                [field["name"] for field in shown],
+                detail_table.ROWS,
+                date_field=date_field_name,
+                period=period,
+            )
+            answer = detail_table.answer(
+                item,
+                shown,
+                withheld,
+                result["rows"],
+                result["total_rows"],
+                date_field_name,
+            )
+            answer["total_rows"] = result["total_rows"]
+            answer["refreshed_at"] = result["refreshed_at"]
+            answer["source"] = "landed"
+            answer["last_load"] = _last_load(cur, dataset_id)
+        if has_window:
+            answer["period"] = period_info
+        if compare_previous:
+            answer["comparison"] = None
+        return answer
+
+    if not allow_live_fetch:
+        raise LiveFetchDisabled(
+            "live chart data is disabled (set ENABLE_INAPI_EGRESS=true to enable the "
+            "interim in-API egress path)"
+        )
+    if conn is None or not (conn.get("endpoint") or "").strip():
+        raise ChartDataError("source has no source_connections endpoint to fetch from")
+    base = conn["endpoint"].rstrip("/")
+    url = f"{base}/{urllib.parse.quote(ds['name'])}?$top={_SAMPLE_SIZE}&$format=json"
+    try:
+        with for_source(ds["source_id"]):
+            rows = parse_rows(_fetch_rows(url))
+    except Exception:
+        logger.exception("chart-data fetch failed for dataset %s", ds["name"])
+        raise ChartDataError("could not fetch data from the source")
+
+    with get_cursor() as cur:
+        flagged = _flagged_ids(cur, dataset_id)
+        dataset_fields = _dataset_fields(cur, dataset_id)
+        cur.execute(
+            "SELECT name FROM discovered_fields WHERE dataset_id = %s AND is_key "
+            "ORDER BY field_position NULLS LAST, name",
+            (dataset_id,),
+        )
+        key_field_names = [row["name"] for row in cur.fetchall()]
+        cur.execute(
+            "SELECT key_hash FROM suppression_entries WHERE dataset_id = %s",
+            (dataset_id,),
+        )
+        suppressed = {row["key_hash"] for row in cur.fetchall()}
+    shown, withheld = _table_selection(fields, dataset_fields, flagged)
+    if not shown:
+        raise _withheld_error(withheld)
+    date_field_name = _table_date_field(fields, dataset_fields, flagged)
+    period, period_info, has_window = _table_period(first, last, date_field_name)
+
+    if suppressed:
+        kept = []
+        for row in rows:
+            bk = business_key(row, key_field_names)
+            if bk is not None and subject_key_hash(dataset_id, bk) in suppressed:
+                continue
+            kept.append(row)
+        rows = kept
+    if period is not None:
+        rows = [row for row in rows if period.holds(row.get(period.field))]
+    answer = detail_table.answer(
+        item,
+        shown,
+        withheld,
+        detail_table.newest_of(rows, shown, date_field_name),
+        len(rows),
+        date_field_name,
+    )
+    if has_window:
+        answer["period"] = period_info
+    if compare_previous:
+        answer["comparison"] = None
+    return answer
+
+
 def item_data(
     item_id: str,
     allow_live_fetch: bool = True,
@@ -270,6 +470,24 @@ def item_data(
     read, and its key is then absent. The live sample computes the key over its
     own rows, the landed answer over the landed ones — the same rows the figure
     aggregates.
+
+    A table item — its type is ``table`` and its aggregation is ``none`` or
+    empty — answers with rows instead of a series: its ``columns`` are its
+    display fields, each with its kind, and its ``rows`` are the newest
+    ``detail_table.ROWS`` of them, each a list of cells in column order, with
+    ``dimension`` and ``measure`` null, an empty ``series``, ``buckets_total``
+    0, and ``sample_size`` the total row count after suppression and any
+    window.  A display field with an active PII flag is left out and named in
+    ``withheld_columns``; when none is left the item is withheld outright, as
+    for a chart, and a table with no display field is not chartable.  The rows
+    order by the day the item's temporal field, else the dataset's first
+    date field with no active flag, names, latest first, and ``sorted_by``
+    names that field or is null when there is none.  A dataset with landed
+    rows answers from them, carrying ``total_rows``, ``refreshed_at``,
+    ``source`` and ``last_load`` as a chart's landed answer does; any other
+    answers from the live sample.  A requested window is answered as for a
+    chart, and with *compare* 'previous' the answer carries
+    ``"comparison": None``.
 
     Raises LookupError if the item doesn't exist, ChartDataError when it can't be charted
     (no resolvable dataset, PII-withheld field, unchartable aggregation, fetch failure),
@@ -334,6 +552,20 @@ def item_data(
             (dataset_id,),
         )
         has_landed = cur.fetchone()["has_rows"]
+
+        if detail_table.is_table(item):
+            return _table_item_data(
+                item,
+                fields,
+                dataset_id,
+                ds,
+                conn,
+                has_landed,
+                allow_live_fetch,
+                first,
+                last,
+                compare,
+            )
 
         # withhold outright when ANY referenced field carries an active PII flag
         cur.execute(

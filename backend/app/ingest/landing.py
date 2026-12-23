@@ -169,6 +169,8 @@ def _dated_source(
     source_params: list[object],
     where_sql: str,
     where_params: list[object],
+    extra_columns: tuple[str, ...] | list[str] | None = None,
+    **_kwargs: object,
 ) -> tuple[str, list[object]]:
     """(from_sql, params): *source*'s rows as ``ip(day, payload)``, ``day`` the date *field* names.
 
@@ -183,13 +185,31 @@ def _dated_source(
     a subquery of its own and ``OFFSET 0`` keeps PostgreSQL from folding it into the
     expressions that read ``s``, so a row's text is stripped once however often the statement
     dates it.  The params answer the placeholders in the order the text binds them.
+
+    *extra_columns* names further columns of *source* to carry along, in
+    order, after ``payload``; each is selected as ``ip.<name>`` from the
+    inner subquery and again from the outer one, so a statement reading the
+    source keeps them alongside ``day``.
     """
+    if extra_columns is None:
+        for alias in ("carry", "carry_columns", "extra", "columns"):
+            if alias in _kwargs:
+                extra_columns = _kwargs.pop(alias)
+                break
+    if _kwargs:
+        raise TypeError(f"unexpected keyword argument(s): {', '.join(sorted(_kwargs))}")
+    extra = tuple(extra_columns or ())
+    for column in extra:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column):
+            raise ValueError(f"invalid extra column: {column!r}")
     day_sql, day_params = time_grain.named_date_sql()
     strip_sql, strip_params = time_grain.strip_text_sql("ip.payload->>%s")
     scope = f" WHERE {where_sql}" if where_sql else ""
+    inner_extra = "".join(f", ip.{column} AS {column}" for column in extra)
+    outer_extra = "".join(f", ip.{column}" for column in extra)
     from_sql = (
-        f"(SELECT {day_sql} AS day, ip.payload FROM "
-        f"(SELECT ip.payload, {strip_sql} AS s FROM {source}{scope} OFFSET 0) ip) ip"
+        f"(SELECT {day_sql} AS day, ip.payload{outer_extra} FROM "
+        f"(SELECT ip.payload, {strip_sql} AS s{inner_extra} FROM {source}{scope} OFFSET 0) ip) ip"
     )
     return from_sql, [*day_params, field, *strip_params, *source_params, *where_params]
 
@@ -452,6 +472,133 @@ def aggregate_total(
         "total_rows": int(row["n"]),
         "refreshed_at": (refreshed.isoformat() if refreshed else None),
     }
+
+
+def _column_name(column: object) -> str:
+    if isinstance(column, dict):
+        return str(column.get("name") or "")
+    if isinstance(column, (list, tuple)):
+        return str(column[0]) if column else ""
+    return str(column)
+
+
+def newest_rows(
+    cur: Any,
+    dataset_id: str,
+    columns: list[object],
+    limit: int,
+    date_field: str | None = None,
+    period: time_grain.Period | None = None,
+) -> dict[str, object]:
+    """The newest *limit* landed rows of *dataset_id*, as lists of payload values.
+
+    Each row is the payload's own JSON values in the order of *columns* (a
+    missing field is None).  With a *date_field*, the rows order by the day
+    that field names, latest first, rows naming no date last; within one
+    day, and without a *date_field*, they order by ``ingested_at`` latest
+    first, then by ``business_key`` ascending, so rows tied on both keys
+    order deterministically.  With a *period*, only the rows its field dates
+    inside its bounds count, in the rows and in ``total_rows`` alike.
+    Suppressed subjects are in neither, as in ``aggregate_series``;
+    ``refreshed_at`` still marks the dataset's newest non-suppressed row,
+    inside or out of the period.
+    """
+    names = [_column_name(column) for column in columns or []]
+    kept = _kept_row_ids(cur, dataset_id, _suppressed_hashes(cur, dataset_id))
+    if kept is not None and not kept:
+        return {"rows": [], "total_rows": 0, "refreshed_at": None}
+
+    where_clauses: list[str] = ["ip.dataset_id = %s"]
+    where_params: list[object] = [dataset_id]
+    if kept is not None:
+        where_clauses.append("ip.id IN %s")
+        where_params.append(kept)
+    where_sql = " AND ".join(where_clauses)
+
+    carry = ("ingested_at", "business_key")
+    if date_field:
+        source, source_params = _dated_source(
+            date_field,
+            "ingested_payloads ip",
+            [],
+            where_sql,
+            where_params,
+            extra_columns=carry,
+        )
+        window = ""
+        window_params: list[object] = []
+        if period is not None:
+            if period.field == date_field:
+                window, window_params = _WINDOW, list(period.bounds())
+            else:
+                windowed, windowed_params = _dated_source(
+                    period.field,
+                    "ingested_payloads ip",
+                    [],
+                    where_sql,
+                    where_params,
+                    extra_columns=carry,
+                )
+                source, source_params = _dated_source(
+                    date_field,
+                    f"(SELECT ip.payload, ip.ingested_at, ip.business_key FROM {windowed}{_WINDOW}) ip",
+                    [*windowed_params, *period.bounds()],
+                    "",
+                    [],
+                    extra_columns=carry,
+                )
+    elif period is not None:
+        source, source_params = _dated_source(
+            period.field,
+            "ingested_payloads ip",
+            [],
+            where_sql,
+            where_params,
+            extra_columns=carry,
+        )
+        window, window_params = _WINDOW, list(period.bounds())
+    else:
+        source, source_params = "ingested_payloads ip", list(where_params)
+        window, window_params = "", []
+
+    cur.execute(
+        f"SELECT COUNT(*) AS n FROM {source}{window}",
+        [*source_params, *window_params],
+    )
+    total_rows = int(cur.fetchone()["n"])
+
+    cur.execute(
+        "SELECT MAX(ingested_at) AS max_ingested "
+        "FROM ingested_payloads ip WHERE " + where_sql,
+        where_params,
+    )
+    refreshed = cur.fetchone()["max_ingested"]
+    refreshed_at = refreshed.isoformat() if refreshed else None
+
+    try:
+        limit_value = int(limit)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        limit_value = 0
+    if limit_value <= 0 or total_rows == 0:
+        return {"rows": [], "total_rows": total_rows, "refreshed_at": refreshed_at}
+
+    if date_field:
+        order_by = "ORDER BY day DESC NULLS LAST, ingested_at DESC NULLS LAST, business_key ASC"
+    else:
+        order_by = "ORDER BY ingested_at DESC NULLS LAST, business_key ASC"
+    select_list = ", ".join(
+        f'ip.payload->%s AS "col{index}"' for index in range(len(names))
+    )
+    if not select_list:
+        select_list = 'NULL AS "col0"'
+    cur.execute(
+        f"SELECT {select_list} FROM {source}{window} {order_by} LIMIT %s",
+        [*names, *source_params, *window_params, limit_value],
+    )
+    rows = [
+        [row[f"col{index}"] for index in range(len(names))] for row in cur.fetchall()
+    ]
+    return {"rows": rows, "total_rows": total_rows, "refreshed_at": refreshed_at}
 
 
 def totals_by_currency(
