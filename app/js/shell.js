@@ -85,6 +85,7 @@
   // link falls back to Data sources, its nav item leaves the DOM).
   var STUDIO_PANELS = [
     { name: "sources", label: "Data sources", panels: ["sources"] },
+    { name: "datasets", label: "Datasets", panels: ["datasets"] },
     { name: "suggestions", label: "Suggestions", panels: ["suggestions"] },
     { name: "outcomes", label: "Suggestion outcomes", panels: ["outcomes"] },
     { name: "pii", label: "PII flags", panels: ["pii"] },

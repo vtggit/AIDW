@@ -108,11 +108,11 @@ def test_issue264_freeform():
     assert '<button id="wizard-generate"' in text
     assert "Generate diagram" in text
 
-    # Count badges (exact literal prefix, exactly three occurrences); the id is exact, and a
+    # Count badges (exact literal prefix, exactly four occurrences); the id is exact, and a
     # badge may carry more attributes after it (a live region's role, for one)
     badge_prefix = '<span class="badge wh-count" id="'
-    assert text.count(badge_prefix) == 3
-    for bid in ["sources-count", "inbox-count", "pii-count"]:
+    assert text.count(badge_prefix) == 4
+    for bid in ["sources-count", "datasets-count", "inbox-count", "pii-count"]:
         assert f'{badge_prefix}{bid}"' in text
 
     # At least four panels (issue389 adds a fifth)
