@@ -269,7 +269,7 @@
         </div>
         <div class="feedkeys-card" data-testid="feedkeys-card">
             <p class="feedkeys-meta">Feed address: <code data-testid="feedkeys-address">/api/feed/v4</code></p>
-            <p class="feedkeys-note" data-testid="feedkeys-note">Excel and BI tools read the feed with a key sent as the X-Api-Key header.</p>
+            <div class="feedkeys-note" data-testid="feedkeys-note"><p>In Excel or Power BI, choose Get Data, then OData feed, and enter this address. Sign in with Basic: the password is the key, and the user name is the key's principal. A key without a principal takes any user name.</p><p>Other tools can send the key as the X-Api-Key header.</p></div>
         </div>
         <div id="feedkeys-table-wrap" class="feedkeys-table-wrap" data-testid="feedkeys-table-wrap"></div>
     </section>

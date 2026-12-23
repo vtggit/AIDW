@@ -9,6 +9,10 @@
  *     wider than it, so the page itself never scrolls sideways
  *   • the gap between the two cards is one spacing token: a margin on
  *     the table card, never card padding
+ *   • the create form stacks its fields, keeps its checkbox before
+ *     its label and its Save beside its Cancel (.feedkeys-new-form)
+ *   • the one-time key and its lines stand in a box of their own
+ *     (.feedkey-reveal)
  *
  * Colours, radii and spacing come from tokens.css only — no raw colour
  * values.  Every rule here is scoped to the panel's own classes, so
@@ -21,6 +25,9 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
     padding: var(--space-4);
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 /* The table card: the credentials table's own sideways scroll box.
@@ -32,6 +39,8 @@
     border-radius: var(--radius-card);
     padding: var(--space-3);
     margin-top: var(--space-4);
+    max-width: 100%;
+    min-width: 0;
 }
 
 /* The feed address line; the address itself in the figures' typeface. */
@@ -39,10 +48,14 @@
     margin: 0;
     color: var(--color-ink);
     font-size: 0.875rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .feedkeys-meta code {
     font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+    word-break: break-all;
 }
 
 /* The note under the address line. */
@@ -50,6 +63,115 @@
     margin: var(--space-2) 0 0;
     color: var(--color-ink-secondary);
     font-size: 0.875rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.feedkeys-note p {
+    margin: 0;
+}
+
+.feedkeys-note p + p {
+    margin-top: var(--space-2);
+}
+
+/* The create form: one field below the other, the checkbox before
+ * its label, Save beside Cancel. */
+.feedkeys-new-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    max-width: 100%;
+    min-width: 0;
+}
+
+.feedkeys-new-form[hidden] {
+    display: none;
+}
+
+.feedkeys-new-form label {
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.feedkeys-new-form input[type="text"] {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--touch-min);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.feedkeys-principal-hint {
+    margin: 0;
+    color: var(--color-ink-secondary);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.feedkeys-check-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-min);
+}
+
+.feedkeys-check-row input[type="checkbox"] {
+    flex: 0 0 auto;
+    accent-color: var(--color-accent);
+}
+
+.feedkeys-form-actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* The one-time key and its lines, in a box of their own; the key
+ * itself in the figures' typeface. */
+.feedkey-reveal {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-card);
+    padding: var(--space-4);
+}
+
+.feedkey-reveal p {
+    margin: 0;
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+.feedkey-reveal [data-testid="feedkey-reveal-user"] {
+    color: var(--color-ink-secondary);
+}
+
+.feedkey-reveal code {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+    word-break: break-all;
 }
 
 /* The credentials table: full width, one row per credential, the key

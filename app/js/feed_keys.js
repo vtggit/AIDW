@@ -4,12 +4,17 @@
  * Admin panel over /api/feed-credentials, through the existing ApiClient
  * (never fetch() directly).  When the current user is an admin the section
  * shows, above the table:
- *   • the feed address /api/feed/v4
- *   • the note "Excel and BI tools read the feed with a key sent as the
- *     X-Api-Key header."
+ *   • the feed address, the API base with /feed/v4 resolved against the
+ *     page's own address
+ *   • the note telling Excel and Power BI to enter that address and sign
+ *     in with Basic, and other tools to send the key as the X-Api-Key
+ *     header
  *   • a "New feed key" button (data-requires-role="admin") that opens a
  *     form with a required "Name", an optional "Principal" text input
  *     and a "May read PII values" checkbox (unticked by default).
+ *     The Principal field carries a hint, tied to it with
+ *     aria-describedby, saying it is the only user name the key accepts
+ *     in Excel and Power BI and that without it any user name works.
  *     Saving sends POST /api/feed-credentials with name and principal
  *     (null when empty) — plus pii_reader: true only when the box is
  *     ticked — then POST /api/feed-credentials/<new id>/rotate for the
@@ -65,8 +70,11 @@
  *
  * The one-time key: the rotate response's `key` is shown exactly once, in
  * a reveal box (data-testid="feedkey-reveal") with the text "Copy this key
- * now. It will not be shown again." and a "Done" button.  "Done" removes
- * the box and the key from the page, then the table reloads.
+ * now. It will not be shown again.", the key and, below the key, a line
+ * saying the key is the password in Excel and Power BI and naming the
+ * key's principal as the user name — or that any user name works for a
+ * key without a principal — and a "Done" button.  "Done" removes the
+ * box, the key and the line from the page, then the table reloads.
  *
  * An empty list puts the shared empty state in place of the line: one
  * .wh-empty-state element (data-testid "feedkeys-empty", as before)
@@ -137,6 +145,24 @@ const FeedKeys = {
     /** The section element from studio.html, or null when absent. */
     _section() {
         return document.querySelector('[data-panel="feedkeys"]');
+    },
+
+    /** The feed's full address: the API base with /feed/v4, resolved
+     *  against the page's own address, so a relative base such as /api
+     *  gains the page's origin and an absolute base keeps its own host.
+     *  Falls back to /feed/v4 on the page's own origin when the base
+     *  cannot be read.  Never throws. */
+    _feedAddress() {
+        try {
+            const base =
+                typeof Config !== 'undefined' && Config && typeof Config.API_BASE_URL === 'string'
+                    ? Config.API_BASE_URL.trim().replace(/\/+$/, '')
+                    : '';
+            const path = base === '' ? '/api/feed/v4' : base + '/feed/v4';
+            return new URL(path, window.location.href).href;
+        } catch (e) {
+            return '/api/feed/v4';
+        }
     },
 
     /** True when the current user holds the admin role.  Never throws:
@@ -426,6 +452,7 @@ const FeedKeys = {
     _buildForm() {
         const form = document.createElement('form');
         form.setAttribute('data-testid', 'feedkeys-new-form');
+        form.className = 'feedkeys-new-form';
         form.noValidate = true;
 
         const nameLabel = document.createElement('label');
@@ -444,6 +471,14 @@ const FeedKeys = {
         principalInput.type = 'text';
         principalInput.id = 'feedkeys-principal-input';
         principalInput.setAttribute('data-testid', 'feedkeys-principal-input');
+        principalInput.setAttribute('aria-describedby', 'feedkeys-principal-hint');
+
+        const principalHint = document.createElement('p');
+        principalHint.id = 'feedkeys-principal-hint';
+        principalHint.className = 'feedkeys-principal-hint';
+        principalHint.setAttribute('data-testid', 'feedkeys-principal-hint');
+        principalHint.textContent =
+            'Optional: the only user name that the key accepts in Excel and Power BI. Without it, any user name works.';
 
         const piiLabel = document.createElement('label');
         piiLabel.htmlFor = 'feedkeys-pii-input';
@@ -452,6 +487,11 @@ const FeedKeys = {
         piiInput.type = 'checkbox';
         piiInput.id = 'feedkeys-pii-input';
         piiInput.setAttribute('data-testid', 'feedkeys-pii-input');
+
+        const piiRow = document.createElement('div');
+        piiRow.className = 'feedkeys-check-row';
+        piiRow.appendChild(piiInput);
+        piiRow.appendChild(piiLabel);
 
         const save = document.createElement('button');
         save.type = 'submit';
@@ -465,14 +505,18 @@ const FeedKeys = {
         cancel.setAttribute('data-testid', 'feedkeys-cancel');
         cancel.textContent = 'Cancel';
 
+        const actions = document.createElement('div');
+        actions.className = 'feedkeys-form-actions';
+        actions.appendChild(save);
+        actions.appendChild(cancel);
+
         form.appendChild(nameLabel);
         form.appendChild(nameInput);
         form.appendChild(principalLabel);
         form.appendChild(principalInput);
-        form.appendChild(piiLabel);
-        form.appendChild(piiInput);
-        form.appendChild(save);
-        form.appendChild(cancel);
+        form.appendChild(principalHint);
+        form.appendChild(piiRow);
+        form.appendChild(actions);
         form.addEventListener('submit', (event) => {
             event.preventDefault();
             this._saveNewKey(nameInput, principalInput, piiInput, save);
@@ -586,7 +630,7 @@ const FeedKeys = {
             }
 
             this._closeForm();
-            this._showReveal(key);
+            this._showReveal(key, principal);
         } finally {
             if (saveBtn) saveBtn.disabled = false;
         }
@@ -594,17 +638,21 @@ const FeedKeys = {
 
     /**
      * The one-time reveal box: the key written once, as text, next to the
-     * note "Copy this key now. It will not be shown again." and a "Done"
-     * button.  "Done" removes the box (and the key) from the page and
-     * reloads the table.
+     * note "Copy this key now. It will not be shown again." and, below
+     * the key, a line naming the principal as the user name in Excel and
+     * Power BI — or saying any user name works when the key has no
+     * principal — and a "Done" button.  The principal is written as
+     * text, never as markup.  "Done" removes the box, the key and the
+     * line from the page and reloads the table.
      */
-    _showReveal(key) {
+    _showReveal(key, principal) {
         const slot = this._revealSlot();
         if (!slot) return;
         slot.textContent = '';
 
         const box = document.createElement('div');
         box.setAttribute('data-testid', 'feedkey-reveal');
+        box.className = 'feedkey-reveal';
 
         const note = document.createElement('p');
         note.setAttribute('data-testid', 'feedkey-reveal-note');
@@ -614,6 +662,14 @@ const FeedKeys = {
         value.setAttribute('data-testid', 'feedkey-reveal-key');
         value.textContent = key;
 
+        const userLine = document.createElement('p');
+        userLine.setAttribute('data-testid', 'feedkey-reveal-user');
+        const principalText = this._text(principal).trim();
+        userLine.textContent =
+            principalText !== ''
+                ? 'In Excel or Power BI, this key is the password. The user name is ' + principalText + '.'
+                : 'In Excel or Power BI, this key is the password. Any user name works.';
+
         const done = this._roleButton('feedkey-reveal-done', 'Done', 'btn btn-secondary btn-sm', () => {
             box.remove();
             this._loadTable();
@@ -621,6 +677,7 @@ const FeedKeys = {
 
         box.appendChild(note);
         box.appendChild(value);
+        box.appendChild(userLine);
         box.appendChild(done);
         slot.appendChild(box);
     },
@@ -722,7 +779,7 @@ const FeedKeys = {
             res.data.key !== ''
         ) {
             this._setError('');
-            this._showReveal(res.data.key);
+            this._showReveal(res.data.key, record.principal);
             restore();
             return;
         }
@@ -1157,6 +1214,11 @@ const FeedKeys = {
             return;
         }
         section.hidden = false;
+
+        const addressEl = section.querySelector('[data-testid="feedkeys-address"]');
+        if (addressEl) {
+            addressEl.textContent = this._feedAddress();
+        }
 
         const host = this._host();
         if (!host) return;
