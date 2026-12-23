@@ -473,7 +473,7 @@
     background: var(--color-surface);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
-    padding: var(--space-3) var(--space-4) var(--space-2);
+    padding: 0 var(--space-4) var(--space-2);
     font-size: 0.875rem;
     color: var(--color-ink-secondary);
 }
@@ -487,11 +487,15 @@
     text-align: right;
 }
 
-/* The runs region's top padding keeps the "no policy chosen" line off
- * its upper edge; the pinned header row compensates for that padding
- * so it still meets the region's inner top edge when scrolled. */
-.wh-retention-runs-table thead th {
-    top: calc(var(--space-3) * -1);
+/* The line "Select a policy to see its runs." is the region's only
+ * content without an element of its own. It stands var(--space-3)
+ * below the region's upper edge; the space is content, not padding,
+ * so the region keeps its place and size in the split, and the runs
+ * table's pinned header row still meets the region's top edge. */
+#retention-runs:not(:has(*))::before {
+    content: "";
+    display: block;
+    height: var(--space-3);
 }
 
 .wh-retention-runs-table td.is-num {
@@ -573,20 +577,21 @@
         min-height: 0;
     }
 
-    /* While the form is open (or the policies read is refused to a
-     * non-admin) the runs list and its heading give way, and the
-     * policy region takes the whole split so the form is seen whole. */
-    section[data-panel="retention"].retention-form-open .retention-runs-head,
-    section[data-panel="retention"].retention-form-open #retention-runs,
-    section[data-panel="retention"].retention-hide-runs .retention-runs-head,
-    section[data-panel="retention"].retention-hide-runs #retention-runs {
-        display: none;
-    }
-
+    /* While the runs give way (below), the policy region takes the
+     * whole split so the form is seen whole. */
     section[data-panel="retention"].retention-form-open #retention-policy-table-wrap,
     section[data-panel="retention"].retention-hide-runs #retention-policy-table-wrap {
         flex: 1 1 auto;
     }
+}
+
+/* While the form is open (or the policies read is refused to a
+ * non-admin) the runs list and its heading give way, at every width. */
+section[data-panel="retention"].retention-form-open .retention-runs-head,
+section[data-panel="retention"].retention-form-open #retention-runs,
+section[data-panel="retention"].retention-hide-runs .retention-runs-head,
+section[data-panel="retention"].retention-hide-runs #retention-runs {
+    display: none;
 }
 
 /* In a short desktop window the runs list and its heading give way

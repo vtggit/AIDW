@@ -1493,9 +1493,12 @@ const Retention = {
                     field.focus();
                 }
             };
+            // Locked from the change on: while the count waits its 400 ms,
+            // while it is out, and when a sweep cannot carry the policy out.
             const previewLocked = () => {
                 return enabledInput && enabledInput.checked === true
-                    && (previewState === 'pending' || previewState === 'blocked');
+                    && (previewState === 'waiting' || previewState === 'pending'
+                        || previewState === 'blocked');
             };
             const syncButtons = () => {
                 if (saveBtn) {
@@ -1633,6 +1636,9 @@ const Retention = {
             }
             if (datasetSel) {
                 datasetSel.addEventListener('change', () => { clearFormError(); schedulePreview(); });
+            }
+            if (actionSel) {
+                actionSel.addEventListener('change', () => { clearFormError(); schedulePreview(); });
             }
             if (enabledInput) {
                 enabledInput.addEventListener('change', () => { clearFormError(); syncButtons(); schedulePreview(); });
@@ -2053,7 +2059,9 @@ const Retention = {
                 { is_enabled: true }
             );
             delete row.dataset.enableBusy;
-            if (!row.isConnected) return;
+            // A form opened meanwhile has taken the rows' place: the table is
+            // still read again, and what was read is drawn when it closes.
+            if (!row.isConnected && !res.ok) return;
             if (res.ok) {
                 pendingFocus = { kind: 'control', rowId: String(row.dataset.id), testid: 'retention-policy-toggle', action: 'toggle-enabled' };
                 await reloadTable();
@@ -2086,7 +2094,9 @@ const Retention = {
                 { is_enabled: false }
             );
             delete row.dataset.toggleBusy;
-            if (!row.isConnected) return;
+            // A form opened meanwhile has taken the rows' place: the table is
+            // still read again, and what was read is drawn when it closes.
+            if (!row.isConnected && !res.ok) return;
             if (res.ok) {
                 pendingFocus = { kind: 'control', rowId: String(row.dataset.id), testid: 'retention-policy-toggle', action: 'toggle-enabled' };
                 await reloadTable();

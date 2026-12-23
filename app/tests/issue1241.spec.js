@@ -198,6 +198,34 @@ test('issue1241 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="retention-policy-table"]')).toBeVisible();
   await expect(page.locator('[data-testid="retention-policy-row"]')).toHaveCount(3);
   await pauseNow();
+
+  // The line of the runs region stands var(--space-3) below the region's
+  // upper edge, and the space is not the region's own: its top padding
+  // stays 0, so the split gives the region the same place and size.
+  const sizeBefore = page.viewportSize();
+  for (const [w, h] of [[1440, 900], [1024, 768]]) {
+    await page.setViewportSize({ width: w, height: h });
+    await expect(page.locator('[data-testid="retention-runs"]')).toHaveText('Select a policy to see its runs.');
+    const m = await page.evaluate(() => {
+      const region = document.querySelector('[data-testid="retention-runs"]');
+      const cs = getComputedStyle(region);
+      const range = document.createRange();
+      range.selectNodeContents(region);
+      const text = range.getBoundingClientRect();
+      const lineHeight = cs.lineHeight === 'normal' ? text.height : parseFloat(cs.lineHeight);
+      const gap = text.top - (lineHeight - text.height) / 2
+        - region.getBoundingClientRect().top - parseFloat(cs.borderTopWidth);
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;visibility:hidden;height:var(--space-3)';
+      document.body.appendChild(probe);
+      const space = probe.getBoundingClientRect().height;
+      probe.remove();
+      return { gap, space, paddingTop: cs.paddingTop };
+    });
+    expect(Math.abs(m.gap - m.space), 'the runs line stands var(--space-3) off the edge at ' + w + 'x' + h).toBeLessThan(1);
+    expect(m.paddingTop, 'the runs region keeps its own top padding at ' + w + 'x' + h).toBe('0px');
+  }
+  await page.setViewportSize(sizeBefore);
   await expect(row('pol-1').locator('[data-testid="retention-policy-table-class"]')).toHaveText('Load log entries');
   await expect(row('pol-1').locator('[data-testid="retention-policy-action"]')).toHaveText('Purge');
   await expect(row('pol-1').locator('[data-testid="retention-policy-scope"]')).toHaveText('One dataset');
@@ -307,6 +335,8 @@ test('issue1241 freeform', async ({ page }) => {
 
   // ---- the count: debounce, stale answers, locks ----
   await openAdd();
+  // A name, so that only the lock can keep Enter from saving below.
+  await form().locator('[data-testid="retention-form-name"]').fill('Counted policy');
   previewRequests.length = 0;
   await form().locator('[data-testid="retention-form-table-class"]').selectOption('discovery_runs');
   await form().locator('[data-testid="retention-form-period"]').click();
@@ -350,6 +380,14 @@ test('issue1241 freeform', async ({ page }) => {
   holdNext.preview = 1;
   await form().locator('[data-testid="retention-form-period"]').fill('30');
   await form().locator('[data-testid="retention-form-enabled"]').check();
+  // Locked from the tick on, also in the 400 ms before the count is asked for.
+  await expect(form().locator('[data-testid="retention-form-save"]'),
+    'Save is locked before the count is asked for').toHaveAttribute('aria-disabled', 'true');
+  const postsEarly = postRequests.length;
+  await form().locator('[data-testid="retention-form-period"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  expect(postRequests, 'Enter before the count is asked for saves nothing').toHaveLength(postsEarly);
   await page.clock.runFor(450);
   await expect(form().locator('[data-testid="retention-form-save"]')).toHaveAttribute('aria-disabled', 'true');
   const postsLock = postRequests.length;
@@ -463,6 +501,22 @@ test('issue1241 freeform', async ({ page }) => {
   await closeByEscape();
   await expect(row('pol-1').locator('[data-testid="retention-policy-enabled-label"]')).toHaveText('Disabled');
 
+  // ... and when the answer to "Disable" itself comes while the form is open.
+  await row('pol-1').locator('[data-testid="retention-policy-toggle"]').click();
+  await page.locator('[data-testid="retention-enable-yes"]').click();
+  await expect(row('pol-1').locator('[data-testid="retention-policy-enabled-label"]')).toHaveText('Enabled');
+  holdNext.put = true;
+  await row('pol-1').locator('[data-testid="retention-policy-toggle"]').click();
+  await expect.poll(() => holds.puts.length).toBe(1);
+  await row('pol-1').locator('[data-testid="retention-policy-edit"]').click();
+  await expect(form()).toBeVisible();
+  await releaseHold('puts');
+  await page.clock.runFor(50);
+  await expect(form()).toBeVisible();
+  await closeByEscape();
+  await expect(row('pol-1').locator('[data-testid="retention-policy-enabled-label"]'),
+    'after Escape the table shows the new state').toHaveText('Disabled');
+
   // ---- layout ----
   const checkLayout = async () => {
     const result = await page.evaluate(() => {
@@ -516,6 +570,14 @@ test('issue1241 freeform', async ({ page }) => {
   // Buttons do not move when the count comes (390 px) nor when a note comes (1024 px).
   await page.setViewportSize({ width: 390, height: 844 });
   await openAdd();
+  // The runs give way to the open form at this width too.
+  await expect(page.locator('[data-testid="retention-runs-head"]'), 'runs heading at 390 px').toBeHidden();
+  await expect(page.locator('#retention-runs'), 'runs list at 390 px').toBeHidden();
+  const figuresRoom = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="retention-form-figures"]');
+    return { height: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) };
+  });
+  expect(figuresRoom.height, 'the count line has room for three lines').toBeGreaterThanOrEqual(3 * figuresRoom.line - 0.5);
   await form().locator('[data-testid="retention-form-period"]').fill('30');
   const topBeforeCount = await page.evaluate(() => document.querySelector('[data-testid="retention-form-save"]').getBoundingClientRect().top);
   await page.clock.runFor(450);
@@ -529,6 +591,36 @@ test('issue1241 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="retention-form-error"]')).toBeVisible();
   const topAfterNote = await page.evaluate(() => document.querySelector('[data-testid="retention-form-save"]').getBoundingClientRect().top);
   expect(topAfterNote).toBe(topBeforeNote);
+  await closeByEscape();
+
+  // A change of the action of an edited policy is a change of a field:
+  // the note clears and the rows are counted again for the new action,
+  // so a policy that no sweep could carry out can be saved with Purge.
+  await row('pol-2').locator('[data-testid="retention-policy-edit"]').click();
+  await expect(form()).toBeVisible();
+  await page.clock.runFor(450);
+  await form().locator('[data-testid="retention-form-name"]').fill('');
+  await page.clock.runFor(450);
+  await form().locator('[data-testid="retention-form-save"]').click();
+  await expectFormError('Name is required.', 'retention-form-name');
+  const previewsBeforeAction = previewRequests.length;
+  await form().locator('[data-testid="retention-form-action"]').selectOption('purge');
+  await expect(page.locator('[data-testid="retention-form-error"]'), 'a change of the action clears the note').toBeHidden();
+  await expect(form().locator('[data-testid="retention-form-name"]')).not.toHaveAttribute('aria-invalid', 'true');
+  await page.clock.runFor(450);
+  await expect.poll(() => previewRequests.length, 'a change of the action counts again').toBe(previewsBeforeAction + 1);
+  expect(previewRequests[previewRequests.length - 1].url).toContain('action=purge');
+  controls.previewMode = 'blocked';
+  controls.previewBlockedDetail = "action 'anonymize' is not yet supported (purge only)";
+  await form().locator('[data-testid="retention-form-action"]').selectOption('anonymize');
+  await form().locator('[data-testid="retention-form-name"]').fill('Field profiles anonymize');
+  await form().locator('[data-testid="retention-form-enabled"]').check();
+  await page.clock.runFor(450);
+  await expect(form().locator('[data-testid="retention-form-save"]')).toHaveAttribute('aria-disabled', 'true');
+  controls.previewMode = 'normal';
+  await form().locator('[data-testid="retention-form-action"]').selectOption('purge');
+  await page.clock.runFor(450);
+  await expect(form().locator('[data-testid="retention-form-save"]'), 'Purge unlocks the save').not.toHaveAttribute('aria-disabled', 'true');
   await closeByEscape();
 
   // ---- a user without the role, whose read is refused ----
