@@ -397,3 +397,73 @@ def test_issue1207_freeform(client, admin_headers, user_headers, monkeypatch):
     resp = client.get("/api/datasets/overview", headers=user_headers)
     assert resp.status_code == 200, resp.text
     assert resp.json()[2]["last_load"]["status"] == "failed"
+
+    # Made last: the datasets still come in the order of their names, small
+    # and capital letters alike, then of their ids, and so do the pipelines
+    # of a dataset. Two pipelines' finished runs that ended at one time: the
+    # greater id is the last load. A pipeline whose only finished run has no
+    # end time does not outrank one that has.
+    for dataset_id, name in (
+        ("ov-ds-zz-aardvark", "aardvark"),
+        ("ov-ds-a-orders", "ORDERS"),
+    ):
+        _insert(
+            "INSERT INTO datasets (id, name, source_id, created_at, updated_at) "
+            "VALUES (%s, %s, NULL, NOW(), NOW())",
+            (dataset_id, name),
+        )
+    for pipeline_id, name in (
+        ("ov-p-aard-b", "b-load"),
+        ("ov-p-aard-a", "A-load"),
+        ("ov-p-aard-c", "c-load"),
+    ):
+        _insert(
+            "INSERT INTO pipelines "
+            "(id, name, dataset_id, is_enabled, created_at, updated_at) "
+            "VALUES (%s, %s, 'ov-ds-zz-aardvark', TRUE, NOW(), NOW())",
+            (pipeline_id, name),
+        )
+    for run_id, pipeline_id, status, finished_at, capped, error_detail in (
+        (
+            "ov-r-aard-1",
+            "ov-p-aard-b",
+            "failed",
+            "2026-12-10T08:00:00+00:00",
+            False,
+            "aardvark failure",
+        ),
+        (
+            "ov-r-aard-9",
+            "ov-p-aard-a",
+            "succeeded",
+            "2026-12-10T08:00:00+00:00",
+            True,
+            None,
+        ),
+        ("ov-r-aard-z", "ov-p-aard-c", "succeeded", None, False, None),
+    ):
+        _insert(
+            "INSERT INTO runs "
+            "(id, name, pipeline_id, status, finished_at, capped, "
+            "error_detail, created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), NOW())",
+            (run_id, run_id, pipeline_id, status, finished_at, capped, error_detail),
+        )
+    resp = client.get("/api/datasets/overview", headers=user_headers)
+    assert resp.status_code == 200, resp.text
+    found = resp.json()
+    assert [(entry["name"], entry["id"]) for entry in found] == [
+        ("aardvark", "ov-ds-zz-aardvark"),
+        ("Budget", "ov-ds-budget"),
+        ("customers", "ov-ds-customers"),
+        ("ORDERS", "ov-ds-a-orders"),
+        ("Orders", "ov-ds-orders"),
+        ("Typed by hand", "ov-ds-typed"),
+    ]
+    assert [p["name"] for p in found[0]["pipelines"]] == ["A-load", "b-load", "c-load"]
+    assert found[0]["last_load"] == {
+        "status": "succeeded",
+        "capped": True,
+        "finished_at": "2026-12-10T08:00:00+00:00",
+        "error_detail": None,
+    }

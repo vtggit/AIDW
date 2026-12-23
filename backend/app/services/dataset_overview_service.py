@@ -34,34 +34,35 @@ pipeline_agg AS (
 last_load AS (
     SELECT DISTINCT ON (p.dataset_id)
         p.dataset_id,
-        r.status,
-        COALESCE(r.capped, FALSE) AS capped,
-        r.finished_at,
-        r.error_detail
-    FROM runs r
-    JOIN pipelines p ON p.id = r.pipeline_id
-    WHERE r.status IN ('succeeded', 'failed')
-    ORDER BY p.dataset_id, r.finished_at DESC NULLS LAST, r.id DESC
+        n.status,
+        COALESCE(n.capped, FALSE) AS capped,
+        n.finished_at,
+        n.error_detail
+    FROM pipelines p
+    CROSS JOIN LATERAL (
+        SELECT r.id, r.status, r.capped, r.finished_at, r.error_detail
+        FROM runs r
+        WHERE r.pipeline_id = p.id AND r.status IN ('succeeded', 'failed')
+        ORDER BY r.finished_at DESC NULLS LAST, r.id DESC
+        LIMIT 1
+    ) n
+    WHERE p.dataset_id IS NOT NULL
+    ORDER BY p.dataset_id, n.finished_at DESC NULLS LAST, n.id DESC
 ),
 tile_agg AS (
     SELECT
-        td.dataset_id,
-        json_agg(
-            json_build_object(
-                'id', td.item_id,
-                'name', td.tile_name,
-                'dashboard_name', td.dashboard_name
+        ds.id AS dataset_id,
+        (
+            SELECT json_agg(
+                json_build_object(
+                    'id', di.id,
+                    'name', COALESCE(NULLIF(di.title, ''), di.name),
+                    'dashboard_name', d.name
+                )
             )
-        ) AS tiles
-    FROM (
-        SELECT DISTINCT
-            ds.id AS dataset_id,
-            di.id AS item_id,
-            COALESCE(NULLIF(di.title, ''), di.name) AS tile_name,
-            d.name AS dashboard_name
-        FROM datasets ds
-        JOIN dashboard_items di ON (
-            di.source_suggestion_id IN (
+            FROM dashboard_items di
+            LEFT JOIN dashboards d ON d.id = di.dashboard_id
+            WHERE di.source_suggestion_id IN (
                 SELECT s.id FROM suggestions s WHERE s.dataset_id = ds.id
             )
             OR di.id IN (
@@ -70,10 +71,8 @@ tile_agg AS (
                 JOIN discovered_fields df ON df.id = dif.discovered_field_id
                 WHERE df.dataset_id = ds.id
             )
-        )
-        LEFT JOIN dashboards d ON d.id = di.dashboard_id
-    ) td
-    GROUP BY td.dataset_id
+        ) AS tiles
+    FROM datasets ds
 )
 SELECT
     ds.id,
