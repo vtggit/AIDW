@@ -73,10 +73,12 @@ test('issue1240 freeform', async ({ page }) => {
   let sweepFailStatus = null;
   let holdNextPut = false;
   let holdNextSweep = false;
+  let holdNextDelete = false;
   const holdPreviewIds = new Set();
   const heldPreviews = [];
   const heldPuts = [];
   const heldSweeps = [];
+  const heldDeletes = [];
   const putRequests = [];
   const postRequests = [];
   const deleteRequests = [];
@@ -119,6 +121,13 @@ test('issue1240 freeform', async ({ page }) => {
     expect(held, 'a sweep POST is held').toBeTruthy();
     return makeSweepRun(held.route, held.request);
   };
+  const releaseDelete = () => {
+    const held = heldDeletes.shift();
+    expect(held, 'a DELETE is held').toBeTruthy();
+    const index = policies.findIndex((p) => String(p.id) === held.id);
+    const removed = policies.splice(index, 1)[0];
+    return fulfill(held.route, 200, removed);
+  };
 
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -152,6 +161,7 @@ test('issue1240 freeform', async ({ page }) => {
     if (url.includes('/api/retention-policies') && method === 'DELETE') {
       const id = decodeURIComponent(url.split('/api/retention-policies/')[1].split(/[?#]/)[0]);
       deleteRequests.push({ url, id });
+      if (holdNextDelete) { holdNextDelete = false; heldDeletes.push({ route, id }); return; }
       if (deleteFail) return fulfill(route, 500, { detail: 'delete blew up' });
       const index = policies.findIndex((p) => String(p.id) === id);
       if (index === -1) return fulfill(route, 404, { detail: 'not found' });
@@ -259,6 +269,20 @@ test('issue1240 freeform', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect.poll(() => putRequests.length).toBe(1);
   expect(putRequests[0].body).toEqual({ is_enabled: true });
+  // "Cancel" takes no press while the request is open: by key or by click,
+  // the question stays and "Cancel" keeps the keyboard.
+  {
+    const cancel = row('pol-1').locator('[data-testid="retention-enable-cancel"]');
+    const question = row('pol-1').locator('[data-testid="retention-enable-confirm"]');
+    await expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    await cancel.focus();
+    await page.keyboard.press('Enter');
+    await expect(question, 'Enter on Cancel while the request is open').toBeVisible();
+    await cancel.click({ force: true });
+    await expect(question, 'a click on Cancel while the request is open').toBeVisible();
+    await expect(cancel).toBeFocused();
+    expect(putRequests).toHaveLength(1);
+  }
   releasePut();
   await expect(row('pol-1').locator('[data-testid="retention-policy-enabled-label"]')).toHaveText('Enabled');
   await expect(row('pol-1').locator('[data-testid="retention-policy-toggle"]')).toBeFocused();
@@ -367,6 +391,20 @@ test('issue1240 freeform', async ({ page }) => {
   await expect.poll(() => postRequests.length).toBe(2);
   await expect(row('pol-8').locator('[data-testid="retention-sweep-run"]')).toHaveAttribute('aria-disabled', 'true');
   await expect(row('pol-8').locator('[data-testid="retention-sweep-cancel"]')).toHaveAttribute('aria-disabled', 'true');
+  // "Cancel" takes no press while the sweep is open: by key or by click,
+  // the question stays and "Cancel" keeps the keyboard.
+  {
+    const cancel = row('pol-8').locator('[data-testid="retention-sweep-cancel"]');
+    const question = row('pol-8').locator('[data-testid="retention-sweep-confirm"]');
+    await expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    await cancel.focus();
+    await page.keyboard.press('Enter');
+    await expect(question, 'Enter on Cancel while the sweep is open').toBeVisible();
+    await cancel.click({ force: true });
+    await expect(question, 'a click on Cancel while the sweep is open').toBeVisible();
+    await expect(cancel).toBeFocused();
+    expect(postRequests).toHaveLength(2);
+  }
   releaseSweep();
   await expect(row('pol-8').locator('[data-testid="retention-sweep-result"]')).toHaveText('Sweep succeeded: 42 purged, 3 anonymized');
   await expect(row('pol-8').locator('[data-testid="retention-policy-edit"]')).toBeVisible();
@@ -512,8 +550,25 @@ test('issue1240 freeform', async ({ page }) => {
   await expect(row('pol-13')).toHaveCount(0);
   await expect(row('pol-14').locator('[data-testid="retention-policy-delete"]')).toBeFocused();
   await expect(page.locator('[data-testid="retention-runs"]')).toHaveText('Select a policy to see its runs.');
+  holdNextDelete = true;
   await row('pol-14').locator('[data-testid="retention-policy-delete"]').click();
   await row('pol-14').locator('[data-testid="retention-policy-delete-confirm"]').click();
+  await expect.poll(() => heldDeletes.length).toBe(1);
+  // "Cancel" takes no press while the delete is open: by key or by click,
+  // the question stays and "Cancel" keeps the keyboard.
+  {
+    const cancel = row('pol-14').locator('[data-testid="retention-policy-delete-cancel"]');
+    const question = row('pol-14').locator('[data-testid="retention-policy-delete-confirm"]');
+    await expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    await cancel.focus();
+    await page.keyboard.press('Enter');
+    await expect(question, 'Enter on Cancel while the delete is open').toBeVisible();
+    await cancel.click({ force: true });
+    await expect(question, 'a click on Cancel while the delete is open').toBeVisible();
+    await expect(cancel).toBeFocused();
+    expect(deleteRequests.filter((d) => d.id === 'pol-14')).toHaveLength(1);
+  }
+  releaseDelete();
   await expect(row('pol-14')).toHaveCount(0);
   await expect(row('pol-12').locator('[data-testid="retention-policy-delete"]')).toBeFocused();
 

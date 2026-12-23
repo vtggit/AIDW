@@ -1725,6 +1725,10 @@ const Retention = {
             // handled here and never select the row.
             const actionEl = target.closest('[data-action]');
             if (actionEl) {
+                // A button marked aria-disabled takes no press (#1240): while
+                // the request of a question is open its buttons keep the
+                // keyboard but act on nothing, "Cancel" included.
+                if (actionEl.getAttribute('aria-disabled') === 'true') return;
                 const action = actionEl.getAttribute('data-action') || '';
                 const actionRow = actionEl.closest('[data-testid="retention-policy-row"]');
                 if (action === 'add-policy') {
