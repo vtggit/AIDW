@@ -167,12 +167,12 @@ test('issue847 freeform', async ({ page }) => {
   expect(
     await form.locator('[data-testid="retention-form-table-class"] option').allTextContents()
   ).toEqual([
-    'connection_tests',
-    'runs',
-    'discovery_runs',
-    'ingested_records',
-    'ingested_payloads',
-    'field_profiles',
+    'Connection tests',
+    'Pipeline runs',
+    'Discovery runs',
+    'Load log entries',
+    'Loaded rows',
+    'Field profiles',
   ]);
 
   // Fill the form: the new table class and a purge action, the scope left

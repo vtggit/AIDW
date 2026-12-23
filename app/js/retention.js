@@ -306,6 +306,40 @@ const Retention = {
     _ACTIONS: ['purge', 'anonymize'],
     _SCOPES: ['class', 'dataset'],
 
+    /** Word form of a table class, or the stored value when it has no
+     *  word form. */
+    _classLabel(value) {
+        const known = {
+            connection_tests: 'Connection tests',
+            runs: 'Pipeline runs',
+            discovery_runs: 'Discovery runs',
+            ingested_records: 'Load log entries',
+            ingested_payloads: 'Loaded rows',
+            field_profiles: 'Field profiles',
+        };
+        return typeof value === 'string' && Object.prototype.hasOwnProperty.call(known, value)
+            ? known[value]
+            : this._text(value);
+    },
+
+    /** Word form of an action, or the stored value when it has no
+     *  word form. */
+    _actionLabel(value) {
+        const known = { purge: 'Purge', anonymize: 'Anonymize' };
+        return typeof value === 'string' && Object.prototype.hasOwnProperty.call(known, value)
+            ? known[value]
+            : this._text(value);
+    },
+
+    /** Word form of a scope, or the stored value when it has no word
+     *  form. */
+    _scopeLabel(value) {
+        const known = { class: 'All records', dataset: 'One dataset' };
+        return typeof value === 'string' && Object.prototype.hasOwnProperty.call(known, value)
+            ? known[value]
+            : this._text(value);
+    },
+
     /** "Add policy" toolbar button (admin only, rendered by init()). */
     _renderAddButton() {
         return '<div class="wh-retention-toolbar">'
@@ -510,20 +544,34 @@ const Retention = {
                     + this._esc(detail) + '</div>');
     },
 
-    /** Options for the dataset select: each dataset's name as label with
-     *  its id as value (both escaped); entries without an id are skipped. */
-    _renderDatasetOptions(datasets) {
-        if (!Array.isArray(datasets)) return '';
-        let html = '';
+    /** Options for the dataset select: a "Choose a dataset" placeholder
+     *  (value "") first, then each dataset sorted by display label
+     *  with its label (from `labelFor`, or its name) and its id as
+     *  value; entries without an id are skipped. */
+    _renderDatasetOptions(datasets, labelFor) {
+        let html = '<option value="">Choose a dataset</option>';
+        if (!Array.isArray(datasets)) return html;
+        const entries = [];
         for (let i = 0; i < datasets.length; i++) {
             const dataset = datasets[i];
             if (!dataset || typeof dataset !== 'object') continue;
             if (dataset.id === null || dataset.id === undefined) continue;
+            entries.push(dataset);
+        }
+        const labelOf = (dataset) => {
+            const label = typeof labelFor === 'function' ? labelFor(dataset) : '';
+            if (typeof label === 'string' && label !== '') return label;
+            return dataset.name === null || dataset.name === undefined ? '' : String(dataset.name);
+        };
+        entries.sort((left, right) => {
+            const byLabel = labelOf(left).toLowerCase().localeCompare(labelOf(right).toLowerCase());
+            return byLabel !== 0 ? byLabel : String(left.id).localeCompare(String(right.id));
+        });
+        for (let i = 0; i < entries.length; i++) {
+            const dataset = entries[i];
             const id = String(dataset.id);
-            const name = dataset.name === null || dataset.name === undefined
-                ? ''
-                : String(dataset.name);
-            const label = name !== '' ? name : id;
+            let label = labelOf(dataset);
+            if (label === '') label = id;
             html += '<option value="' + this._esc(id) + '">'
                 + this._esc(label) + '</option>';
         }
@@ -531,55 +579,64 @@ const Retention = {
     },
 
     /** The add-policy form plus its (initially hidden) error note.
-     *  `datasetsFailed` (GET /api/datasets failed) disables the dataset
-     *  select; scope=class stays usable.  The Enabled box carries no
-     *  checked attribute (a new policy starts off), and the hint
-     *  _ENABLED_HINT (set as text) stands under the box in the same
-     *  field, the box's aria-describedby pointing at the hint's id; an
-     *  edit pre-fills the box with the policy's own state.  The form is
-     *  novalidate so the JS validation below surfaces problems in
+     *  `datasetsFailed` (no successful GET /api/datasets list yet)
+     *  disables the dataset select and makes its placeholder say so.
+     *  The action select offers Purge only, plus the edited policy's
+     *  own action when it differs.  The Enabled box carries no checked
+     *  attribute (a new policy starts off), and the hint _ENABLED_HINT
+     *  (set as text) stands under the box in the same field, the box's
+     *  aria-describedby pointing at the hint's id; an edit pre-fills
+     *  the box with the policy's own state.  The error note stands
+     *  beside the buttons, inside the form.  The form is novalidate so
+     *  the JS validation below surfaces problems in
      *  data-testid="retention-form-error" instead of a native bubble. */
-    _renderForm(datasets, datasetsFailed) {
-        const optionHtml = (values) => values
+    _renderForm(datasets, datasetsFailed, labelFor, ownAction) {
+        const optionHtml = (values, labelFn) => values
             .map(
                 (value) =>
                     '<option value="' + this._esc(value) + '">'
-                    + this._esc(value) + '</option>'
+                    + this._esc(labelFn(value)) + '</option>'
             )
             .join('');
+        const actionValues = ['purge'];
+        if (ownAction && String(ownAction) !== 'purge') actionValues.push(String(ownAction));
         const datasetDisabled = datasetsFailed ? ' disabled' : '';
-        const datasetOptions = datasetsFailed ? '' : this._renderDatasetOptions(datasets);
+        const datasetOptions = datasetsFailed
+            ? '<option value="">Could not load datasets.</option>'
+            : this._renderDatasetOptions(datasets, labelFor);
         return '<form class="wh-retention-form" data-testid="retention-policy-form" novalidate>'
             + '<div class="wh-retention-field"><label>Policy name'
             + '<input type="text" data-testid="retention-form-name" required></label></div>'
-            + '<div class="wh-retention-field"><label>Table class'
+            + '<div class="wh-retention-field"><label>Records'
             + '<select data-testid="retention-form-table-class">'
-            + optionHtml(this._TABLE_CLASSES) + '</select></label></div>'
+            + optionHtml(this._TABLE_CLASSES, (value) => this._classLabel(value)) + '</select></label></div>'
             + '<div class="wh-retention-field"><label>Action'
             + '<select data-testid="retention-form-action">'
-            + optionHtml(this._ACTIONS) + '</select></label></div>'
+            + optionHtml(actionValues, (value) => this._actionLabel(value)) + '</select></label></div>'
             + '<div class="wh-retention-field"><label>Retention period (days)'
             + '<input type="number" data-testid="retention-form-period" required min="1"></label></div>'
-            + '<div class="wh-retention-field"><label>Scope'
+            + '<div class="wh-retention-field" data-testid="retention-form-scope-wrap" hidden><label>Applies to'
             + '<select data-testid="retention-form-scope">'
-            + optionHtml(this._SCOPES) + '</select></label></div>'
+            + optionHtml(this._SCOPES, (value) => this._scopeLabel(value)) + '</select></label></div>'
             + '<div class="wh-retention-field" data-testid="retention-form-dataset-wrap" hidden>'
             + '<label>Dataset'
             + '<select data-testid="retention-form-dataset"' + datasetDisabled + '>'
             + datasetOptions + '</select></label></div>'
-            + '<div class="wh-retention-field"><label><input type="checkbox"'
+            + '<div class="wh-retention-field wh-retention-field-enabled"><label><input type="checkbox"'
             + ' data-testid="retention-form-enabled"'
             + ' aria-describedby="retention-form-enabled-hint"> Enabled</label>'
             + '<p class="wh-retention-hint" id="retention-form-enabled-hint"'
             + ' data-testid="retention-form-enabled-hint">'
             + this._esc(this._ENABLED_HINT) + '</p></div>'
+            + '<div class="wh-retention-form-figures" data-testid="retention-form-figures" role="status"></div>'
             + '<div class="wh-retention-form-actions">'
             + '<button type="submit" data-testid="retention-form-save">Save policy</button>'
             + '<button type="button" data-action="cancel-policy"'
             + ' data-testid="retention-form-cancel">Cancel</button>'
+            + '<div class="wh-retention-form-error" id="retention-form-error"'
+            + ' data-testid="retention-form-error" role="alert" hidden></div>'
             + '</div>'
-            + '</form>'
-            + '<div class="wh-retention-form-error" data-testid="retention-form-error" hidden></div>';
+            + '</form>';
     },
 
     /** Pre-fill the add/edit form with the policy's current values
@@ -594,7 +651,7 @@ const Retention = {
          *  offerMissing, a non-empty value with no matching option is
          *  offered as a new option and selected (property assignment, so
          *  hostile values stay inert text). */
-        const setSelect = (selector, value, offerMissing) => {
+        const setSelect = (selector, value, offerMissing, labelFor) => {
             const select = form.querySelector(selector);
             if (!select || value === null || value === undefined) return;
             const wanted = String(value);
@@ -607,7 +664,7 @@ const Retention = {
             if (!offerMissing || wanted === '') return;
             const option = document.createElement('option');
             option.value = wanted;
-            option.textContent = wanted;
+            option.textContent = typeof labelFor === 'function' ? labelFor(wanted) : wanted;
             select.appendChild(option);
             select.value = wanted;
         };
@@ -620,8 +677,10 @@ const Retention = {
         // The table class and action are fixed option lists: the policy's
         // actual value is offered when it is not among them, so the form
         // shows what the policy holds and a save preserves it.
-        setSelect('[data-testid="retention-form-table-class"]', policy && policy.table_class, true);
-        setSelect('[data-testid="retention-form-action"]', policy && policy.action, true);
+        setSelect('[data-testid="retention-form-table-class"]', policy && policy.table_class, true,
+            (value) => this._classLabel(value));
+        setSelect('[data-testid="retention-form-action"]', policy && policy.action, true,
+            (value) => this._actionLabel(value));
         setSelect(
             '[data-testid="retention-form-scope"]',
             policy && policy.scope === 'dataset' ? 'dataset' : 'class'
@@ -637,45 +696,65 @@ const Retention = {
         }
     },
 
-    /** Handle an add-policy or edit-policy form submission: validate
-     *  (empty name, period below 1, unavailable datasets), then send
-     *  exactly { name, table_class, action, retention_period_days (number),
-     *  scope, dataset_id, is_enabled } -- POST /api/retention-policies to
-     *  create, or (issue #699) PUT /api/retention-policies/<id> when
-     *  policyId is present.  On success the form is closed and the table
-     *  reloaded via onSaved(); on failure the form stays open and the
-     *  response's detail (or "Could not save the policy.") is shown in the
-     *  error note.  Never throws on hostile input. */
-    async _savePolicy(form, errEl, datasetsFailed, onSaved, policyId) {
+    /** Handle an add-policy or edit-policy form submission: validate in
+     *  order (name, period below 1, period not whole or over 36,500,
+     *  then a dataset scope with no list or no dataset chosen), then
+     *  send exactly { name, table_class, action, retention_period_days
+     *  (number), scope, dataset_id, is_enabled } -- POST
+     *  /api/retention-policies to create, or PUT
+     *  /api/retention-policies/<id> when policyId is present.  On
+     *  success the saved policy is returned and the caller closes the
+     *  form; on failure the form stays open and the error note shows
+     *  (a 409 reads "These records already have a policy.", any other
+     *  refusal its detail or "Could not save the policy.").  `ui`
+     *  carries the form's error, saving and preview-lock handling.
+     *  Never throws on hostile input. */
+    async _savePolicy(form, errEl, datasetsFailed, onSaved, policyId, ui) {
+        const options = ui || {};
+        const showError = typeof options.showError === 'function'
+            ? options.showError
+            : (message) => { errEl.textContent = message; errEl.hidden = false; };
+        const setSaving = typeof options.setSaving === 'function' ? options.setSaving : () => {};
+        const previewLocked = typeof options.previewLocked === 'function'
+            ? options.previewLocked : () => false;
+        const getDatasetsFailed = typeof options.getDatasetsFailed === 'function'
+            ? options.getDatasetsFailed : () => datasetsFailed;
         const nameInput = form.querySelector('[data-testid="retention-form-name"]');
         const tableClassSel = form.querySelector('[data-testid="retention-form-table-class"]');
         const actionSel = form.querySelector('[data-testid="retention-form-action"]');
         const periodInput = form.querySelector('[data-testid="retention-form-period"]');
         const scopeSel = form.querySelector('[data-testid="retention-form-scope"]');
+        const scopeWrap = form.querySelector('[data-testid="retention-form-scope-wrap"]');
         const datasetSel = form.querySelector('[data-testid="retention-form-dataset"]');
         const enabledInput = form.querySelector('[data-testid="retention-form-enabled"]');
 
-        const showError = (message) => {
-            errEl.innerHTML = this._esc(message);
-            errEl.hidden = false;
-        };
-
         const name = (nameInput && nameInput.value ? nameInput.value : '').trim();
         if (name === '') {
-            showError('Name is required.');
-            return;
+            showError('Name is required.', nameInput);
+            return null;
         }
         const periodRaw = (periodInput && periodInput.value ? periodInput.value : '').trim();
         const period = Number(periodRaw);
         if (periodRaw === '' || !Number.isFinite(period) || period < 1) {
-            showError('Retention period must be at least 1 day.');
-            return;
+            showError('Retention period must be at least 1 day.', periodInput);
+            return null;
         }
-        const scope = scopeSel && scopeSel.value === 'dataset' ? 'dataset' : 'class';
-        if (scope === 'dataset' && datasetsFailed) {
-            showError('Could not load datasets.');
-            return;
+        if (!Number.isInteger(period) || period > 36500) {
+            showError('Retention period must be a whole number of days, at most 36,500.', periodInput);
+            return null;
         }
+        const scope = scopeWrap && scopeWrap.hidden
+            ? 'class'
+            : (scopeSel && scopeSel.value === 'dataset' ? 'dataset' : 'class');
+        if (scope === 'dataset' && getDatasetsFailed()) {
+            showError('Could not load datasets.', scopeSel);
+            return null;
+        }
+        if (scope === 'dataset' && (!datasetSel || datasetSel.value === '')) {
+            showError('Choose a dataset.', datasetSel);
+            return null;
+        }
+        if (previewLocked()) return null;
         const body = {
             name: name,
             table_class: tableClassSel ? tableClassSel.value : '',
@@ -688,31 +767,53 @@ const Retention = {
                     : null,
             is_enabled: enabledInput ? enabledInput.checked === true : false,
         };
-        // Create POSTs to the collection; edit PUTs to the policy with
-        // exactly the same fields (issue #699).
-        const res = policyId
-            ? await ApiClient.put(
-                  '/retention-policies/' + encodeURIComponent(policyId),
-                  body
-              )
-            : await ApiClient.post('/retention-policies', body);
-        if (res.ok) {
-            if (typeof onSaved === 'function') await onSaved();
-            return;
+        setSaving(true);
+        let res;
+        try {
+            res = policyId
+                ? await ApiClient.put(
+                      '/retention-policies/' + encodeURIComponent(policyId),
+                      body
+                  )
+                : await ApiClient.post('/retention-policies', body);
+        } catch (_err) {
+            setSaving(false);
+            showError('Could not save the policy.');
+            return null;
         }
-        const detail = this._detailText(res._responseBody);
+        setSaving(false);
+        if (res && res.ok) {
+            const saved = res.data && typeof res.data === 'object' && !Array.isArray(res.data)
+                ? res.data : {};
+            if (saved.id === null || saved.id === undefined) {
+                saved.id = policyId;
+                saved.name = name;
+            }
+            if (typeof onSaved === 'function') await onSaved(saved);
+            return saved;
+        }
+        if (res && res.status === 409) {
+            showError('These records already have a policy.', tableClassSel);
+            return null;
+        }
+        const detail = res ? this._detailText(res._responseBody) : '';
         showError(detail !== '' ? detail : 'Could not save the policy.');
+        return null;
     },
 
     // ---- renderers (data -> HTML) ------------------------------------------
 
-    /** Build id -> name for the table's Dataset column: every dataset
-     *  carrying an id is mapped under String(ds.id) to its trimmed,
-     *  non-empty name; entries without an id or without a usable name
-     *  are skipped.  Hostile entries (odd types) never raise. */
-    _datasetNameMap(datasets) {
+    /** Build id -> display label for the table's Dataset column:
+     *  every dataset carrying an id is mapped under String(ds.id) to
+     *  its trimmed, non-empty name; when several datasets share a
+     *  name, each with a known source gets " (source name)" appended.
+     *  Entries without an id or without a usable name are skipped.
+     *  Hostile entries (odd types) never raise. */
+    _datasetNameMap(datasets, sourcesById) {
         const map = new Map();
         if (!Array.isArray(datasets)) return map;
+        const counts = new Map();
+        const usable = [];
         for (let i = 0; i < datasets.length; i++) {
             const dataset = datasets[i];
             if (!dataset || typeof dataset !== 'object') continue;
@@ -721,7 +822,23 @@ const Retention = {
                 ? ''
                 : String(dataset.name).trim();
             if (name === '') continue;
-            map.set(String(dataset.id), name);
+            usable.push({ id: String(dataset.id), name, sourceId: dataset.source_id });
+            counts.set(name, (counts.get(name) || 0) + 1);
+        }
+        for (let i = 0; i < usable.length; i++) {
+            const entry = usable[i];
+            let label = entry.name;
+            if ((counts.get(entry.name) || 0) > 1
+                && entry.sourceId !== null && entry.sourceId !== undefined
+                && String(entry.sourceId) !== ''
+                && sourcesById && typeof sourcesById.get === 'function') {
+                const source = sourcesById.get(String(entry.sourceId));
+                const sourceName = source && typeof source === 'object'
+                    ? (source.name === null || source.name === undefined ? '' : String(source.name).trim())
+                    : '';
+                if (sourceName !== '') label = entry.name + ' (' + sourceName + ')';
+            }
+            map.set(entry.id, label);
         }
         return map;
     },
@@ -748,10 +865,10 @@ const Retention = {
         html += '<thead><tr>'
             + '<th>Name</th>'
             + '<th>Dataset</th>'
-            + '<th>Table class</th>'
+            + '<th>Records</th>'
             + '<th>Action</th>'
             + '<th>Retention period</th>'
-            + '<th>Scope</th>'
+            + '<th>Applies to</th>'
             + '<th>Status</th>'
             + '<th>' + (admin ? 'Actions' : '') + '</th>'
             + '</tr></thead>';
@@ -762,10 +879,10 @@ const Retention = {
                 + this._esc(this._text(policy.id)) + '" tabindex="0">'
                 + '<td data-testid="retention-policy-name">' + this._esc(this._text(policy.name)) + '</td>'
                 + '<td data-testid="retention-policy-dataset">' + this._esc(this._datasetLabel(policy.dataset_id, datasetNames)) + '</td>'
-                + '<td data-testid="retention-policy-table-class">' + this._esc(this._text(policy.table_class)) + '</td>'
-                + '<td data-testid="retention-policy-action">' + this._esc(this._text(policy.action)) + '</td>'
+                + '<td data-testid="retention-policy-table-class">' + this._esc(this._classLabel(policy.table_class)) + '</td>'
+                + '<td data-testid="retention-policy-action">' + this._esc(this._actionLabel(policy.action)) + '</td>'
                 + '<td data-testid="retention-policy-period">' + this._esc(this._periodLabel(policy.retention_period_days)) + '</td>'
-                + '<td data-testid="retention-policy-scope">' + this._esc(this._text(policy.scope)) + '</td>'
+                + '<td data-testid="retention-policy-scope">' + this._esc(this._scopeLabel(policy.scope)) + '</td>'
                 + '<td data-testid="retention-policy-enabled">'
                 + '<div class="wh-retention-enabled-group">'
                 + '<span data-testid="retention-policy-enabled-label">'
@@ -906,6 +1023,18 @@ const Retention = {
         const isAdmin = this._isAdmin();
         let datasets = [];
         let datasetsFailed = false;
+        let hasDatasets = false;
+        let sourcesById = new Map();
+        let datasetsSeq = 0;
+        let sourcesSeq = 0;
+        let sourcesSignature = null;
+        let sourcesLoadingSignature = null;
+        let latestPolicies = null;
+        let deferredPolicies = null;
+        let deferredFailed = false;
+        let deferredRes = null;
+        let formClosing = false;
+        let formCleanup = null;
         // The Dataset column's names by dataset id, filled when
         // GET /api/datasets answers; a row whose id has no name (or
         // whose read failed) falls back to the raw id.
@@ -946,6 +1075,113 @@ const Retention = {
         const previewSeqById = new Map();
 
         const policyFromId = (id) => policyById.get(String(id)) || {};
+
+        const datasetLabelFor = (dataset) => {
+            if (!dataset || typeof dataset !== 'object' || dataset.id === null || dataset.id === undefined) return '';
+            const label = this._datasetNameMap(datasets, sourcesById).get(String(dataset.id));
+            if (label) return label;
+            return dataset.name === null || dataset.name === undefined ? '' : String(dataset.name).trim();
+        };
+
+        const refreshFormDatasets = (form) => {
+            if (!form || !form.isConnected) return;
+            const datasetSel = form.querySelector('[data-testid="retention-form-dataset"]');
+            if (!datasetSel) return;
+            const previous = datasetSel.value;
+            datasetSel.innerHTML = datasetsFailed
+                ? '<option value="">Could not load datasets.</option>'
+                : this._renderDatasetOptions(datasets, datasetLabelFor);
+            datasetSel.disabled = datasetsFailed;
+            if (previous !== '') {
+                let found = false;
+                for (let i = 0; i < datasetSel.options.length; i++) {
+                    if (datasetSel.options[i].value === previous) { found = true; break; }
+                }
+                if (found) {
+                    datasetSel.value = previous;
+                } else {
+                    const option = document.createElement('option');
+                    option.value = previous;
+                    option.textContent = previous;
+                    datasetSel.appendChild(option);
+                    datasetSel.value = previous;
+                }
+            }
+        };
+
+        const loadSourcesIfNeeded = async () => {
+            if (!Array.isArray(datasets)) return;
+            const counts = new Map();
+            for (let i = 0; i < datasets.length; i++) {
+                const dataset = datasets[i];
+                if (!dataset || typeof dataset !== 'object' || dataset.id === null || dataset.id === undefined) continue;
+                if (dataset.name === null || dataset.name === undefined) continue;
+                const name = String(dataset.name).trim();
+                if (name !== '') counts.set(name, (counts.get(name) || 0) + 1);
+            }
+            const duplicateSourceIds = [];
+            for (let i = 0; i < datasets.length; i++) {
+                const dataset = datasets[i];
+                if (!dataset || typeof dataset !== 'object') continue;
+                if (dataset.name === null || dataset.name === undefined) continue;
+                const name = String(dataset.name).trim();
+                if ((counts.get(name) || 0) > 1
+                    && dataset.source_id !== null && dataset.source_id !== undefined
+                    && String(dataset.source_id) !== '') {
+                    duplicateSourceIds.push(String(dataset.source_id));
+                }
+            }
+            if (!duplicateSourceIds.length) return;
+            const signature = Array.from(new Set(duplicateSourceIds)).sort().join('\n');
+            if (signature === sourcesSignature || signature === sourcesLoadingSignature) return;
+            sourcesLoadingSignature = signature;
+            const seq = ++sourcesSeq;
+            let res = null;
+            try { res = await ApiClient.get('/sources'); } catch (_err) { res = null; }
+            if (seq !== sourcesSeq || sourcesLoadingSignature !== signature) return;
+            sourcesLoadingSignature = null;
+            if (!res || !res.ok || !Array.isArray(res.data)) return;
+            sourcesSignature = signature;
+            const next = new Map();
+            for (let i = 0; i < res.data.length; i++) {
+                const source = res.data[i];
+                if (!source || typeof source !== 'object') continue;
+                if (source.id === null || source.id === undefined) continue;
+                next.set(String(source.id), {
+                    name: source.name === null || source.name === undefined ? '' : String(source.name).trim(),
+                });
+            }
+            sourcesById = next;
+            datasetNameById = this._datasetNameMap(datasets, sourcesById);
+            applyDatasetNames(datasetNameById);
+            const openFormEl = tableHost.querySelector('[data-testid="retention-policy-form"]');
+            if (openFormEl) refreshFormDatasets(openFormEl);
+        };
+
+        const loadDatasets = async () => {
+            const seq = ++datasetsSeq;
+            let res = null;
+            try { res = await ApiClient.get('/datasets'); } catch (_err) { res = null; }
+            if (seq !== datasetsSeq) return res;
+            if (!res || !res.ok || !Array.isArray(res.data)) {
+                if (!hasDatasets) {
+                    datasetsFailed = true;
+                    datasets = [];
+                }
+                const openFormEl = tableHost.querySelector('[data-testid="retention-policy-form"]');
+                if (openFormEl && !hasDatasets) refreshFormDatasets(openFormEl);
+                return res;
+            }
+            datasets = res.data;
+            hasDatasets = true;
+            datasetsFailed = false;
+            datasetNameById = this._datasetNameMap(datasets, sourcesById);
+            applyDatasetNames(datasetNameById);
+            const openFormEl = tableHost.querySelector('[data-testid="retention-policy-form"]');
+            if (openFormEl) refreshFormDatasets(openFormEl);
+            loadSourcesIfNeeded();
+            return res;
+        };
 
         const captureFocus = () => {
             const active = document.activeElement;
@@ -1028,7 +1264,9 @@ const Retention = {
             // A redraw ends any question that was open on the old rows.
             openConfirmIds.clear();
             section.classList.remove('retention-confirm-open');
+            section.classList.remove('retention-hide-runs');
             lastPolicies = policies;
+            latestPolicies = policies;
             policyById = new Map();
             for (let i = 0; i < policies.length; i++) {
                 const policy = policies[i];
@@ -1067,8 +1305,18 @@ const Retention = {
         };
 
         const showPoliciesError = (res) => {
+            if (!isAdmin && res && res.status === 403) {
+                section.classList.add('retention-hide-runs');
+                tableHost.innerHTML = this._emptyState(
+                    'retention-admins-only',
+                    'Retention policies are available to administrators',
+                    'Each one says how long one kind of record is kept.'
+                );
+                return;
+            }
             // The failed read's note keeps the admin's Add policy
             // button above it, as the table's other states do.
+            section.classList.remove('retention-hide-runs');
             tableHost.innerHTML = isAdmin ? this._renderAddButton() : '';
             tableHost.appendChild(
                 this._buildLoadErrorNote(
@@ -1082,7 +1330,9 @@ const Retention = {
 
         const reloadTable = async () => {
             const seq = ++policiesSeq;
-            tableHost.setAttribute('aria-busy', 'true');
+            const formOpen = !formClosing
+                && tableHost.querySelector('[data-testid="retention-policy-form"]') !== null;
+            if (!formOpen) tableHost.setAttribute('aria-busy', 'true');
             // With no policy row on screen (nothing yet, the empty
             // line, the error note or the form) the region holds only
             // its skeleton rows — the Add policy toolbar is not shown,
@@ -1090,11 +1340,28 @@ const Retention = {
             // replace; with policy rows on screen (a re-read after a
             // toggle or a delete) the region keeps them until the
             // answer.
-            if (!tableHost.querySelector('[data-testid="retention-policy-row"]')) {
+            if (!formOpen && !tableHost.querySelector('[data-testid="retention-policy-row"]')) {
                 tableHost.innerHTML = this._skeletonRows('retention-policies');
             }
             const res = await ApiClient.get('/retention-policies');
             if (seq !== policiesSeq) return null; // a newer read superseded this one
+            const stillOpen = !formClosing
+                && tableHost.querySelector('[data-testid="retention-policy-form"]') !== null;
+            if (stillOpen) {
+                if (res.ok) {
+                    const policies = Array.isArray(res.data) ? res.data : [];
+                    latestPolicies = policies;
+                    deferredPolicies = policies;
+                    deferredFailed = false;
+                    deferredRes = null;
+                } else {
+                    lastPolicies = null;
+                    deferredPolicies = null;
+                    deferredFailed = true;
+                    deferredRes = res;
+                }
+                return res;
+            }
             tableHost.removeAttribute('aria-busy');
             if (!res.ok) {
                 // A failed read leaves no trustworthy list on screen, so
@@ -1102,6 +1369,7 @@ const Retention = {
                 // opened from this note reads again instead of redrawing
                 // rows that may no longer exist.
                 lastPolicies = null;
+                latestPolicies = null;
                 showPoliciesError(res);
                 return res;
             }
@@ -1169,37 +1437,259 @@ const Retention = {
             formPolicyId = policy && policy.id !== null && policy.id !== undefined
                 ? String(policy.id)
                 : null;
-            tableHost.innerHTML = this._renderForm(datasets, datasetsFailed);
+            deferredPolicies = null;
+            deferredFailed = false;
+            deferredRes = null;
+            formClosing = false;
+            section.classList.add('retention-form-open');
+            section.classList.remove('retention-hide-runs');
+            tableHost.innerHTML = this._renderForm(
+                datasets, datasetsFailed, datasetLabelFor,
+                policy ? policy.action : null
+            );
             const form = tableHost.querySelector('[data-testid="retention-policy-form"]');
             const errEl = tableHost.querySelector('[data-testid="retention-form-error"]');
             if (!form || !errEl) return;
             if (policy) {
                 this._prefillForm(form, policy);
             }
+            const nameInput = form.querySelector('[data-testid="retention-form-name"]');
+            const tableClassSel = form.querySelector('[data-testid="retention-form-table-class"]');
+            const actionSel = form.querySelector('[data-testid="retention-form-action"]');
+            const periodInput = form.querySelector('[data-testid="retention-form-period"]');
             const scopeSel = form.querySelector('[data-testid="retention-form-scope"]');
+            const scopeWrap = form.querySelector('[data-testid="retention-form-scope-wrap"]');
             const datasetWrap = form.querySelector('[data-testid="retention-form-dataset-wrap"]');
-            if (scopeSel && datasetWrap) {
-                const syncScope = () => {
-                    datasetWrap.hidden = scopeSel.value !== 'dataset';
+            const datasetSel = form.querySelector('[data-testid="retention-form-dataset"]');
+            const enabledInput = form.querySelector('[data-testid="retention-form-enabled"]');
+            const figuresEl = form.querySelector('[data-testid="retention-form-figures"]');
+            const saveBtn = form.querySelector('[data-testid="retention-form-save"]');
+            const cancelBtn = form.querySelector('[data-testid="retention-form-cancel"]');
+            const formFields = [nameInput, tableClassSel, actionSel, periodInput, scopeSel, datasetSel, enabledInput]
+                .filter((el) => el !== null && el !== undefined);
+            let saving = false;
+            let previewState = 'idle';
+            let previewTimer = null;
+            let previewSeq = 0;
+            const clearFormError = () => {
+                errEl.textContent = '';
+                errEl.hidden = true;
+                for (let i = 0; i < formFields.length; i++) {
+                    formFields[i].removeAttribute('aria-invalid');
+                    if (formFields[i] === enabledInput) {
+                        formFields[i].setAttribute('aria-describedby', 'retention-form-enabled-hint');
+                    } else {
+                        formFields[i].removeAttribute('aria-describedby');
+                    }
+                }
+            };
+            const showFormError = (message, field) => {
+                clearFormError();
+                errEl.textContent = message;
+                errEl.hidden = false;
+                if (field) {
+                    field.setAttribute('aria-invalid', 'true');
+                    field.setAttribute('aria-describedby', errEl.id || 'retention-form-error');
+                    field.focus();
+                }
+            };
+            const previewLocked = () => {
+                return enabledInput && enabledInput.checked === true
+                    && (previewState === 'pending' || previewState === 'blocked');
+            };
+            const syncButtons = () => {
+                if (saveBtn) {
+                    if (saving || previewLocked()) saveBtn.setAttribute('aria-disabled', 'true');
+                    else saveBtn.removeAttribute('aria-disabled');
+                }
+                if (cancelBtn) {
+                    if (saving) cancelBtn.setAttribute('aria-disabled', 'true');
+                    else cancelBtn.removeAttribute('aria-disabled');
+                }
+            };
+            const setSaving = (value) => {
+                saving = value;
+                if (value) form.dataset.saving = 'true'; else delete form.dataset.saving;
+                syncButtons();
+            };
+            const readFields = () => {
+                const periodRaw = periodInput && periodInput.value ? String(periodInput.value).trim() : '';
+                const period = Number(periodRaw);
+                const scopeEffective = scopeWrap && scopeWrap.hidden
+                    ? 'class'
+                    : (scopeSel && scopeSel.value === 'dataset' ? 'dataset' : 'class');
+                return {
+                    periodRaw,
+                    period,
+                    tableClass: tableClassSel ? tableClassSel.value : '',
+                    action: actionSel ? actionSel.value : '',
+                    scope: scopeEffective,
+                    datasetId: scopeEffective === 'dataset' && datasetSel && datasetSel.value !== ''
+                        ? datasetSel.value : null,
                 };
-                scopeSel.addEventListener('change', syncScope);
-                // Re-sync after pre-filling: a dataset-scoped edit must
-                // reveal the dataset select without a change event.
-                syncScope();
+            };
+            const previewCheck = () => {
+                const fields = readFields();
+                if (fields.periodRaw === '' || !Number.isFinite(fields.period) || fields.period < 1
+                    || !Number.isInteger(fields.period) || fields.period > 36500) {
+                    return { text: 'Choose the records and the period to see what a sweep would delete now.', state: 'prompt' };
+                }
+                if (fields.scope === 'dataset' && !fields.datasetId) {
+                    return { text: 'Choose the records and the period to see what a sweep would delete now.', state: 'prompt' };
+                }
+                if (Array.isArray(latestPolicies)) {
+                    for (let i = 0; i < latestPolicies.length; i++) {
+                        const other = latestPolicies[i];
+                        if (!other || typeof other !== 'object') continue;
+                        if (formPolicyId !== null && String(other.id) === String(formPolicyId)) continue;
+                        const otherDataset = other.dataset_id === null || other.dataset_id === undefined
+                            || String(other.dataset_id) === '' ? null : String(other.dataset_id);
+                        if (this._text(other.table_class) === fields.tableClass
+                            && otherDataset === fields.datasetId) {
+                            return {
+                                text: 'These records already have a policy: ' + this._text(other.name) + '.',
+                                state: 'prompt',
+                            };
+                        }
+                    }
+                }
+                return { fields };
+            };
+            const runPreview = async () => {
+                if (!form.isConnected) return;
+                const check = previewCheck();
+                if (!check.fields) {
+                    previewState = 'prompt';
+                    if (figuresEl) figuresEl.textContent = check.text;
+                    syncButtons();
+                    return;
+                }
+                const fields = check.fields;
+                previewState = 'pending';
+                if (figuresEl) figuresEl.textContent = 'Counting the rows that a sweep would delete\u2026';
+                syncButtons();
+                const seq = ++previewSeq;
+                const params = [
+                    'table_class=' + encodeURIComponent(fields.tableClass),
+                    'action=' + encodeURIComponent(fields.action),
+                    'scope=' + encodeURIComponent(fields.scope),
+                ];
+                if (fields.scope === 'dataset' && fields.datasetId) {
+                    params.push('dataset_id=' + encodeURIComponent(fields.datasetId));
+                }
+                params.push('retention_period_days=' + encodeURIComponent(String(fields.period)));
+                let res = null;
+                try { res = await ApiClient.get('/retention-preview?' + params.join('&')); }
+                catch (_err) { res = null; }
+                if (seq !== previewSeq || !form.isConnected) return;
+                if (!res || !res.ok) {
+                    previewState = 'failed';
+                    if (figuresEl) figuresEl.textContent = 'Could not count the rows that a sweep would delete.';
+                } else {
+                    const result = previewText(
+                        { table_class: fields.tableClass, action: fields.action, scope: fields.scope, dataset_id: fields.datasetId },
+                        res.data
+                    );
+                    previewState = result.state;
+                    if (figuresEl) figuresEl.textContent = result.text;
+                }
+                syncButtons();
+            };
+            const schedulePreview = () => {
+                if (previewTimer !== null) clearTimeout(previewTimer);
+                const check = previewCheck();
+                if (!check.fields) {
+                    previewState = 'prompt';
+                    if (figuresEl) figuresEl.textContent = check.text;
+                } else {
+                    previewState = 'waiting';
+                    if (figuresEl) figuresEl.textContent = 'Counting the rows that a sweep would delete\u2026';
+                }
+                syncButtons();
+                previewTimer = setTimeout(() => { previewTimer = null; runPreview(); }, 400);
+            };
+            formCleanup = () => {
+                if (previewTimer !== null) { clearTimeout(previewTimer); previewTimer = null; }
+                previewSeq += 1;
+            };
+            const syncScope = (initial) => {
+                if (!scopeSel || !scopeWrap || !datasetWrap) return;
+                const eligible = tableClassSel && (tableClassSel.value === 'ingested_records'
+                    || tableClassSel.value === 'ingested_payloads');
+                const showScope = eligible || (initial && policy && policy.scope === 'dataset');
+                scopeWrap.hidden = !showScope;
+                if (!showScope) scopeSel.value = 'class';
+                datasetWrap.hidden = !(showScope && scopeSel.value === 'dataset');
+            };
+            if (tableClassSel) {
+                tableClassSel.addEventListener('change', () => {
+                    syncScope(false); clearFormError(); schedulePreview();
+                });
             }
-            form.addEventListener('submit', (event) => {
+            if (scopeSel) {
+                scopeSel.addEventListener('change', () => {
+                    syncScope(false); clearFormError(); schedulePreview();
+                });
+            }
+            if (datasetSel) {
+                datasetSel.addEventListener('change', () => { clearFormError(); schedulePreview(); });
+            }
+            if (enabledInput) {
+                enabledInput.addEventListener('change', () => { clearFormError(); syncButtons(); schedulePreview(); });
+            }
+            if (nameInput) {
+                nameInput.addEventListener('input', () => { clearFormError(); schedulePreview(); });
+            }
+            if (periodInput) {
+                periodInput.addEventListener('input', () => { clearFormError(); schedulePreview(); });
+            }
+            syncScope(true);
+            schedulePreview();
+            loadDatasets();
+            form.addEventListener('submit', async (event) => {
                 event.preventDefault();
+                if (saving || previewLocked()) return;
                 const policyId =
                     policy && policy.id !== null && policy.id !== undefined
                         ? String(policy.id)
                         : null;
-                this._savePolicy(form, errEl, datasetsFailed, reloadTable, policyId);
+                const saved = await this._savePolicy(form, errEl, datasetsFailed, null, policyId, {
+                    showError: showFormError,
+                    setSaving: setSaving,
+                    previewLocked: previewLocked,
+                    getDatasetsFailed: () => datasetsFailed,
+                });
+                if (!saved) return;
+                if (formCleanup) { formCleanup(); formCleanup = null; }
+                formClosing = true;
+                section.classList.remove('retention-form-open');
+                if ((await reloadTable()) === null) return;
+                focusSavedPolicy(saved);
             });
             // Whichever control opened the form (the empty state's
             // button, Add policy, a policy's Edit), the focus moves to
             // its first field, the policy's name.
-            const nameInput = form.querySelector('[data-testid="retention-form-name"]');
             if (nameInput) nameInput.focus();
+        };
+
+        /** Focus the Edit button of the policy just saved. */
+        const focusSavedPolicy = (saved) => {
+            let row = null;
+            if (saved && saved.id !== null && saved.id !== undefined) {
+                row = tableHost.querySelector(
+                    '[data-testid="retention-policy-row"][data-id="'
+                    + String(saved.id).replace(/"/g, '') + '"]'
+                );
+            }
+            if (!row && saved && saved.name) {
+                const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
+                for (let i = 0; i < rows.length; i++) {
+                    const cell = rows[i].querySelector('[data-testid="retention-policy-name"]');
+                    if (cell && cell.textContent === saved.name) { row = rows[i]; break; }
+                }
+            }
+            const editBtn = row ? row.querySelector('[data-testid="retention-policy-edit"]') : null;
+            if (editBtn) editBtn.focus();
         };
 
         /** The focus's home once the add/edit form is closed: the edited
@@ -1232,14 +1722,31 @@ const Retention = {
          *  answers; an answer a newer read superseded leaves the region,
          *  and the focus, to that read. */
         const closeForm = async () => {
-            if (!tableHost.querySelector('[data-testid="retention-policy-form"]')) return;
+            const openFormEl = tableHost.querySelector('[data-testid="retention-policy-form"]');
+            if (!openFormEl) return;
+            if (openFormEl.dataset.saving === 'true') return;
             const editedId = formPolicyId;
-            if (lastPolicies === null) {
-                // null: a newer read owns the region, so it draws and focuses.
-                if ((await reloadTable()) === null) return;
-            } else {
+            if (formCleanup) { formCleanup(); formCleanup = null; }
+            const wasDeferredPolicies = deferredPolicies;
+            const wasDeferredFailed = deferredFailed;
+            const wasDeferredRes = deferredRes;
+            deferredPolicies = null;
+            deferredFailed = false;
+            deferredRes = null;
+            section.classList.remove('retention-form-open');
+            if (wasDeferredPolicies !== null) {
+                tableHost.removeAttribute('aria-busy');
+                renderTable(wasDeferredPolicies);
+            } else if (wasDeferredFailed) {
+                showPoliciesError(wasDeferredRes);
+            } else if (lastPolicies !== null) {
                 tableHost.removeAttribute('aria-busy');
                 renderTable(lastPolicies);
+            } else {
+                formClosing = true;
+                const res = await reloadTable();
+                formClosing = false;
+                if (res === null) return;
             }
             focusFormOpener(editedId);
         };
@@ -1366,7 +1873,7 @@ const Retention = {
             const failure = 'Could not count the rows that a sweep would delete.';
             if (!data || typeof data !== 'object' || Array.isArray(data)) return { text: failure, state: 'failed' };
             const errorDetail = this._text(data.error_detail).trim();
-            if (errorDetail !== '') {
+            if (data.error_detail !== null && data.error_detail !== undefined) {
                 return { text: 'No sweep can carry out this policy: ' + errorDetail + '.', state: 'blocked' };
             }
             const total = _previewCount(data.records_total);
@@ -1830,7 +2337,8 @@ const Retention = {
             if (event.key !== 'Escape') return;
             const target = event.target;
             if (!target || typeof target.closest !== 'function') return;
-            if (!target.closest('[data-testid="retention-policy-form"]')) return;
+            const openFormEl = target.closest('[data-testid="retention-policy-form"]');
+            if (!openFormEl || openFormEl.dataset.saving === 'true') return;
             event.preventDefault();
             closeForm();
         });
@@ -1857,16 +2365,9 @@ const Retention = {
         // The dataset list serves every signed-in user's Dataset
         // column, not just the admin's add-policy form.
         const policiesPromise = reloadTable();
-        const datasetsPromise = ApiClient.get('/datasets');
+        const datasetsPromise = loadDatasets();
         const policiesRes = await policiesPromise;
-        const datasetsRes = await datasetsPromise;
-        if (!datasetsRes.ok || !Array.isArray(datasetsRes.data)) {
-            datasetsFailed = true;
-            datasets = [];
-        } else {
-            datasets = datasetsRes.data;
-            applyDatasetNames(this._datasetNameMap(datasetsRes.data));
-        }
+        await datasetsPromise;
         if (!policiesRes) return; // a newer read superseded the first one
         if (!policiesRes.ok) return; // the error note is already on screen
     },
