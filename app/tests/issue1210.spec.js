@@ -31,7 +31,7 @@ const ADMIN_JWT = 'ca-boot-admin.eyJzdWIiOiJhZG1pbiJ9.sig';
 const FAILED_REASON = 'Disk "full" <img src=x onerror=window.__pwned=1> \'quoted\'';
 const NEW_FAILED_REASON = 'New failure "again" <img src=x onerror=window.__pwned=1>';
 const FRESH_REASON = 'Fresh failure "quoted" <b>bold</b>';
-const MARKUP_STATUS = '<img src=x onerror=window.__pwned=1>evil';
+const MARKUP_STATUS = '"><img src=x onerror=window.__pwned=1>evil';
 const MARKUP_REASON = 'Markup "reason" <b>bold</b> \'single\'';
 const FINAL_REASON = 'Final failure "boom" <img src=x onerror=window.__pwned=1> \'quoted\'';
 const LONG_NAME = 'Failed run sequence with a very long name that should be cut in the list pane';
@@ -134,6 +134,7 @@ test('issue1210 freeform', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('aicrm_oidc_state', 'ca-boot'));
 
   let createdRun = null;
+  let executeHeld = null;
   const meAuthorizations = [];
 
   await page.route('**/api/**', async (route) => {
@@ -167,6 +168,7 @@ test('issue1210 freeform', async ({ page }) => {
     const executeMatch = url.pathname.match(/^\/api\/sequence-runs\/([^/]+)\/execute$/);
     if (method === 'POST' && executeMatch) {
       const runId = decodeURIComponent(executeMatch[1]);
+      if (executeHeld) await executeHeld;
       return json(202, {
         ...(createdRun || { id: runId, name: 'run', sequence_id: null }),
         status: 'running',
@@ -348,6 +350,18 @@ test('issue1210 freeform', async ({ page }) => {
   // The row layout at 1280 px, then at 375 px.
   expectGeometry(await rowGeometry(), 'seq-failed');
   await expectNoHorizontalScroll();
+  // A row keeps the least height of a row, which holds both lines, and a row
+  // without a line has its name in the middle.
+  const rowBoxes = await page.locator('[data-testid="sequence-row"]').evaluateAll((rows) => rows.map((r) => {
+    const outer = r.getBoundingClientRect();
+    const name = r.querySelector('.wh-seq-name').getBoundingClientRect();
+    return { id: r.dataset.id, height: outer.height, above: name.top - outer.top, below: outer.bottom - name.bottom };
+  }));
+  for (const id of ['seq-failed', 'seq-worked', 'seq-running', 'seq-waiting', 'seq-never-one', 'seq-never-two']) {
+    expect(rowBoxes.find((b) => b.id === id).height, `${id} holds both lines in the least height of a row`).toBeLessThanOrEqual(52.5);
+  }
+  const lone = rowBoxes.find((b) => b.id === 'seq-no-last');
+  expect(Math.abs(lone.above - lone.below), 'a row without a line has its name in the middle').toBeLessThanOrEqual(2);
   await page.setViewportSize({ width: 375, height: 667 });
   expectGeometry(await rowGeometry(), 'seq-failed');
   await expectNoHorizontalScroll();
@@ -399,6 +413,34 @@ test('issue1210 freeform', async ({ page }) => {
   const finalTitle = await last('seq-never-one').evaluate((el) => el.getAttribute('title'));
   expect(finalTitle).toBe(FINAL_REASON);
   await expect(block.locator('[data-testid="run-row"][data-id="run-started-1"] [data-testid="run-status"]')).toHaveText('failed');
+
+  // A run that ended without an end time is told in words alone, never with its start.
+  const withoutEnd = await page.evaluate(() => ['completed', 'failed', 'cancelled'].map((status) => SequenceLastRun.line({
+    status, started_at: '2026-12-17T01:00:00Z', finished_at: null, error_detail: null,
+  }).textContent));
+  expect(withoutEnd, 'no start time stands in for a missing end').toEqual(['Last run', 'Last run failed', 'Last run cancelled']);
+
+  // A run started for a sequence that is no longer chosen when its start answers
+  // still moves that sequence's line, and no other.
+  await row('seq-never-two').click();
+  await expect(row('seq-never-two')).toHaveAttribute('aria-current', 'true');
+  await expect(block.locator('[data-testid="runs-empty"]')).toBeVisible();
+  let releaseExecute = () => {};
+  executeHeld = new Promise((resolve) => { releaseExecute = resolve; });
+  const executeAsked = page.waitForRequest((req) => req.method() === 'POST' && /\/execute$/.test(new URL(req.url()).pathname));
+  await block.locator('[data-testid="sequence-execute"]').click();
+  await executeAsked;
+  const beforeAway = await snapshotLines();
+  await row('seq-no-last').click();
+  await expect(row('seq-no-last')).toHaveAttribute('aria-current', 'true');
+  await expect(block.locator('[data-testid="run-row"]')).toHaveCount(1);
+  executeHeld = null;
+  releaseExecute();
+  await expectLine('seq-never-two', 'Running since 2026-12-17 08:15 UTC', 'running', undefined);
+  const afterAway = await snapshotLines();
+  for (const id of ['seq-failed', 'seq-worked', 'seq-running', 'seq-waiting', 'seq-never-one', 'seq-markup', 'seq-no-last']) {
+    expect(byId(afterAway, id), `${id} line does not move`).toEqual(byId(beforeAway, id));
+  }
   expect(await page.locator('[data-testid="sequence-row"] img').count()).toBe(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 
