@@ -10,9 +10,10 @@
 // read open until the test answers it, so the skeleton, the rows
 // staying on a re-read, an overtaken answer and a failed read are all
 // observable.  The fixture uses the overview contract: a bare array
-// with id, name, source_id, source_name, field_count, row_count,
-// last_load ({status, finished_at, capped, reason}), pipelines
-// ({id, name, enabled}) and tiles ({id, name, dashboard_name}).
+// with id, name, source_id, source_name, fields, rows, last_load
+// ({status, finished_at, capped, error_detail}), pipelines ({id, name,
+// is_enabled}) and tiles ({id, name, dashboard_name}), the names of
+// DatasetOverview in backend/app/models/datasets.py.
 
 const { test, expect } = require('@playwright/test');
 
@@ -29,17 +30,17 @@ function genericDataset(i) {
   const lastLoad = mod === 0
     ? null
     : mod === 1
-      ? { status: 'loaded', capped: false, finished_at: '2026-12-17T10:00:00Z', reason: null }
-      : { status: 'failed', capped: false, finished_at: '2026-12-17T09:00:00Z', reason: 'Generic failure ' + i };
+      ? { status: 'succeeded', capped: false, finished_at: '2026-12-17T10:00:00Z', error_detail: null }
+      : { status: 'failed', capped: false, finished_at: '2026-12-17T09:00:00Z', error_detail: 'Generic failure ' + i };
   return {
     id: 'ds-' + i,
     name: 'Dataset ' + i,
     source_id: i % 2 ? 'src-a' : 'src-b',
     source_name: i % 2 ? 'Source A' : 'Source B',
-    field_count: i * 2,
-    row_count: i * 1000,
+    fields: i * 2,
+    rows: i * 1000,
     last_load: lastLoad,
-    pipelines: [{ id: 'pipe-' + i, name: 'Pipeline ' + i, enabled: true }],
+    pipelines: [{ id: 'pipe-' + i, name: 'Pipeline ' + i, is_enabled: true }],
     tiles: [{ id: 'tile-' + i, name: 'Tile ' + i, dashboard_name: 'Dashboard ' + i }],
   };
 }
@@ -50,10 +51,10 @@ const MAIN = [
     name: 'Orders',
     source_id: 'src-erp',
     source_name: 'ERP',
-    field_count: 62,
-    row_count: 44587,
-    last_load: { status: 'loaded', capped: true, finished_at: '2026-12-18T03:00:00Z', reason: null },
-    pipelines: [{ id: 'pipe-orders', name: 'Orders load', enabled: true }],
+    fields: 62,
+    rows: 44587,
+    last_load: { status: 'succeeded', capped: true, finished_at: '2026-12-18T03:00:00Z', error_detail: null },
+    pipelines: [{ id: 'pipe-orders', name: 'Orders load', is_enabled: true }],
     tiles: [{ id: 'tile-orders', name: 'Orders overview', dashboard_name: 'Sales' }],
   },
   {
@@ -61,12 +62,12 @@ const MAIN = [
     name: HOSTILE_NAME,
     source_id: 'src-erp',
     source_name: 'ERP Core',
-    field_count: 12,
-    row_count: 1,
-    last_load: { status: 'failed', capped: false, finished_at: '2026-12-18T02:00:00Z', reason: HOSTILE_REASON },
+    fields: 12,
+    rows: 1,
+    last_load: { status: 'failed', capped: false, finished_at: '2026-12-18T02:00:00Z', error_detail: HOSTILE_REASON },
     pipelines: [
-      { id: 'pipe-failed', name: 'ERP failed load', enabled: false },
-      { id: 'pipe-failed-2', name: 'ERP backup load', enabled: true },
+      { id: 'pipe-failed', name: 'ERP failed load', is_enabled: false },
+      { id: 'pipe-failed-2', name: 'ERP backup load', is_enabled: true },
     ],
     tiles: [{ id: 'tile/a b', name: HOSTILE_TILE, dashboard_name: null }],
   },
@@ -75,8 +76,8 @@ const MAIN = [
     name: 'Quiet dataset',
     source_id: null,
     source_name: null,
-    field_count: 0,
-    row_count: 0,
+    fields: 0,
+    rows: 0,
     last_load: null,
     pipelines: [],
     tiles: [],
@@ -88,15 +89,15 @@ const UPDATED = JSON.parse(JSON.stringify(MAIN));
 UPDATED[1].last_load.finished_at = '2026-12-19T04:30:00Z';
 
 const FRESH = JSON.parse(JSON.stringify(UPDATED));
-FRESH[0].row_count = 44588;
+FRESH[0].rows = 44588;
 
 const STALE = [{
   id: 'ds-stale',
   name: 'Stale dataset',
   source_id: null,
   source_name: null,
-  field_count: 1,
-  row_count: 1,
+  fields: 1,
+  rows: 1,
   last_load: null,
   pipelines: [],
   tiles: [],
@@ -104,7 +105,7 @@ const STALE = [{
 
 function expectedRows(data) {
   return data.map((d) => {
-    const rows = d.row_count === 1 ? '1 row' : d.row_count.toLocaleString('en-US') + ' rows';
+    const rows = d.rows === 1 ? '1 row' : d.rows.toLocaleString('en-US') + ' rows';
     const stamp = d.last_load ? d.last_load.finished_at.replace('T', ' ').slice(0, 16) + ' UTC' : '';
     const load = !d.last_load
       ? 'Not loaded yet'
@@ -182,8 +183,8 @@ test('issue1209 freeform', async ({ page }) => {
   async function expectNoHorizontalScroll() {
     const m = await page.evaluate(() => {
       const doc = document.documentElement;
-      const list = document.getElementById('datasets');
-      const detail = document.getElementById('dataset-detail');
+      const list = document.querySelector('[data-testid="datasets"]');
+      const detail = document.querySelector('[data-testid="dataset-detail"]');
       return {
         scrollX: window.scrollX,
         doc: doc.scrollWidth - doc.clientWidth,
@@ -281,9 +282,9 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(35);
   expect(await readRows()).toEqual(expectedRows(MAIN));
   await expect(page.locator('[data-testid="datasets-count"]')).toHaveText('35');
-  await expect(page.locator('[data-testid="datasets-all-count"]')).toHaveText('35');
-  await expect(page.locator('[data-testid="datasets-failed-count"]')).toHaveText('12');
-  await expect(page.locator('[data-testid="datasets-not-loaded-count"]')).toHaveText('11');
+  await expect(page.locator('[data-testid="datasets-all"] .wh-filter-count')).toHaveText('35');
+  await expect(page.locator('[data-testid="datasets-failed"] .wh-filter-count')).toHaveText('12');
+  await expect(page.locator('[data-testid="datasets-not-loaded"] .wh-filter-count')).toHaveText('11');
   await expect(page.locator('[data-testid="datasets-all"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-testid="datasets-failed"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-testid="datasets-not-loaded"]')).toHaveAttribute('aria-pressed', 'false');
@@ -295,7 +296,19 @@ test('issue1209 freeform', async ({ page }) => {
   const failedLoad = page.locator('[data-testid="dataset-row"][data-id="ds-failed-1"] [data-testid="dataset-row-load"]');
   const failedColor = await failedLoad.evaluate((el) => getComputedStyle(el).color);
   const riskColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-risk').trim());
-  expect(failedColor).not.toBe('');
+  const riskRgb = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-risk)';
+    document.body.appendChild(probe);
+    const rgb = getComputedStyle(probe).color;
+    probe.remove();
+    return rgb;
+  });
+  expect(failedColor).toBe(riskRgb);
+  const loadedColor = await page
+    .locator('[data-testid="dataset-row"][data-id="ds-orders"] [data-testid="dataset-row-load"]')
+    .evaluate((el) => getComputedStyle(el).color);
+  expect(loadedColor).not.toBe(riskRgb);
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
   await expect(page.locator('[data-testid="dataset-row"][data-id="ds-failed-1"] img')).toHaveCount(0);
   expect(riskColor).toBeTruthy();
@@ -305,17 +318,17 @@ test('issue1209 freeform', async ({ page }) => {
   await expectNoHorizontalScroll();
   await expectPageDoesNotScroll();
   const ratio = await page.evaluate(() => {
-    const split = document.querySelector('.datasets-split').getBoundingClientRect();
-    const list = document.getElementById('datasets').getBoundingClientRect();
+    const split = document.querySelector('[data-testid="datasets"]').parentElement.getBoundingClientRect();
+    const list = document.querySelector('[data-testid="datasets"]').getBoundingClientRect();
     return list.width / split.width;
   });
   expect(Math.abs(ratio - 0.42)).toBeLessThan(0.06);
   await page.evaluate(() => {
-    const list = document.getElementById('datasets');
+    const list = document.querySelector('[data-testid="datasets"]');
     list.scrollTop = list.scrollHeight;
   });
   const lastInView = await page.evaluate(() => {
-    const list = document.getElementById('datasets').getBoundingClientRect();
+    const list = document.querySelector('[data-testid="datasets"]').getBoundingClientRect();
     const last = document.querySelectorAll('[data-testid="dataset-row"]');
     const r = last[last.length - 1].getBoundingClientRect();
     return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
@@ -329,8 +342,8 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(12);
   await expect(page.locator('[data-testid="datasets-count"]')).toHaveText('12 of 35');
   await expect(page.locator('[data-testid="datasets-failed"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-testid="datasets-all-count"]')).toHaveText('35');
-  await expect(page.locator('[data-testid="datasets-failed-count"]')).toHaveText('12');
+  await expect(page.locator('[data-testid="datasets-all"] .wh-filter-count')).toHaveText('35');
+  await expect(page.locator('[data-testid="datasets-failed"] .wh-filter-count')).toHaveText('12');
 
   await page.click('[data-testid="datasets-not-loaded"]');
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(11);
@@ -365,7 +378,7 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="datasets-all"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-testid="datasets-search"]')).toHaveValue('');
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(35);
-  expect(await page.evaluate(() => document.activeElement && document.activeElement.id)).toBe('datasets-search');
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-testid'))).toBe('datasets-search');
 
   // ------------------------------------------------------------------
   // The pane of a failed dataset, then by the keyboard one with nothing.
@@ -376,6 +389,7 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="dataset-name"]')).toHaveText(HOSTILE_NAME);
   await expect(page.locator('[data-testid="dataset-holds"]')).toHaveText('ERP Core \u00b7 12 fields \u00b7 1 row');
   await expect(page.locator('[data-testid="dataset-load"]')).toHaveText('Last load failed 2026-12-18 02:00 UTC');
+  expect(await page.locator('[data-testid="dataset-load"]').evaluate((el) => getComputedStyle(el).color)).toBe(riskRgb);
   await expect(page.locator('[data-testid="dataset-reason"]')).toHaveText(HOSTILE_REASON);
   await expect(page.locator('[data-testid="dataset-detail"] img')).toHaveCount(0);
   const pipelineItems = page.locator('[data-testid="dataset-pipelines"] li');
@@ -392,6 +406,25 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="dataset-open-ingestion"]')).toHaveAttribute('href', 'studio.html?panel=ingestion');
   await expect(page.locator('[data-testid="dataset-open-ingestion"]')).toHaveText('Open Ingestion');
 
+  // At every width from 390 to 1700 px both lists stay inside the pane:
+  // side by side only where each has 17rem, and never in its padding.
+  const sticking = [];
+  for (let width = 390; width <= 1700; width += 4) {
+    await page.setViewportSize({ width, height: 900 });
+    const over = await page.evaluate(() => {
+      const pane = document.querySelector('[data-testid="dataset-detail"]');
+      const style = getComputedStyle(pane);
+      const inner = pane.getBoundingClientRect().right
+        - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+      const ends = ['dataset-pipelines', 'dataset-tiles'].map((testid) =>
+        pane.querySelector('[data-testid="' + testid + '"]').getBoundingClientRect().right);
+      return Math.max(...ends) - inner;
+    });
+    if (over > 0.5) sticking.push(width);
+  }
+  expect(sticking, 'widths at which a list sticks out of the pane').toEqual([]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await page.locator('[data-testid="dataset-row"][data-id="ds-quiet"]').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-testid="dataset-row"][data-id="ds-quiet"]')).toHaveAttribute('aria-current', 'true');
@@ -400,8 +433,8 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="dataset-holds"]')).toHaveText('No source \u00b7 0 fields \u00b7 0 rows');
   await expect(page.locator('[data-testid="dataset-load"]')).toHaveText('Not loaded yet');
   await expect(page.locator('[data-testid="dataset-reason"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="dataset-pipelines"]')).toHaveCount(0);
-  await expect(page.locator('[data-testid="dataset-tiles"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="dataset-pipelines"] li')).toHaveCount(0);
+  await expect(page.locator('[data-testid="dataset-tiles"] li')).toHaveCount(0);
   await expect(page.locator('[data-testid="dataset-detail"]')).toContainText('No pipeline loads it.');
   await expect(page.locator('[data-testid="dataset-detail"]')).toContainText('No tile shows it.');
 
@@ -423,7 +456,7 @@ test('issue1209 freeform', async ({ page }) => {
   await page.click('[data-testid="dataset-row"][data-id="ds-failed-1"]');
   await expect(page.locator('[data-testid="dataset-reason"]')).toHaveText(HOSTILE_REASON);
   await expectNoHorizontalScroll();
-  const listHeight = await page.evaluate(() => document.getElementById('datasets').getBoundingClientRect().height);
+  const listHeight = await page.evaluate(() => document.querySelector('[data-testid="datasets"]').getBoundingClientRect().height);
   expect(listHeight).toBeLessThanOrEqual(0.36 * 844 + 2);
   const loadBox = await page.locator('[data-testid="dataset-load"]').boundingBox();
   expect(loadBox).not.toBeNull();
@@ -442,6 +475,7 @@ test('issue1209 freeform', async ({ page }) => {
   expect(await readRows()).toEqual(expectedRows(MAIN));
   await expect(page.locator('[data-testid="dataset-row"][data-id="ds-failed-1"]')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-testid="dataset-load"]')).toHaveText('Last load failed 2026-12-18 02:00 UTC');
+  expect(await page.locator('[data-testid="dataset-load"]').evaluate((el) => getComputedStyle(el).color)).toBe(riskRgb);
   answerNext(UPDATED);
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(35);
   expect(await readRows()).toEqual(expectedRows(UPDATED));
@@ -491,9 +525,9 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="datasets-retry"]')).toBeVisible();
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(0);
   await expect(page.locator('[data-testid="datasets-count"]')).toHaveText('');
-  await expect(page.locator('[data-testid="datasets-all-count"]')).toHaveText('');
-  await expect(page.locator('[data-testid="datasets-failed-count"]')).toHaveText('');
-  await expect(page.locator('[data-testid="datasets-not-loaded-count"]')).toHaveText('');
+  await expect(page.locator('[data-testid="datasets-all"] .wh-filter-count')).toHaveText('');
+  await expect(page.locator('[data-testid="datasets-failed"] .wh-filter-count')).toHaveText('');
+  await expect(page.locator('[data-testid="datasets-not-loaded"] .wh-filter-count')).toHaveText('');
   expect((await page.locator('[data-testid="dataset-detail"]').textContent() ?? '').trim()).toBe('');
 
   await page.click('[data-testid="datasets-retry"]');
@@ -509,7 +543,7 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="datasets-empty"] .wh-empty-state-title')).toHaveText('No datasets yet');
   await expect(page.locator('[data-testid="datasets-open-sources"]')).toHaveAttribute('href', 'studio.html?panel=sources');
   await expect(page.locator('[data-testid="datasets-count"]')).toHaveText('0');
-  await expect(page.locator('[data-testid="datasets-all-count"]')).toHaveText('0');
+  await expect(page.locator('[data-testid="datasets-all"] .wh-filter-count')).toHaveText('0');
   await expect(page.locator('[data-testid="dataset-prompt"]')).toBeVisible();
 
   expect(pageErrors).toEqual([]);

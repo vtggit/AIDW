@@ -79,7 +79,6 @@
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
     overflow-wrap: anywhere;
-    container-type: inline-size;
 }
 
 /* --- The rows --------------------------------------------------------- */
@@ -180,16 +179,12 @@
 
 .datasets-detail-groups {
     display: grid;
-    grid-template-columns: 1fr;
+    /* "Loaded by" and "Shown on" side by side only where each has 17rem,
+     * the gap between them counted. */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
     gap: var(--space-4);
     margin-bottom: var(--space-4);
     min-width: 0;
-}
-
-@container (min-width: 34rem) {
-    .datasets-detail-groups {
-        grid-template-columns: repeat(2, minmax(17rem, 1fr));
-    }
 }
 
 .dataset-group {

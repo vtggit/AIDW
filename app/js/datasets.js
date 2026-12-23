@@ -74,7 +74,7 @@ const Datasets = {
         return this._figure(whole) + ' ' + (whole === 1 ? singular : plural);
     },
 
-    /** The overview's count for one field, under either of its names. */
+    /** A field of an overview entry, or undefined when the entry has none. */
     _pick(obj, keys) {
         if (!obj || typeof obj !== 'object') return undefined;
         for (let i = 0; i < keys.length; i++) {
@@ -88,10 +88,6 @@ const Datasets = {
         const raw = this._pick(dataset, ['source_name']);
         if (typeof raw === 'string' && raw.trim() !== '') return raw;
         if (raw !== undefined && raw !== null && this._text(raw).trim() !== '') return this._text(raw);
-        const nested = dataset && typeof dataset === 'object' ? dataset.source : null;
-        if (nested && typeof nested === 'object' && typeof nested.name === 'string' && nested.name.trim() !== '') {
-            return nested.name;
-        }
         return 'No source';
     },
 
@@ -124,13 +120,13 @@ const Datasets = {
     /** The reason a failed load left, or '' when it left none. */
     _loadReason(load) {
         if (!load) return '';
-        const reason = this._pick(load, ['reason', 'error_detail', 'error', 'message']);
+        const reason = this._pick(load, ['error_detail']);
         return typeof reason === 'string' ? reason : (reason === null || reason === undefined ? '' : this._text(reason));
     },
 
     /** True when a pipeline's switch is explicitly off. */
     _pipelineOff(pipeline) {
-        const value = this._pick(pipeline, ['enabled', 'is_enabled']);
+        const value = this._pick(pipeline, ['is_enabled']);
         if (value === null || value === undefined) return false;
         if (typeof value === 'boolean') return !value;
         if (typeof value === 'number') return value === 0;
@@ -439,7 +435,7 @@ const Datasets = {
         const rows = document.createElement('span');
         rows.setAttribute('data-testid', 'dataset-row-rows');
         rows.className = 'dataset-row-rows';
-        rows.textContent = this._counted(this._pick(dataset, ['row_count', 'rows']), 'row', 'rows');
+        rows.textContent = this._counted(this._pick(dataset, ['rows']), 'row', 'rows');
         row.appendChild(rows);
         const source = document.createElement('span');
         source.setAttribute('data-testid', 'dataset-row-source');
@@ -499,8 +495,8 @@ const Datasets = {
         holds.className = 'dataset-holds';
         holds.setAttribute('data-testid', 'dataset-holds');
         holds.textContent = this._sourceName(dataset) + ' \u00b7 '
-            + this._counted(this._pick(dataset, ['field_count', 'fields']), 'field', 'fields') + ' \u00b7 '
-            + this._counted(this._pick(dataset, ['row_count', 'rows']), 'row', 'rows');
+            + this._counted(this._pick(dataset, ['fields']), 'field', 'fields') + ' \u00b7 '
+            + this._counted(this._pick(dataset, ['rows']), 'row', 'rows');
         detail.appendChild(holds);
 
         const load = this._lastLoad(dataset);
@@ -605,11 +601,6 @@ const Datasets = {
                 dashboard = rawDashboard;
             } else if (rawDashboard !== null && rawDashboard !== undefined && this._text(rawDashboard).trim() !== '') {
                 dashboard = this._text(rawDashboard);
-            } else {
-                const nested = tiles[i].dashboard;
-                if (nested && typeof nested === 'object' && typeof nested.name === 'string' && nested.name.trim() !== '') {
-                    dashboard = nested.name;
-                }
             }
             const where = document.createElement('span');
             where.textContent = ' \u00b7 ' + (dashboard !== '' ? dashboard : 'on no dashboard');
