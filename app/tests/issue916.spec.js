@@ -18,7 +18,7 @@
 //     reads "discovered 2026-12-03 05:25 UTC" with data-status "succeeded"
 //     and the title "Last discovery: succeeded, 2026-12-03 05:25 UTC";
 //     Beta (one failed run) reads "discovery failed 2026-12-03 06:10 UTC"
-//     with data-status "failed" in the danger colour; Gamma (no runs) has
+//     with data-status "failed" in the risk colour; Gamma (no runs) has
 //     no cell; the cell sits after the dataset count and before the
 //     Discover button; Alpha's row keeps name, type, endpoint, dataset
 //     count, cell and Discover button on ONE line (their vertical centres
@@ -171,7 +171,7 @@ test('issue916 freeform', async ({ page }) => {
   await expect(alphaCell).toHaveAttribute('title', 'Last discovery: succeeded, 2026-12-03 05:25 UTC');
 
   // ------------------------------------------------------------------
-  // AC-3: Beta's single failed run, in the danger colour; Gamma (no
+  // AC-3: Beta's single failed run, in the risk colour; Gamma (no
   // runs) has no cell at all.
   // ------------------------------------------------------------------
   const betaCell = page.locator('#sources .src-row[data-id="' + BETA + '"] .src-last-discovery');
@@ -192,7 +192,7 @@ test('issue916 freeform', async ({ page }) => {
     return out;
   }, [ALPHA, BETA]);
   expect(colors[ALPHA], 'a succeeded run keeps the muted count colour').toBe('rgb(74, 88, 101)');
-  expect(colors[BETA], 'a failed run takes the danger colour').toBe('rgb(180, 35, 24)');
+  expect(colors[BETA], 'a failed run takes the risk colour').toBe('rgb(138, 59, 5)');
 
   // ------------------------------------------------------------------
   // AC-3: the cell sits after the dataset count and before the Discover

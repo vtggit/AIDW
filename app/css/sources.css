@@ -8,12 +8,12 @@
  *     that scrolls, under it; the form's one-line alert stands from the
  *     fields' edge in the risk colour
  *   • one line per source: name, type badge, endpoint, dataset count, and —
- *     the newest discovery run's stamp (muted, danger colour when failed,
+ *     the newest discovery run's stamp (muted, risk colour when failed,
  *     none when the source has no run), and — for an admin only — the
  *     Discover button at the row's right edge; a long
  *     name or endpoint cuts with an ellipsis and its title carries the full
  *     text; the discovery status line (#src-status-<id>) sits under its row
- *     while it has text
+ *     with the newest failed run's reason, in the risk colour, when it has one
  *   • on a desktop screen (901 px and up) the tool fits the window: the
  *     document and the main .aidw-scroll region do not scroll — only #sources
  *     does.  The shown state is detected from the section's hidden attribute
@@ -172,6 +172,11 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
      * row never wraps, and the line starts at the top.  With the legacy
      * align-items: center the line shrink-wrapped to its content and a
      * 300-character name/endpoint blew past the row's right edge. */
+    /* The row keeps the height its lines need (flex-shrink: 0): when the
+     * list is longer than the window the list scrolls instead of
+     * squeezing rows, so the status line under a row cannot run into
+     * the next row. */
+    flex: 0 0 auto;
     flex-wrap: nowrap;
     align-items: stretch;
     justify-content: flex-start;
@@ -272,7 +277,7 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
 /* The newest discovery run's stamp, between the dataset count and the
  * Discover button (js/sources.js): the count's muted tabular text, but
  * shrinkable — a long status ellipsises instead of pushing the line past
- * the row.  A failed run takes the danger colour. */
+ * the row.  A failed run takes the risk colour. */
 .src-last-discovery {
     flex: 0 1 auto;
     min-width: 0;
@@ -285,7 +290,7 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
 }
 
 .src-last-discovery[data-status="failed"] {
-    color: var(--color-danger, #b42318);
+    color: var(--color-risk);
 }
 
 /* The admin-only Discover button at the row's right edge (for a
@@ -324,6 +329,14 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     opacity: 1;
     font-size: 0.8125rem;
     color: var(--color-ink-secondary);
+}
+
+/* A failed newest run's reason: the risk colour, breaking long words so
+ * the whole reason stands in the row at every width. */
+.src-status-failed {
+    color: var(--color-risk);
+    overflow-wrap: anywhere;
+    word-break: break-word;
 }
 
 /* The error notice: the risk token from css/tokens.css through a class —
