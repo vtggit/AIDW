@@ -740,6 +740,59 @@
         }
       }
     },
+    "/api/datasets/overview": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Get Datasets Overview",
+        "operationId": "get_datasets_overview_api_datasets_overview_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetOverview"
+                  },
+                  "title": "Response Get Datasets Overview Api Datasets Overview Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/datasets/{entity_id}": {
       "get": {
         "tags": [
@@ -11900,6 +11953,146 @@
         "title": "DatasetCreate",
         "description": "Request model for creating a dataset."
       },
+      "DatasetLastLoad": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "capped": {
+            "type": "boolean",
+            "title": "Capped",
+            "default": false
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "error_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "DatasetLastLoad",
+        "description": "The newest finished run of a dataset, in a dataset overview."
+      },
+      "DatasetOverview": {
+        "properties": {
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "fields": {
+            "type": "integer",
+            "title": "Fields",
+            "default": 0
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows",
+            "default": 0
+          },
+          "pipelines": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetPipeline"
+            },
+            "type": "array",
+            "title": "Pipelines"
+          },
+          "tiles": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetTile"
+            },
+            "type": "array",
+            "title": "Tiles"
+          },
+          "last_load": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetLastLoad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatasetOverview",
+        "description": "Overview of one dataset: counts, pipelines, tiles and last load."
+      },
+      "DatasetPipeline": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_enabled": {
+            "type": "boolean",
+            "title": "Is Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatasetPipeline",
+        "description": "A pipeline of a dataset, in a dataset overview."
+      },
       "DatasetResponse": {
         "properties": {
           "last_seen_run_id": {
@@ -11972,6 +12165,36 @@
         ],
         "title": "DatasetResponse",
         "description": "Response model for a dataset record."
+      },
+      "DatasetTile": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dashboard_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatasetTile",
+        "description": "A dashboard item belonging to a dataset, in a dataset overview."
       },
       "DatasetUpdate": {
         "properties": {

@@ -6,8 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
-from app.models.datasets import DatasetCreate, DatasetResponse, DatasetUpdate
+from app.models.datasets import (
+    DatasetCreate,
+    DatasetOverview,
+    DatasetResponse,
+    DatasetUpdate,
+)
 from app.repositories.datasets_postgres_repository import DatasetPostgresRepository
+from app.services.dataset_overview_service import read_overview
 from app.services.datasets_service import DatasetService
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -38,6 +44,13 @@ def create_dataset(
     service: DatasetService = Depends(get_service),
 ):
     return service.create_dataset(payload, actor=user.username or user.sub)
+
+
+@router.get("/overview", response_model=list[DatasetOverview])
+def get_datasets_overview(
+    _user: AuthUser = Depends(require_authenticated_user),
+):
+    return read_overview()
 
 
 @router.get("/{entity_id}", response_model=DatasetResponse)
