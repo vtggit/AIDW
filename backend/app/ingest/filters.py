@@ -3,13 +3,15 @@
 Pure string construction, no network: given the connection endpoint, the entity set, and an
 optional (cursor field, watermark, kind), build the ``$top``/``$orderby``/``$filter`` page URL.
 Literal style is kind- and protocol-aware: numerics are validated bare literals, V2 timestamps use
-the ``datetime'...'`` literal form, V4 timestamps are bare ISO-8601, and string literals are
-single-quoted with embedded quotes doubled (the OData escape). Parameter values are
-percent-encoded, and a literal ``&`` in a watermark (hostile payload) stays encoded — an
-unencoded ``&`` would split the query string into a stray parameter and break the page URL.
+the ``datetime'...'`` literal form, or ``datetimeoffset'...'`` when the cursor field's type is
+``DateTimeOffset``, V4 timestamps are bare ISO-8601, and string literals are single-quoted with
+embedded quotes doubled (the OData escape). Parameter values are percent-encoded, and a literal
+``&`` in a watermark (hostile payload) stays encoded — an unencoded ``&`` would split the query
+string into a stray parameter and break the page URL.
 """
 
 import math
+import re
 import urllib.parse
 from datetime import datetime, timezone
 
@@ -18,9 +20,28 @@ from datetime import datetime, timezone
 # percent-encoded or it would break the page URL into a stray parameter.
 _QUERY_SAFE = "$=,()'"
 
+_OFFSET_SUFFIX = re.compile(r"[+-]\d{2}(?::?\d{2})?$")
+
+
+def _is_datetimeoffset(data_type: str | None) -> bool:
+    return bool(data_type) and (
+        data_type.strip().rsplit(".", 1)[-1].lower() == "datetimeoffset"
+    )
+
+
+def _has_offset(watermark: str) -> bool:
+    if watermark.endswith(("Z", "z")):
+        return True
+    if "T" not in watermark and " " not in watermark:
+        return False
+    return bool(_OFFSET_SUFFIX.search(watermark))
+
 
 def _filter_literal(
-    watermark: str, cursor_kind: str | None, protocol_version: str | None
+    watermark: str,
+    cursor_kind: str | None,
+    protocol_version: str | None,
+    data_type: str | None = None,
 ) -> str:
     kind = (cursor_kind or "string").lower()
     if kind == "numeric":
@@ -29,9 +50,11 @@ def _filter_literal(
             raise ValueError(f"non-finite numeric watermark: {watermark!r}")
         return watermark
     if kind == "timestamp":
+        is_v2 = (protocol_version or "").upper().startswith("V2")
+        is_datetimeoffset = is_v2 and _is_datetimeoffset(data_type)
         if watermark.lstrip("-").isdigit():
-            # a normalized V2 /Date(ms)/ watermark: only V2 payloads produce these, so render
-            # the V2 datetime literal of its ISO projection
+            # a normalized V2 /Date(ms)/ watermark: render the V2 literal of its UTC
+            # ISO projection, with a ``Z`` for a DateTimeOffset field
             try:
                 iso = datetime.fromtimestamp(
                     int(watermark) / 1000, tz=timezone.utc
@@ -40,8 +63,14 @@ def _filter_literal(
                 raise ValueError(
                     f"timestamp watermark out of datetime range: {watermark!r}"
                 ) from exc
+            if is_datetimeoffset:
+                return f"datetimeoffset'{iso}Z'"
             return f"datetime'{iso}'"
-        if (protocol_version or "").upper().startswith("V2"):
+        if is_datetimeoffset:
+            if _has_offset(watermark):
+                return f"datetimeoffset'{watermark}'"
+            return f"datetimeoffset'{watermark}Z'"
+        if is_v2:
             return f"datetime'{watermark.rstrip('Z')}'"
         return watermark
     escaped = watermark.replace("'", "''")
@@ -58,6 +87,7 @@ def build_page_url(
     cursor_kind: str | None = None,
     key_fields: list[str] | None = None,
     skip: int | None = None,
+    cursor_type: str | None = None,
 ) -> str:
     """Build the data-page URL for one ingest fetch. With no cursor field the page is a plain
     ``$top`` sample of the set; with a cursor field the page is ordered by it ascending — the
@@ -70,7 +100,9 @@ def build_page_url(
     while a tie group at the watermark can never be lost to the filter. ``skip``, when given,
     appends ``$skip=<n>`` — the client-side continuation of a FULL page that carried no
     ``@odata.nextLink``; with no key fields, or with no cursor field, the URL is unchanged from
-    the no-skip form."""
+    the no-skip form. A V2 timestamp watermark is rendered as ``datetime'...'``, or as
+    ``datetimeoffset'...'`` when ``cursor_type`` names a ``DateTimeOffset`` field; V4 timestamp
+    watermarks stay bare ISO-8601."""
     base = endpoint.rstrip("/")
     parts = [f"$top={int(top)}", "$format=json"]
     if cursor_field:
@@ -81,7 +113,9 @@ def build_page_url(
             "$orderby=" + urllib.parse.quote(",".join(order), safe=_QUERY_SAFE)
         )
         if watermark is not None and watermark != "":
-            literal = _filter_literal(watermark, cursor_kind, protocol_version)
+            literal = _filter_literal(
+                watermark, cursor_kind, protocol_version, data_type=cursor_type
+            )
             parts.append(
                 "$filter="
                 + urllib.parse.quote(

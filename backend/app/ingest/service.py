@@ -445,12 +445,14 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
 
     fields_by_id = {f["id"]: f for f in ctx["fields"]}
     cursor_field_name = None
+    cursor_type = None
     cursor_kind = None
     watermark = None
     if cursor_row is not None:
         cursor_field = fields_by_id.get(cursor_row.get("cursor_field_id"))
         if cursor_field is not None:
             cursor_field_name = cursor_field["name"]
+            cursor_type = cursor_field.get("data_type")
             cursor_kind = cursor_row.get("cursor_kind")
             watermark = cursor_row.get("cursor_value")
         else:
@@ -472,6 +474,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             watermark,
             cursor_kind,
             key_names,
+            cursor_type=cursor_type,
         )
         max_rows = _max_rows_per_run()
         rows_read = rows_written = skipped_no_key = rows_suppressed = 0
@@ -501,6 +504,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                 cursor_kind,
                 key_names,
                 skip=skip,
+                cursor_type=cursor_type,
             )
 
         def _next_skip_request(skip: int) -> str:
