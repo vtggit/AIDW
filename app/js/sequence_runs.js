@@ -20,6 +20,13 @@ const SequenceRuns = {
     return value !== null && value !== undefined && value !== '';
   },
 
+  /** A reason as text: missing, null and blank values count as none. */
+  _reason(value) {
+    if (value === null || value === undefined) return '';
+    const text = String(value);
+    return text.trim() === '' ? '' : text;
+  },
+
   /** "label value" with the label alone when the value is empty. */
   _agePhrase(label, value) {
     return value === '' ? label : label + ' ' + value;
@@ -97,6 +104,10 @@ const SequenceRuns = {
    * "run-row") per run, in the order given, its cells the run's name
    * (td data-testid "run-name"), its status pill and the time cells
    * `_timeCells` returns.
+   * A run with a reason marks its row has-error and puts the reason
+   * in a row of its own (tr.wh-run-error-row) right after the run's
+   * row: one td.wh-run-error (data-testid "run-error", colspan "5")
+   * whose one div holds the reason as text.
    * With no runs the history's empty state: one .wh-empty-state
    * element (data-testid "runs-empty") holding the
    * h3.wh-empty-state-title "No runs yet" and the
@@ -104,7 +115,7 @@ const SequenceRuns = {
    * press.  Styled by the shared empty state alone.
    */
   renderRuns(runs) {
-    if (!runs || runs.length === 0) {
+    if (!Array.isArray(runs) || runs.length === 0) {
       return '<div class="wh-empty-state" data-testid="runs-empty">'
         + '<h3 class="wh-empty-state-title">No runs yet</h3>'
         + '<p class="wh-empty-state-copy">Each run of this sequence appears here, whether an admin presses Execute or its schedule starts it.</p>'
@@ -116,14 +127,20 @@ const SequenceRuns = {
       const run = runs[i] || {};
       const effectiveStatus = this._effectiveStatus(run.status);
       const cells = this._timeCells(run, effectiveStatus, now);
+      const reason = this._reason(run.error_detail);
 
-      rows += `<tr class="wh-run-row" data-testid="run-row" data-id="${this._esc(run.id)}">`;
+      rows += `<tr class="wh-run-row${reason !== '' ? ' has-error' : ''}" data-testid="run-row" data-id="${this._esc(run.id)}">`;
       rows += `<td data-testid="run-name">${this._esc(run.name)}</td>`;
       rows += `<td><span data-testid="run-status" data-status="${this._esc(effectiveStatus)}">${this._esc(effectiveStatus)}</span></td>`;
       rows += cells.started;
       rows += cells.finished;
       rows += cells.took;
       rows += `</tr>`;
+      if (reason !== '') {
+        rows += '<tr class="wh-run-error-row">'
+          + '<td class="wh-run-error" data-testid="run-error" colspan="5"><div>'
+          + this._esc(reason) + '</div></td></tr>';
+      }
     }
     return '<div class="wh-runs-region" data-testid="runs-region">'
       + '<table class="wh-runs-table" data-testid="runs-table">'
@@ -145,6 +162,11 @@ const SequenceRuns = {
    * `data-status`.  With none recorded the line depends on the run
    * `runStatus` describes: a run that has not finished waits for its
    * first step, a finished one has nothing to show.
+   * A step with a reason puts it in a line under its name
+   * (div.wh-run-step-why, data-testid "run-step-why") inside the
+   * step's row, prefixed "Failed: " for a failed step and
+   * "Skipped: " for a skipped one, the reason alone for any other
+   * status.
    * A steps payload that is not a list is no steps — iterating it
    * would draw a row per character of it.
    */
@@ -162,27 +184,37 @@ const SequenceRuns = {
       const step = list[i] || {};
       const effectiveStatus = this._effectiveStatus(step.status);
       const label = step.label || step.name || '';
+      const reason = this._reason(step.error_detail);
 
       html += `<div data-testid="run-step-row" data-status="${this._esc(effectiveStatus)}">`;
       html += `${this._esc(label)}`;
+      if (reason !== '') {
+        const prefix = effectiveStatus === 'failed'
+          ? 'Failed: '
+          : effectiveStatus === 'skipped' ? 'Skipped: ' : '';
+        html += `<div class="wh-run-step-why" data-testid="run-step-why">${this._esc(prefix + reason)}</div>`;
+      }
       html += `</div>`;
     }
     return html;
   },
 
   /**
-   * What the block shows for one run: its effective status and, per
-   * step, its effective status and label.  Two runs with the same
-   * shape draw the same rows, so an answer whose shape is the one
-   * already on screen needs no redraw.
+   * What the block shows for one run: its effective status and its
+   * reason, and per step its effective status, label and reason.
+   * Two runs with the same shape draw the same rows, so an answer
+   * whose shape is the one already on screen needs no redraw.
    */
   _drawnShape(run) {
-    const steps = Array.isArray(run.steps) ? run.steps : [];
+    const safeRun = run || {};
+    const steps = Array.isArray(safeRun.steps) ? safeRun.steps : [];
     return JSON.stringify([
-      this._effectiveStatus(run.status),
+      this._effectiveStatus(safeRun.status),
+      this._reason(safeRun.error_detail),
       steps.map(step => [
         this._effectiveStatus(step ? step.status : null),
         step ? (step.label || step.name || '') : '',
+        step ? this._reason(step.error_detail) : '',
       ]),
     ]);
   },
