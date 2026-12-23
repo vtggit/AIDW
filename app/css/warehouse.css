@@ -566,11 +566,17 @@
 }
 
 /* Each part of the caption stands in a span of its own: a line break
-   falls between the parts, and a part that alone is wider than the
-   tile wraps inside itself instead of reaching out of the tile. */
+   falls between the parts.  A part of more than 32 characters flows
+   as inline text instead of standing in a box of its own, so it
+   breaks at its spaces and the dot behind it follows its last word;
+   a shorter part stays in its box and never breaks inside itself. */
 .wh-chart-meta-part {
     display: inline-block;
     overflow-wrap: anywhere;
+}
+
+.wh-chart-meta-part.wh-chart-meta-flows {
+    display: inline;
 }
 
 .wh-chart-row {

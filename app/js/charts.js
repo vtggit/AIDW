@@ -141,6 +141,20 @@ const Charts = {
    * (the periods a temporal axis is folded into), the dimension's name
    * when it does not, and nothing for a single figure.
    *
+   * The currencies a sum or an average is stated in: when the
+   * answer's `currencies` lists one currency and no entry without
+   * one, the first part says it behind the measure, before the
+   * axis — `Sum of Amount in EUR by Country`.  Any other list with
+   * at least one currency gives a part of its own, after the first
+   * one: `adds` for a sum, `averages` for an average, then the
+   * number of currencies when there are several, the first four of
+   * them in the list's order with their values as Charts._fmt
+   * writes them, `and N more` when there are more than four, and
+   * the value without a currency when there is one.  A count, a
+   * list naming no currency, an empty list, or no list at all
+   * leaves the caption as it stands.  The entries are shown as
+   * listed, duplicates included.
+   *
    * Which rows they cover: the `total_rows` of the rows when they are
    * ingested (`source` "landed"), a sample of the `sample_size`
    * otherwise; the `undated_rows` without a date when there are any;
@@ -172,12 +186,44 @@ const Charts = {
     const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
 
     let what = Charts.measure(a);
+    // The answer's currencies, as listed: the named ones and the
+    // values of the entries that name none.  Only a sum or an
+    // average reads them; every other aggregation leaves the
+    // caption as it stands.
+    const named = [];
+    const unnamed = [];
+    if (agg === 'sum' || agg === 'avg') {
+      const entries = Array.isArray(a.currencies) ? a.currencies : [];
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const code = entry.currency === null || entry.currency === undefined
+          ? '' : String(entry.currency).trim();
+        if (code === '') unnamed.push(entry.value);
+        else named.push({ code, value: entry.value });
+      }
+    }
+    let currencyPart = null;
+    if (named.length === 1 && unnamed.length === 0) {
+      what += ` in ${named[0].code}`;
+    } else if (named.length > 0) {
+      const verb = agg === 'avg' ? 'averages' : 'adds';
+      const shown = named.slice(0, 4)
+        .map((e) => `${e.code} ${Charts._fmt(e.value)}`).join(', ');
+      currencyPart = named.length > 1
+        ? `${verb} ${named.length} currencies: ${shown}`
+        : `${verb} ${shown}`;
+      if (named.length > 4) currencyPart += `, and ${named.length - 4} more`;
+      for (const value of unnamed) {
+        currencyPart += `, ${Charts._fmt(value)} without a currency`;
+      }
+    }
     const grain = a.grain === null || a.grain === undefined ? '' : String(a.grain);
     const dimension = a.dimension === null || a.dimension === undefined ? '' : String(a.dimension);
     const axis = grain !== '' ? grain : dimension;
     if (axis !== '') what += ` by ${axis}`;
 
     const parts = [what];
+    if (currencyPart !== null) parts.push(currencyPart);
     const landed = a.source === 'landed';
     // A single figure — no axis — is the only count that leaves the
     // rows part out: its figure is that number.

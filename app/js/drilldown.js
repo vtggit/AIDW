@@ -249,7 +249,10 @@ const Drilldown = {
   /** The pane's detail, top to bottom: the title, once; the caption of
    * the tile, from Charts.caption — its parts with a " · " between them,
    * each in a span of its own and put in as text, never as HTML, so they
-   * break across lines as they do in the tile (css); the chart, in the
+   * break across lines as they do in the tile (css): a part of more
+   * than 32 characters carries the dd-prov-flows class and flows as
+   * inline text, while a shorter part stays in a box of its own; the
+   * chart, in the
    * pane's full width — the line for a line item, the bars with 8 rows
    * and the answer's buckets_total otherwise, and no drawing for an item
    * without a dimension, a kpi item, or one whose values are all
@@ -277,7 +280,7 @@ const Drilldown = {
     if (typeof Charts !== 'undefined' && typeof Charts.caption === 'function') {
       const parts = Charts.caption(d);
       html += `<p class="dd-provenance">${parts
-        .map((p) => `<span class="dd-prov-part">${this._esc(p)}</span>`)
+        .map((p) => `<span class="dd-prov-part${p.length > 32 ? ' dd-prov-flows' : ''}">${this._esc(p)}</span>`)
         .join(' \u00b7 ')}</p>`;
     } else if (d.source === 'landed') {
       html += `<p class="dd-provenance">${this._esc(this._fmt(d.total_rows))} rows · refreshed ${this._esc(d.refreshed_at)}</p>`;
