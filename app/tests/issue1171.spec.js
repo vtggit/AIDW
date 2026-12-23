@@ -11,7 +11,7 @@
 // fills; a gated answer stays out until the test lets it go.  It
 // proves:
 //   Studio opens on Data sources: the sidebar reads, in order,
-//         Dashboards, Data sources, Suggestions, Suggestion outcomes,
+//         Dashboards, Data sources, Datasets, Suggestions, Suggestion outcomes,
 //         PII flags, Process wizard, Load sequences, Data retention,
 //         Ingestion, Feed keys, Audit history; the new link's href is
 //         studio.html?panel=outcomes, its section is hidden, and
@@ -219,7 +219,7 @@ test('issue1171 freeform', async ({ page }) => {
   const navLabels = await page.evaluate(() =>
     Array.from(document.querySelectorAll('[data-testid="sidebar-nav"] > a')).map((a) => a.textContent.trim()));
   expect(navLabels).toEqual([
-    'Dashboards', 'Data sources', 'Suggestions', 'Suggestion outcomes', 'PII flags',
+    'Dashboards', 'Data sources', 'Datasets', 'Suggestions', 'Suggestion outcomes', 'PII flags',
     'Process wizard', 'Load sequences', 'Data retention', 'Ingestion', 'Feed keys', 'Audit history',
   ]);
   await expect(page.locator('[data-testid="nav-outcomes"]')).toHaveAttribute('href', 'studio.html?panel=outcomes');

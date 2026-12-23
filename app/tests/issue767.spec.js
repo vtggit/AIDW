@@ -64,6 +64,7 @@ const VIEWER_TOKEN = 'viewer-token-767';
 const NAV = [
   { label: 'Dashboards', href: 'index.html', panel: null },
   { label: 'Data sources', href: 'studio.html?panel=sources', panel: 'sources' },
+  { label: 'Datasets', href: 'studio.html?panel=datasets', panel: 'datasets' },
   { label: 'Suggestions', href: 'studio.html?panel=suggestions', panel: 'suggestions' },
   { label: 'Suggestion outcomes', href: 'studio.html?panel=outcomes', panel: 'outcomes' },
   { label: 'PII flags', href: 'studio.html?panel=pii', panel: 'pii' },
@@ -153,7 +154,7 @@ async function expectSidebar(page, { feedkeysVisible }) {
   const feedkeys = page.locator('.aidw-nav-item[data-nav-panel="feedkeys"]');
   if (feedkeysVisible) {
     // The role gate puts the item back once auth settles; wait for it so
-    // the item list read below is the full eleven.
+    // the item list read below is the full twelve.
     await expect(feedkeys).toBeVisible();
   } else {
     // Fail-closed: for a non-admin the item leaves the DOM.
@@ -199,7 +200,7 @@ test('issue767 freeform', async ({ page }) => {
   // aria-current="page" is on the Dashboards nav item (and only it).
   const dashItems = await sidebarItems(page);
   expect(dashItems.map((i) => i.current)).toEqual([
-    'page', null, null, null, null, null, null, null, null, null, null,
+    'page', null, null, null, null, null, null, null, null, null, null, null,
   ]);
 
   // Main area header: the page title + a one-line subtitle.
@@ -258,7 +259,7 @@ test('issue767 freeform', async ({ page }) => {
   // No deep link: aria-current="page" is on the first panel.
   const studioItems = await sidebarItems(page);
   expect(studioItems.map((i) => i.current)).toEqual([
-    null, 'page', null, null, null, null, null, null, null, null, null,
+    null, 'page', null, null, null, null, null, null, null, null, null, null,
   ]);
 
   // Main area header: the Studio title (the shown tool: Data sources)

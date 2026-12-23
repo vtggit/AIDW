@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="css/sequences.css">
     <link rel="stylesheet" href="css/retention.css">
     <link rel="stylesheet" href="css/ingestion.css">
+    <link rel="stylesheet" href="css/datasets.css">
     <link rel="stylesheet" href="css/audit.css">
     <link rel="stylesheet" href="css/sources.css">
     <link rel="stylesheet" href="css/wizard.css">
@@ -254,6 +255,22 @@
         </div>
     </section>
 
+    <section class="wh-panel" data-panel="datasets">
+        <div class="datasets-topbar" data-testid="datasets-topbar">
+            <h2>Datasets <span class="badge wh-count" id="datasets-count" data-testid="datasets-count" role="status"></span></h2>
+            <div class="datasets-filters" role="group" aria-label="Filter datasets" data-testid="datasets-filters">
+                <button type="button" class="wh-filter-chip" data-filter="all" data-testid="datasets-all" aria-pressed="true">All <span class="wh-filter-count" id="datasets-all-count" data-testid="datasets-all-count"></span></button>
+                <button type="button" class="wh-filter-chip" data-filter="failed" data-testid="datasets-failed" aria-pressed="false">Failed <span class="wh-filter-count" id="datasets-failed-count" data-testid="datasets-failed-count"></span></button>
+                <button type="button" class="wh-filter-chip" data-filter="not-loaded" data-testid="datasets-not-loaded" aria-pressed="false">Not loaded <span class="wh-filter-count" id="datasets-not-loaded-count" data-testid="datasets-not-loaded-count"></span></button>
+            </div>
+            <input type="search" id="datasets-search" data-testid="datasets-search" class="wh-list-search" placeholder="Find a dataset" aria-label="Find a dataset">
+        </div>
+        <div class="datasets-split">
+            <div id="datasets" class="datasets-list" data-testid="datasets" role="region" aria-label="Datasets"></div>
+            <div id="dataset-detail" class="datasets-detail" data-testid="dataset-detail" role="region" aria-label="Dataset detail"></div>
+        </div>
+    </section>
+
     <section class="wh-panel" data-panel="ingestion">
         <div class="wh-panel-head">
             <h2>Ingestion</h2>
@@ -308,6 +325,7 @@
 <script src="js/retention.js"></script>
 <script src="js/load_dataset.js"></script>
 <script src="js/ingestion.js"></script>
+<script src="js/datasets.js"></script>
 <script src="js/feed_keys.js"></script>
 <script src="js/audit.js"></script>
 <script src="js/shell.js"></script>
@@ -340,6 +358,7 @@ document.addEventListener('DOMContentLoaded', function () {
         SequenceRuns.init();
         Retention.init();
         Ingestion.init();
+        Datasets.init();
         FeedKeys.init();
         AuditView.init();
     }).catch(function (err) {
