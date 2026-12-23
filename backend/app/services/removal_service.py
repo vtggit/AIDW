@@ -1,17 +1,55 @@
-"""Removing a pipeline.
+"""Removing a pipeline or a source.
 
-A removal is refused while a load sequence still loads the pipeline or
-one of its runs is still loading; otherwise the pipeline, its delta
-cursors and every step of it that belongs to no load sequence go in
-one transaction, while its runs and the rows they loaded stay.
+A pipeline removal is refused while a load sequence still loads the
+pipeline or one of its runs is still loading; otherwise the pipeline,
+its delta cursors and every step of it that belongs to no load
+sequence go in one transaction, while its runs and the rows they
+loaded stay.
+
+A source removal is refused while one of its datasets is still used
+or holds an erasure. Otherwise the source takes everything built on
+it with it, in one transaction: a connection, credential, test or
+discovery run belongs to no other source, and a dataset's fields,
+profiles, flags and retention policies, and the suggestions made for
+it, mean nothing once the dataset itself is gone.
 """
+
+import uuid
+from datetime import datetime, timezone
 
 from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 
 
 class InUseError(Exception):
-    """A pipeline is still in use, so removing it is refused."""
+    """A removal is refused while something still uses what it removes.
+
+    ``uses`` keeps the pipelines and tiles that block a removal in one
+    list, with the pipelines and tiles also kept separately, while
+    ``loaded_rows`` and ``erasures`` keep their own lists, so a caller
+    that catches the error can ask for the kind of use it needs.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        uses: list[str] | None = None,
+        pipelines: list[str] | None = None,
+        tiles: list[str] | None = None,
+        loaded_rows: list[str] | None = None,
+        erasures: list[str] | None = None,
+    ):
+        super().__init__(message)
+        self.pipelines = list(pipelines) if pipelines else []
+        self.tiles = list(tiles) if tiles else []
+        self.loaded_rows = list(loaded_rows) if loaded_rows else []
+        self.erasures = list(erasures) if erasures else []
+        self.uses = list(uses) if uses is not None else self.pipelines + self.tiles
+        self.pipeline_names = self.pipelines
+        self.tile_names = self.tiles
+        self.loaded_row_datasets = self.loaded_rows
+        self.erasure_datasets = self.erasures
 
 
 def _counted(names: list[str], one: str, many: str) -> str:
@@ -25,6 +63,38 @@ def _counted(names: list[str], one: str, many: str) -> str:
     if len(ordered) > 3:
         shown += f" and {len(ordered) - 3} more"
     return f"{len(ordered)} {one if len(ordered) == 1 else many} ({shown})"
+
+
+def _record_delete_audit(
+    cur, actor: str | None, entity_type: str, entity_id: str, name: str
+) -> None:
+    """Write one delete audit entry naming the record, on *cur*.
+
+    A named actor goes through :func:`record_audit`, which also writes
+    its matching ``audit_log`` row. An anonymous removal has no actor
+    to put in that row's not-null ``actor_sub``, so it writes the
+    ``audit_logs`` entry directly, with the actor left null.
+    """
+    if actor is not None:
+        record_audit(cur, actor, "delete", entity_type, entity_id, detail=name)
+        return
+    now = datetime.now(timezone.utc)
+    cur.execute(
+        "INSERT INTO audit_logs (id, name, actor, action, entity_type, "
+        "entity_id, detail, created_at, updated_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            uuid.uuid4().hex,
+            f"delete {entity_type}",
+            None,
+            "delete",
+            entity_type,
+            str(entity_id),
+            name,
+            now,
+            now,
+        ),
+    )
 
 
 def remove_pipeline(pipeline_id: str, actor: str | None = None) -> bool:
@@ -87,4 +157,207 @@ def remove_pipeline(pipeline_id: str, actor: str | None = None) -> bool:
                 pipeline_id,
                 detail=pipeline["name"],
             )
+        return True
+
+
+def remove_source(source_id: str, actor: str | None = None) -> bool:
+    """Remove one source, returning False when there is no such source.
+
+    The source's row and its datasets' rows are locked first, and the
+    in-use check runs only under those locks, held through the deletes
+    and the commit. A dataset that holds an erasure, is used by a
+    pipeline or a tile, or holds loaded rows raises
+    :class:`InUseError` and changes nothing.
+
+    Everything built on the source goes with it, because once the
+    source and its datasets are gone those records would only point
+    at ids that no longer exist: the suggestions for the datasets
+    and their fields, the datasets themselves, and the dataset's
+    fields, profiles, flags and retention policies, then the
+    connections, credentials, settings, connection tests and
+    discovery runs, and the source last. The source and each
+    dataset, connection and credential gets one audit entry naming
+    the record, since its id alone says nothing once it is gone.
+    """
+    if not source_id or "\x00" in source_id:
+        return False
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT id, name FROM sources WHERE id = %s FOR UPDATE",
+            (source_id,),
+        )
+        source = cur.fetchone()
+        if source is None:
+            return False
+        cur.execute(
+            "SELECT id, name FROM datasets WHERE source_id = %s "
+            "ORDER BY id FOR UPDATE",
+            (source_id,),
+        )
+        datasets = cur.fetchall()
+        dataset_ids = [row["id"] for row in datasets]
+        cur.execute(
+            "SELECT id, name FROM source_connections WHERE source_id = %s "
+            "ORDER BY id",
+            (source_id,),
+        )
+        connections = cur.fetchall()
+        cur.execute(
+            "SELECT id, name FROM source_credentials WHERE source_id = %s "
+            "ORDER BY id",
+            (source_id,),
+        )
+        credentials = cur.fetchall()
+
+        if dataset_ids:
+            cur.execute(
+                "SELECT DISTINCT d.id, d.name FROM datasets d "
+                "WHERE d.id = ANY(%s) AND ("
+                "EXISTS (SELECT 1 FROM suppression_entries se "
+                "WHERE se.dataset_id = d.id) OR "
+                "EXISTS (SELECT 1 FROM deletion_requests dr "
+                "WHERE dr.dataset_id = d.id))",
+                (dataset_ids,),
+            )
+            erasure_names = sorted(row["name"] for row in cur.fetchall())
+            if erasure_names:
+                raise InUseError(
+                    f"Source '{source['name']}' cannot be removed: an "
+                    f"erasure concerns "
+                    f"{_counted(erasure_names, 'dataset', 'datasets')}, "
+                    "and without its record the erased subject would "
+                    "be loaded again.",
+                    erasures=erasure_names,
+                )
+
+            cur.execute(
+                "SELECT p.name FROM pipelines p WHERE p.dataset_id = ANY(%s)",
+                (dataset_ids,),
+            )
+            pipeline_names = [row["name"] for row in cur.fetchall()]
+            cur.execute(
+                "SELECT di.id, COALESCE(NULLIF(di.title, ''), di.name) "
+                "AS display_name FROM dashboard_items di "
+                "WHERE di.source_suggestion_id IN ("
+                "SELECT s.id FROM suggestions s "
+                "WHERE s.dataset_id = ANY(%s)) OR EXISTS ("
+                "SELECT 1 FROM dashboard_item_fields dif "
+                "JOIN discovered_fields df "
+                "ON df.id = dif.discovered_field_id "
+                "WHERE dif.dashboard_item_id = di.id "
+                "AND df.dataset_id = ANY(%s)) "
+                "GROUP BY di.id, di.title, di.name",
+                (dataset_ids, dataset_ids),
+            )
+            tile_names = [row["display_name"] for row in cur.fetchall()]
+            cur.execute(
+                "SELECT DISTINCT d.id, d.name FROM datasets d "
+                "WHERE d.id = ANY(%s) AND ("
+                "EXISTS (SELECT 1 FROM ingested_payloads ip "
+                "WHERE ip.dataset_id = d.id) OR "
+                "EXISTS (SELECT 1 FROM ingested_records ir "
+                "WHERE ir.dataset_id = d.id))",
+                (dataset_ids,),
+            )
+            loaded_row_names = [row["name"] for row in cur.fetchall()]
+            if pipeline_names or tile_names or loaded_row_names:
+                parts = []
+                if pipeline_names:
+                    parts.append(_counted(pipeline_names, "pipeline", "pipelines"))
+                if tile_names:
+                    parts.append(_counted(tile_names, "tile", "tiles"))
+                if loaded_row_names:
+                    parts.append(
+                        _counted(
+                            loaded_row_names,
+                            "dataset with loaded rows",
+                            "datasets with loaded rows",
+                        )
+                    )
+                raise InUseError(
+                    f"Source '{source['name']}' is in use: "
+                    f"{', '.join(parts)}. Remove those first.",
+                    pipelines=pipeline_names,
+                    tiles=tile_names,
+                    loaded_rows=loaded_row_names,
+                )
+
+        if dataset_ids:
+            cur.execute(
+                "DELETE FROM suggestion_fields WHERE suggestion_id IN ("
+                "SELECT s.id FROM suggestions s "
+                "WHERE s.dataset_id = ANY(%s)) OR discovered_field_id IN ("
+                "SELECT df.id FROM discovered_fields df "
+                "WHERE df.dataset_id = ANY(%s))",
+                (dataset_ids, dataset_ids),
+            )
+            cur.execute(
+                "DELETE FROM suggestions WHERE dataset_id = ANY(%s)",
+                (dataset_ids,),
+            )
+            cur.execute(
+                "DELETE FROM field_profiles WHERE discovered_field_id IN ("
+                "SELECT df.id FROM discovered_fields df "
+                "WHERE df.dataset_id = ANY(%s))",
+                (dataset_ids,),
+            )
+            cur.execute(
+                "DELETE FROM pii_flags WHERE dataset_id = ANY(%s) OR "
+                "discovered_field_id IN ("
+                "SELECT df.id FROM discovered_fields df "
+                "WHERE df.dataset_id = ANY(%s))",
+                (dataset_ids, dataset_ids),
+            )
+            cur.execute(
+                "DELETE FROM retention_policies WHERE dataset_id = ANY(%s)",
+                (dataset_ids,),
+            )
+            cur.execute(
+                "DELETE FROM discovered_fields WHERE dataset_id = ANY(%s)",
+                (dataset_ids,),
+            )
+            cur.execute(
+                "DELETE FROM datasets WHERE id = ANY(%s)",
+                (dataset_ids,),
+            )
+        cur.execute(
+            "DELETE FROM source_connections WHERE source_id = %s",
+            (source_id,),
+        )
+        cur.execute(
+            "DELETE FROM source_credentials WHERE source_id = %s",
+            (source_id,),
+        )
+        cur.execute(
+            "DELETE FROM odata_service_configs WHERE source_id = %s",
+            (source_id,),
+        )
+        cur.execute(
+            "DELETE FROM connection_tests WHERE source_id = %s",
+            (source_id,),
+        )
+        cur.execute(
+            "DELETE FROM discovery_runs WHERE source_id = %s",
+            (source_id,),
+        )
+        cur.execute("DELETE FROM sources WHERE id = %s", (source_id,))
+        for dataset in datasets:
+            _record_delete_audit(cur, actor, "datasets", dataset["id"], dataset["name"])
+        for connection in connections:
+            _record_delete_audit(
+                cur,
+                actor,
+                "source_connections",
+                connection["id"],
+                connection["name"],
+            )
+        for credential in credentials:
+            _record_delete_audit(
+                cur,
+                actor,
+                "source_credentials",
+                credential["id"],
+                credential["name"],
+            )
+        _record_delete_audit(cur, actor, "sources", source_id, source["name"])
         return True

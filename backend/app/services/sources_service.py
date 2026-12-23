@@ -2,6 +2,7 @@
 
 from app.models.sources import SourceCreate, SourceUpdate
 from app.repositories.sources_postgres_repository import SourcePostgresRepository
+from app.services.removal_service import remove_source
 
 
 class SourceService:
@@ -27,4 +28,4 @@ class SourceService:
         )
 
     def delete_source(self, entity_id: str, actor: str | None = None) -> bool:
-        return self.repository.delete(entity_id, actor=actor)
+        return remove_source(entity_id, actor)
