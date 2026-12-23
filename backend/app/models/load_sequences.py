@@ -29,6 +29,16 @@ class LoadSequenceUpdate(BaseModel):
     description: str | None = Field(default=None)
 
 
+class LastSequenceRun(BaseModel):
+    """The most recent run of a load_sequence, if it has run."""
+
+    id: str
+    status: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    error_detail: str | None = None
+
+
 class LoadSequenceResponse(BaseModel):
     """Response model for a load_sequence record."""
 
@@ -41,5 +51,6 @@ class LoadSequenceResponse(BaseModel):
     id: str
     name: str
     description: str | None = None
+    last_run: LastSequenceRun | None = None
     created_at: str
     updated_at: str

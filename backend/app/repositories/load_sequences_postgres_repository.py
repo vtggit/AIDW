@@ -10,11 +10,48 @@ def _generate_id() -> str:
     return str(uuid4())
 
 
+_LAST_RUN_JOIN = """
+LEFT JOIN LATERAL (
+    SELECT
+        sr.id AS last_run_id,
+        COALESCE(sr.status, 'pending') AS last_run_status,
+        sr.started_at AS last_run_started_at,
+        sr.finished_at AS last_run_finished_at,
+        sr.error_detail AS last_run_error_detail
+    FROM sequence_runs sr
+    WHERE sr.sequence_id = ls.id
+    ORDER BY sr.created_at DESC, sr.id DESC
+    LIMIT 1
+) lr ON TRUE
+"""
+
+
 def _row_to_dict(row) -> dict:
     d = dict(row)
-    for key in ("last_fired_at", "created_at", "updated_at"):
+    for key in (
+        "last_fired_at",
+        "created_at",
+        "updated_at",
+        "last_run_started_at",
+        "last_run_finished_at",
+    ):
         if d.get(key) and isinstance(d[key], datetime):
             d[key] = d[key].isoformat()
+    last_run_id = d.pop("last_run_id", None)
+    last_run_status = d.pop("last_run_status", None)
+    last_run_started_at = d.pop("last_run_started_at", None)
+    last_run_finished_at = d.pop("last_run_finished_at", None)
+    last_run_error_detail = d.pop("last_run_error_detail", None)
+    if last_run_id is None:
+        d["last_run"] = None
+    else:
+        d["last_run"] = {
+            "id": last_run_id,
+            "status": last_run_status,
+            "started_at": last_run_started_at,
+            "finished_at": last_run_finished_at,
+            "error_detail": last_run_error_detail,
+        }
     return d
 
 
@@ -24,7 +61,11 @@ class LoadSequencePostgresRepository:
     def list_all(
         self, limit: int | None = None, offset: int | None = None
     ) -> list[dict]:
-        sql = "SELECT * FROM load_sequences ORDER BY created_at DESC"
+        sql = (
+            "SELECT ls.*, lr.last_run_id, lr.last_run_status, "
+            "lr.last_run_started_at, lr.last_run_finished_at, lr.last_run_error_detail "
+            f"FROM load_sequences ls {_LAST_RUN_JOIN} ORDER BY ls.created_at DESC"
+        )
         params: list = []
         if limit is not None:
             sql += " LIMIT %s"
@@ -44,7 +85,12 @@ class LoadSequencePostgresRepository:
 
     def get_by_id(self, entity_id: str) -> dict | None:
         with get_cursor() as cur:
-            cur.execute("SELECT * FROM load_sequences WHERE id = %s", (entity_id,))
+            cur.execute(
+                "SELECT ls.*, lr.last_run_id, lr.last_run_status, "
+                "lr.last_run_started_at, lr.last_run_finished_at, lr.last_run_error_detail "
+                f"FROM load_sequences ls {_LAST_RUN_JOIN} WHERE ls.id = %s",
+                (entity_id,),
+            )
             row = cur.fetchone()
             return _row_to_dict(row) if row else None
 
