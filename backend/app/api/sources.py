@@ -8,6 +8,7 @@ from app.auth.models import AuthUser
 from app.models.source_setup import SourceSetupResponse, SourceSetupUpdate
 from app.models.sources import SourceCreate, SourceResponse, SourceUpdate
 from app.repositories.sources_postgres_repository import SourcePostgresRepository
+from app.services.removal_service import InUseError
 from app.services.source_setup_service import change_setup, read_setup
 from app.services.sources_service import SourceService
 
@@ -69,13 +70,23 @@ def update_source(
     return entity
 
 
-@router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{entity_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "Source is still in use."}},
+)
 def delete_source(
     entity_id: str,
     user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SourceService = Depends(get_service),
 ):
-    if not service.delete_source(entity_id, actor=user.username or user.sub):
+    try:
+        deleted = service.delete_source(entity_id, actor=user.username or user.sub)
+    except InUseError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(error)
+        ) from None
+    if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Source '{entity_id}' not found.",
