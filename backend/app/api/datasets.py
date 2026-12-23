@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.auth.authorization import ROLE_ADMIN, require_role
 from app.auth.dependencies import require_authenticated_user
 from app.auth.models import AuthUser
+from app.discovery.links import links_of
 from app.models.datasets import (
     DatasetCreate,
+    DatasetLink,
     DatasetOverview,
     DatasetResponse,
     DatasetUpdate,
@@ -66,6 +68,20 @@ def get_dataset(
             detail=f"Dataset '{entity_id}' not found.",
         )
     return entity
+
+
+@router.get("/{entity_id}/links", response_model=list[DatasetLink])
+def get_dataset_links(
+    entity_id: str,
+    _user: AuthUser = Depends(require_authenticated_user),
+):
+    try:
+        return links_of(entity_id)
+    except LookupError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Dataset '{entity_id}' not found.",
+        ) from None
 
 
 @router.put("/{entity_id}", response_model=DatasetResponse)
