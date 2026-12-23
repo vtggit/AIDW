@@ -268,12 +268,14 @@ def test_issue1214_freeform(client, user_headers, monkeypatch):
     link_bad = _make_link(
         "DecoyCustomer", orders, decoy, ["CustomerID"], ["CustomerID"]
     )
+    # The link gives the shipments' key in the key's order, OrderID then LineID,
+    # which is not the order of the line's own fields.
     link_shipment = _make_link(
         "Shipment",
         lines,
         shipments,
-        ["LineID", "OrderID"],
-        ["LineID", "OrderID"],
+        ["OrderID", "LineID"],
+        ["OrderID", "LineID"],
     )
 
     def load_orders():
@@ -354,7 +356,7 @@ def test_issue1214_freeform(client, user_headers, monkeypatch):
         {"label": "South", "value": 30.0},
     ]
     assert body["linked"] == {
-        "name": "Region",
+        "name": "Customer",
         "dataset": "Customers",
         "unlinked_rows": 2,
     }
@@ -371,7 +373,7 @@ def test_issue1214_freeform(client, user_headers, monkeypatch):
         {"label": "South", "value": 1},
     ]
     assert body["linked"] == {
-        "name": "Region",
+        "name": "Customer",
         "dataset": "Customers",
         "unlinked_rows": 2,
     }
@@ -416,7 +418,7 @@ def test_issue1214_freeform(client, user_headers, monkeypatch):
         {"label": "USD", "value": 30.0},
     ]
     assert body["linked"] == {
-        "name": "Currency",
+        "name": "Customer",
         "dataset": "Customers",
         "unlinked_rows": 2,
     }
@@ -439,7 +441,7 @@ def test_issue1214_freeform(client, user_headers, monkeypatch):
         {"label": "2026-02-09", "value": 30.0},
     ]
     assert body["linked"] == {
-        "name": "ShipDate",
+        "name": "Shipment",
         "dataset": "Shipments",
         "unlinked_rows": 2,
     }

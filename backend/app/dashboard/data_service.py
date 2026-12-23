@@ -564,6 +564,7 @@ def item_data(
                 if source_name not in key:
                     key.append(source_name)
             linked = {
+                "name": link_row["name"],
                 "dataset_id": link_row["linked_dataset_id"],
                 "key": tuple(key),
                 "field": LinkedField(
@@ -843,7 +844,7 @@ def item_data(
             }
             if linked is not None:
                 landed["linked"] = {
-                    "name": dimension["name"],
+                    "name": linked["name"],
                     "dataset": linked_ds["name"],
                     "unlinked_rows": agg_result["unlinked_rows"],
                 }
