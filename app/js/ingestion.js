@@ -202,9 +202,13 @@ const Ingestion = {
     },
 
     /** Enabled/Disabled label for a truthy/falsy, boolean-ish is_enabled:
-     *  true/1/"true"/"yes"/"1"/"enabled" -> Enabled; everything else
-     *  (false, 0, null, missing, "false", ...) -> Disabled. Never throws. */
+     *  null or missing -> Enabled, because no switch has been set yet
+     *  and the server treats an unset switch as on — only an explicit
+     *  false refuses a load.  true/1/"true"/"yes"/"1"/"enabled" ->
+     *  Enabled; everything else (false, 0, "false", ...) -> Disabled.
+     *  Never throws. */
     _enabledLabel(value) {
+        if (value === null || value === undefined) return 'Enabled';
         if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
         if (typeof value === 'number') return value !== 0 ? 'Enabled' : 'Disabled';
         if (typeof value === 'string') {
