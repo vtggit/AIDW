@@ -56,6 +56,67 @@
     gap: var(--space-2);
 }
 
+/* The tools line under the chips: search first, then the batch bar.
+ * It is always in the top bar, so the list does not jump when the
+ * batch buttons appear. */
+.wh-pii-tools {
+    flex: 0 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+}
+
+.wh-pii-tools .wh-list-search {
+    min-height: var(--touch-min);
+}
+
+#pii-batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+#pii-batch:empty {
+    display: none;
+}
+
+.wh-pii-batch-question {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+}
+
+.wh-pii-batch-question-text {
+    margin: 0;
+    font-size: 0.9375rem;
+    color: var(--color-ink);
+}
+
+.wh-pii-batch-progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: 0.9375rem;
+    color: var(--color-ink);
+}
+
+.wh-pii-batch-progress progress {
+    width: 8rem;
+    min-height: var(--touch-min);
+}
+
+/* Dismissing unmasks values, so its batch button carries the risk
+ * treatment rather than the neutral secondary one. */
+.wh-pii-batch-dismiss {
+    background: var(--color-risk);
+    color: var(--color-accent-contrast);
+    border: 1px solid var(--color-risk);
+}
+
 /* --- #pii-inbox: the only scroll region -------------------------------- */
 
 .wh-pii-inbox {
@@ -85,7 +146,7 @@
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: var(--space-3);
     min-height: var(--touch-min);
     padding: var(--space-2) var(--space-5);
@@ -103,7 +164,17 @@
     color: var(--color-ink);
 }
 
+.wh-pii-group-source {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    color: var(--color-ink-secondary);
+}
+
 .wh-pii-group-count {
+    margin-left: auto;
     flex: 0 0 auto;
     font-family: var(--font-mono);
     font-feature-settings: var(--font-feature-tabular);
@@ -256,6 +327,16 @@
 /* --- Narrow screens: rows stack their fields ---------------------------- */
 
 @media (max-width: 900px) {
+    .wh-pii-tools .wh-list-search {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+
+    #pii-batch:not(:empty) {
+        flex: 0 0 100%;
+        margin-left: 0;
+    }
+
     .wh-pii-row {
         display: flex;
         flex-direction: column;
@@ -266,6 +347,25 @@
 
     .wh-pii-category {
         justify-self: start;
+        width: fit-content;
+        max-width: 100%;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+    }
+
+    .wh-pii-field {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        overflow: visible;
+        text-overflow: clip;
+    }
+
+    .wh-pii-detail {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        overflow: visible;
+        text-overflow: clip;
     }
 
     .wh-pii-actions {

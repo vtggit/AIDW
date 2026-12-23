@@ -100,8 +100,12 @@
 
     <section class="wh-panel" data-panel="pii">
         <div class="wh-pii-topbar" data-testid="pii-topbar">
-            <h2>PII flags <span class="badge wh-count" id="pii-count"></span></h2>
+            <h2>PII flags <span class="badge wh-count" id="pii-count" role="status"></span></h2>
             <div class="wh-pii-filters" role="group" aria-label="Filter PII flags by category" data-testid="pii-filters"></div>
+            <div class="wh-pii-tools">
+                <input type="search" id="pii-search" data-testid="pii-search" class="wh-list-search" placeholder="Find a field, dataset or reason" aria-label="Find a field, dataset or reason">
+                <div id="pii-batch" data-testid="pii-batch" role="group" aria-label="Decide all flags in the list"></div>
+            </div>
         </div>
         <div id="pii-inbox" class="wh-pii-inbox" data-testid="pii-inbox" role="region" aria-label="Pending PII flags"></div>
     </section>
