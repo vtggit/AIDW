@@ -82,3 +82,26 @@ class DatasetOverview(BaseModel):
     last_load: DatasetLastLoad | None = None
     id: str
     name: str
+
+
+class DatasetRef(BaseModel):
+    """A linked dataset, identified by id and name."""
+
+    id: str
+    name: str
+
+
+class DatasetLinkField(BaseModel):
+    """One field pair of a dataset link: a field here, a key field there."""
+
+    field: str
+    linked_field: str
+
+
+class DatasetLink(BaseModel):
+    """A single-row navigation from a dataset to a linked dataset."""
+
+    id: str
+    name: str
+    dataset: DatasetRef
+    fields: list[DatasetLinkField] = Field(default_factory=list)

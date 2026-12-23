@@ -970,6 +970,68 @@
         }
       }
     },
+    "/api/datasets/{entity_id}/links": {
+      "get": {
+        "tags": [
+          "datasets"
+        ],
+        "summary": "Get Dataset Links",
+        "operationId": "get_dataset_links_api_datasets__entity_id__links_get",
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entity Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DatasetLink"
+                  },
+                  "title": "Response Get Dataset Links Api Datasets  Entity Id  Links Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sources/{source_id}/discover": {
       "post": {
         "tags": [
@@ -11994,6 +12056,55 @@
         "title": "DatasetLastLoad",
         "description": "The newest finished run of a dataset, in a dataset overview."
       },
+      "DatasetLink": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DatasetRef"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DatasetLinkField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dataset"
+        ],
+        "title": "DatasetLink",
+        "description": "A single-row navigation from a dataset to a linked dataset."
+      },
+      "DatasetLinkField": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "linked_field": {
+            "type": "string",
+            "title": "Linked Field"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "linked_field"
+        ],
+        "title": "DatasetLinkField",
+        "description": "One field pair of a dataset link: a field here, a key field there."
+      },
       "DatasetOverview": {
         "properties": {
           "source_id": {
@@ -12092,6 +12203,25 @@
         ],
         "title": "DatasetPipeline",
         "description": "A pipeline of a dataset, in a dataset overview."
+      },
+      "DatasetRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DatasetRef",
+        "description": "A linked dataset, identified by id and name."
       },
       "DatasetResponse": {
         "properties": {

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.db.connection import get_cursor
+from app.discovery.links import store_links
 from app.discovery.schema_reader import NotAServiceDescription, get_reader
 from app.egress.http import (
     EgressAuthError,
@@ -266,6 +267,7 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
                             ),
                         )
                         created_f += 1
+            store_links(cur, source_id, run_id, datasets)
     except Exception as exc:
         _mark_run_failed(run_id, exc)
         raise
