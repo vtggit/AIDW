@@ -528,12 +528,13 @@ test('issue1061 freeform', async ({ page }) => {
       const contentWidth = box.width
         - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const parts = [...el.querySelector('[data-testid="chart-meta"]').children].map((p) => {
+        const lines = p.getClientRects().length;
         const r = p.getBoundingClientRect();
         const saved = p.style.cssText;
-        p.style.cssText += '; width: max-content; max-width: none;';
+        p.style.cssText += '; width: max-content; max-width: none; display: inline-block;';
         const natural = p.getBoundingClientRect().width;
         p.style.cssText = saved;
-        return { text: p.textContent, left: r.left, right: r.right, h: r.height, natural };
+        return { text: p.textContent, left: r.left, right: r.right, h: r.height, natural, lines };
       });
       return {
         tileLeft: box.left,
@@ -545,7 +546,6 @@ test('issue1061 freeform', async ({ page }) => {
     const widePart = sumCap.parts.find(
       (p) => p.text === 'a sample of 200 rows, 2 without a date, not a total'
     );
-    const snugPart = sumCap.parts.find((p) => p.text === 'Sum of Freight by month');
     expect(widePart, 'the rows part of the sum over a sample').toBeDefined();
     expect(widePart.natural > sumCap.contentWidth, 'that part is wider than its tile')
       .toBe(true);
@@ -553,7 +553,7 @@ test('issue1061 freeform', async ({ page }) => {
       widePart.left >= sumCap.tileLeft - 1 && widePart.right <= sumCap.tileRight + 1,
       'the wider part stays inside the tile'
     ).toBe(true);
-    expect(widePart.h >= 2 * snugPart.h - 1, 'the wider part wraps inside itself')
+    expect(widePart.lines >= 2, 'the wider part wraps inside itself')
       .toBe(true);
   };
 

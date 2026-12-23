@@ -1024,15 +1024,17 @@ const Warehouse = {
      * figures are, which rows they cover, how fresh they are — with a
      * " · " between them, each part in a span of its own and put in as
      * text, never as HTML.  A caption that needs a second line breaks
-     * between its parts (css), and inside a part only when that part
-     * alone is wider than the tile.  A page without the charts module
-     * falls back to the legacy one-line caption. */
+     * between its parts (css); a part of more than 32 characters
+     * carries the wh-chart-meta-flows class and flows as inline text,
+     * breaking at its spaces, while a shorter part stays in a box of
+     * its own.  A page without the charts module falls back to the
+     * legacy one-line caption. */
     _chartMeta(d, series) {
         if (typeof Charts !== 'undefined' && typeof Charts.caption === 'function') {
             const parts = Charts.caption(d);
             if (parts.length) {
                 const spans = parts
-                    .map((p) => `<span class="wh-chart-meta-part">${Warehouse._esc(p)}</span>`)
+                    .map((p) => `<span class="wh-chart-meta-part${p.length > 32 ? ' wh-chart-meta-flows' : ''}">${Warehouse._esc(p)}</span>`)
                     .join(' \u00b7 ');
                 return `<div class="wh-chart-meta" data-testid="chart-meta">${spans}</div>`;
             }

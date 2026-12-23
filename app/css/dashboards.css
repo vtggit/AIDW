@@ -63,12 +63,18 @@
 }
 
 /* Each part of the caption stands in a span of its own: a line break
-   falls between the parts, and a part that alone is wider than the pane
-   wraps inside itself instead of reaching out of the pane — the caption
-   breaks the same way it does in the tile. */
+   falls between the parts.  A part of more than 32 characters flows
+   as inline text instead of standing in a box of its own, so it
+   breaks at its spaces and the dot behind it follows its last word;
+   a shorter part stays in its box and never breaks inside itself —
+   the caption breaks the same way it does in the tile. */
 #drilldown-body .dd-provenance .dd-prov-part {
     display: inline-block;
     overflow-wrap: anywhere;
+}
+
+#drilldown-body .dd-provenance .dd-prov-part.dd-prov-flows {
+    display: inline;
 }
 
 #drilldown-body .dd-note {
