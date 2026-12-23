@@ -175,12 +175,15 @@ test('issue1189 freeform', async ({ page }) => {
       return {
         id,
         flexShrink: getComputedStyle(row).flexShrink,
+        // Wider content than box: part of the line is cut off.
+        clipped: status.scrollWidth - status.clientWidth,
         row: { top: r.top, bottom: r.bottom, left: r.left, right: r.right },
         status: { top: s.top, bottom: s.bottom, left: s.left, right: s.right },
       };
     }), ALL_IDS);
     for (const g of geometry) {
       expect(g.flexShrink, g.id + ': .src-row does not shrink at ' + width + 'px').toBe('0');
+      expect(g.clipped, g.id + ': the status line shows its whole text, none of it cut off, at ' + width + 'px').toBeLessThanOrEqual(1);
       expect(g.status.top, g.id + ': status line stays at or below its row top at ' + width + 'px').toBeGreaterThanOrEqual(g.row.top - 1);
       expect(g.status.bottom, g.id + ': status line stays at or above its row bottom at ' + width + 'px').toBeLessThanOrEqual(g.row.bottom + 1);
       expect(g.status.left, g.id + ': status line stays at or right of its row left at ' + width + 'px').toBeGreaterThanOrEqual(g.row.left - 1);
