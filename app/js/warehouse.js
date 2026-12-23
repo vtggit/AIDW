@@ -65,10 +65,26 @@ const Warehouse = {
         this._bindSuggestionsFit();
         this._piiFlags = [];
         this._piiFilter = 'all';
+        this._piiSearchQuery = '';
+        this._piiLoaded = false;
+        this._piiLoading = false;
+        this._piiDs = {};
+        this._piiFields = {};
+        this._piiPendingIds = new Set();
+        this._piiBatchQuestion = null;
+        this._piiBatchRunning = null;
+        this._piiBatchFocusRestore = null;
+        this._piiOriginPending = false;
+        this._piiOriginStarted = false;
+        this._piiOriginPrimed = false;
         const pii = document.getElementById('pii-inbox');
         if (pii) pii.addEventListener('click', (e) => this._onPiiClick(e));
         const piiFilters = document.querySelector('[data-testid="pii-filters"]');
         if (piiFilters) piiFilters.addEventListener('click', (e) => this._onPiiFilterClick(e));
+        const piiSearch = document.getElementById('pii-search');
+        if (piiSearch) piiSearch.addEventListener('input', (e) => this._onPiiSearchInput(e));
+        const piiBatch = document.getElementById('pii-batch');
+        if (piiBatch) piiBatch.addEventListener('click', (e) => this._onPiiBatchClick(e));
         this._bindPiiFit();
         await this.refresh();
     },
@@ -108,6 +124,9 @@ const Warehouse = {
         this._originPrimed = true;
         this._originPending = true;
         this._requestOriginLoad();
+        this._piiOriginPrimed = true;
+        this._piiOriginPending = true;
+        this._requestPiiOriginLoad();
         await Promise.all([this.loadInbox(), this.loadDashboards(), this.loadPiiFlags()]);
     },
 
@@ -294,20 +313,28 @@ const Warehouse = {
         if (!el.querySelector('[data-testid="dashboard"]')) {
             el.innerHTML = Warehouse._dashboardsSkeleton();
         }
+        const safeGet = async (path) => {
+            try {
+                const res = await ApiClient.get(path);
+                return res || { ok: false };
+            } catch (err) {
+                return { ok: false, error: (err && err.message) || 'Request failed' };
+            }
+        };
         const [dRes, iRes, lRes] = await Promise.all([
-            ApiClient.get('/dashboards'),
-            ApiClient.get('/dashboard-items'),
-            ApiClient.get('/dashboard-item-layouts'),
+            safeGet('/dashboards'),
+            safeGet('/dashboard-items'),
+            safeGet('/dashboard-item-layouts'),
         ]);
         el.removeAttribute('aria-busy');
-        if (!dRes.ok || !iRes.ok) {
+        if (!dRes || !dRes.ok || !iRes || !iRes.ok) {
             // A layouts failure is not one of the list's reads: the note
             // reflects only the dashboards and dashboard items reads, in
             // that order.
             el.replaceChildren(this._buildListErrorNote(
                 'dashboards',
                 'Could not load dashboards.',
-                [dRes, iRes].filter((r) => !r.ok),
+                [dRes, iRes].filter((r) => r && !r.ok),
                 () => { this.loadDashboards(); }
             ));
             return;
@@ -451,6 +478,22 @@ const Warehouse = {
         }
     },
 
+    /** The PII section is on screen when the shell has not hidden it. */
+    _piiVisible() {
+        const section = document.querySelector('section.wh-panel[data-panel="pii"]');
+        return !!section && !section.hidden;
+    },
+
+    /** Read the dataset and source names for PII group heads, at once
+     *  when the page is on screen, else when it next comes there. */
+    _requestPiiOriginLoad() {
+        if (this._piiVisible()) {
+            this._loadSuggestionOrigins();
+        } else {
+            this._piiOriginPending = true;
+        }
+    },
+
     /** Read /datasets and /sources in their own reads: the list never
      *  waits for them, and each answer re-renders the rows it fills.
      *  An answer to a read a newer read of the same kind superseded
@@ -458,6 +501,8 @@ const Warehouse = {
     _loadSuggestionOrigins() {
         this._originPending = false;
         this._originStarted = true;
+        this._piiOriginPending = false;
+        this._piiOriginStarted = true;
         const dsGeneration = (this._datasetsGeneration = (this._datasetsGeneration || 0) + 1);
         const srcGeneration = (this._sourcesGeneration = (this._sourcesGeneration || 0) + 1);
         Promise.resolve(ApiClient.get('/datasets'))
@@ -468,6 +513,7 @@ const Warehouse = {
                     ? Warehouse._originDatasetMap(res.data)
                     : {};
                 if (this._suggestionsLoaded) this._renderInbox();
+                if (this._piiLoaded) this._renderPii();
             });
         Promise.resolve(ApiClient.get('/sources'))
             .catch(() => ({ ok: false }))
@@ -477,6 +523,7 @@ const Warehouse = {
                     ? Warehouse._originSourceMap(res.data)
                     : {};
                 if (this._suggestionsLoaded) this._renderInbox();
+                if (this._piiLoaded) this._renderPii();
             });
     },
 
@@ -1176,34 +1223,54 @@ const Warehouse = {
     async loadPiiFlags() {
         const el = document.getElementById('pii-inbox');
         if (!el) return;
+        const generation = (this._piiGeneration = (this._piiGeneration || 0) + 1);
+        this._piiLoading = true;
         el.setAttribute('aria-busy', 'true');
         if (!el.querySelector('[data-testid="pii-flag"]')) {
             this._clearPiiCounts();
             el.innerHTML = Warehouse._piiSkeleton();
         }
+        const safeGet = (path) => Promise.resolve(ApiClient.get(path))
+            .catch((err) => ({ ok: false, error: (err && err.message) || 'Request failed' }));
         const [fRes, dRes, dfRes] = await Promise.all([
-            ApiClient.get('/pii-flags'),
-            ApiClient.get('/datasets'),
-            ApiClient.get('/discovered-fields'),
+            safeGet('/pii-flags'),
+            safeGet('/datasets'),
+            safeGet('/discovered-fields'),
         ]);
+        if (generation !== this._piiGeneration) return;
+        this._piiLoading = false;
         el.removeAttribute('aria-busy');
-        if (!fRes.ok || !dRes.ok || !dfRes.ok) {
+        if (!fRes || !fRes.ok || !dRes || !dRes.ok || !dfRes || !dfRes.ok) {
+            this._piiLoaded = false;
             this._clearPiiCounts();
             el.replaceChildren(this._buildListErrorNote(
                 'pii',
                 'Could not load PII flags.',
-                [fRes, dRes, dfRes].filter((r) => !r.ok),
+                [fRes, dRes, dfRes].filter((r) => r && !r.ok),
                 () => { this.loadPiiFlags(); }
             ));
+            this._piiBatchQuestion = null;
+            this._piiBatchRunning = null;
+            this._renderPiiBatch();
             return;
         }
-        this._piiFlags = (fRes.data || []).filter((f) => f && f.status === 'flagged');
+        this._piiFlags = (Array.isArray(fRes.data) ? fRes.data : []).filter((f) => f && f.status === 'flagged');
         const dsById = {};
-        for (const d of dRes.data || []) dsById[d.id] = d.name;
+        for (const d of Array.isArray(dRes.data) ? dRes.data : []) {
+            if (!d || typeof d !== 'object' || d.id == null || d.id === '') continue;
+            dsById[String(d.id)] = {
+                name: Warehouse._originName(d.name),
+                source_id: d.source_id == null ? null : d.source_id,
+            };
+        }
         this._piiDs = dsById;
         const fieldById = {};
-        for (const f of dfRes.data || []) fieldById[f.id] = f.name;
+        for (const f of Array.isArray(dfRes.data) ? dfRes.data : []) {
+            if (!f || typeof f !== 'object' || f.id == null || f.id === '') continue;
+            fieldById[String(f.id)] = Warehouse._originName(f.name);
+        }
         this._piiFields = fieldById;
+        this._piiLoaded = true;
         this._renderPii();
     },
 
@@ -1219,25 +1286,46 @@ const Warehouse = {
     _renderPii() {
         const el = document.getElementById('pii-inbox');
         if (!el) return;
+        const focused = this._capturePiiFocus();
+        let invalidatedOpener = null;
+        if (this._piiBatchQuestion) {
+            invalidatedOpener = this._piiBatchQuestion.action;
+            this._piiBatchQuestion = null;
+        }
         const all = Array.isArray(this._piiFlags) ? this._piiFlags : [];
         const filter = this._piiFilter || 'all';
         const categoryOf = (f) => Warehouse._piiFilterKey(f.category);
-        const counts = { all: all.length };
-        for (const f of all) counts[categoryOf(f)] = (counts[categoryOf(f)] || 0) + 1;
-        const categories = Object.keys(counts).filter((c) => c !== 'all').sort();
-        if (filter !== 'all' && !counts[filter]) categories.push(filter);
-        const visible = filter === 'all' ? all : all.filter((f) => categoryOf(f) === filter);
+        const words = Warehouse._searchWords(this._piiSearchQuery);
+        const found = words.length ? all.filter((f) => this._piiMatchesSearch(f, words)) : all;
+        const counts = { all: found.length };
+        for (const f of found) counts[categoryOf(f)] = (counts[categoryOf(f)] || 0) + 1;
+        const categories = [];
+        const seen = new Set();
+        for (const f of all) {
+            const key = categoryOf(f);
+            if (!seen.has(key)) { seen.add(key); categories.push(key); }
+        }
+        categories.sort();
+        if (filter !== 'all' && !seen.has(filter)) categories.push(filter);
+        const visible = filter === 'all' ? found : found.filter((f) => categoryOf(f) === filter);
         const badge = document.getElementById('pii-count');
-        if (badge) badge.textContent = String(all.length);
+        if (badge) badge.textContent = (words.length && found.length < all.length)
+            ? `${found.length} of ${all.length}` : String(all.length);
         const chips = document.querySelector('[data-testid="pii-filters"]');
         if (chips) chips.innerHTML = this._piiChips(counts, categories, filter);
         const scrollTop = el.scrollTop;
-        el.innerHTML = visible.length
-            ? this.renderPiiGroups(visible, this._piiDs, this._piiFields)
-            : (all.length
-                ? '<div class="wh-pii-empty" data-testid="pii-empty-category"><p class="wh-pii-empty-copy">No flags in this category.</p></div>'
-                : this._piiEmpty());
+        if (visible.length) {
+            el.innerHTML = this.renderPiiGroups(visible, this._piiDs, this._piiFields);
+        } else if (words.length && !found.length) {
+            el.innerHTML = '<div class="wh-pii-empty" data-testid="pii-empty-search"><p class="wh-pii-empty-copy">No flag has these words in its field, dataset, source or reason.</p><button type="button" class="btn" data-action="pii-show-all">Show all</button></div>';
+        } else if (found.length || all.length) {
+            el.innerHTML = '<div class="wh-pii-empty" data-testid="pii-empty-category"><p class="wh-pii-empty-copy">No flags in this category.</p></div>';
+        } else {
+            el.innerHTML = this._piiEmpty();
+        }
         el.scrollTop = scrollTop;
+        this._renderPiiBatch(visible);
+        this._restorePiiFocus(focused, filter, invalidatedOpener);
     },
 
     /** The category filter chips: All first, then one chip per category;
@@ -1257,6 +1345,127 @@ const Warehouse = {
             .join('');
     },
 
+    _piiDatasetEntry(dsId, fallback) {
+        const fromPii = this._piiDs && this._piiDs[String(dsId)];
+        const entry = fromPii || (fallback && fallback[String(dsId)]) || (this._datasetsById && this._datasetsById[String(dsId)]);
+        if (!entry) return { name: '', source_id: null };
+        if (typeof entry === 'string') return { name: Warehouse._originName(entry), source_id: null };
+        if (typeof entry === 'object') {
+            return { name: Warehouse._originName(entry.name), source_id: entry.source_id == null ? null : entry.source_id };
+        }
+        return { name: '', source_id: null };
+    },
+
+    _piiSourceName(sourceId) {
+        if (sourceId == null || sourceId === '') return '';
+        const src = this._sourcesById && this._sourcesById[String(sourceId)];
+        return src && typeof src === 'object' ? Warehouse._originName(src.name) : '';
+    },
+
+    _piiGroupNames(dsId, fallback) {
+        const entry = this._piiDatasetEntry(dsId, fallback);
+        return {
+            name: entry.name || 'Unknown dataset',
+            source: entry.source_id != null && entry.source_id !== '' ? this._piiSourceName(entry.source_id) : '',
+        };
+    },
+
+    _piiMatchesSearch(f, words) {
+        if (!words || !words.length) return true;
+        const fieldName = (this._piiFields && this._piiFields[String(f.discovered_field_id)])
+            || (f.discovered_field_id != null ? String(f.discovered_field_id) : '');
+        const entry = f.dataset_id != null && f.dataset_id !== '' ? this._piiDatasetEntry(f.dataset_id) : { name: '', source_id: null };
+        const sourceName = entry.source_id != null && entry.source_id !== '' ? this._piiSourceName(entry.source_id) : '';
+        const haystack = [fieldName, entry.name, sourceName, String((f && f.rationale) || '')]
+            .join(' ').toLowerCase();
+        return words.every((w) => haystack.includes(w));
+    },
+
+    _piiVisibleFlags() {
+        const all = Array.isArray(this._piiFlags) ? this._piiFlags : [];
+        const filter = this._piiFilter || 'all';
+        const words = Warehouse._searchWords(this._piiSearchQuery);
+        const found = words.length ? all.filter((f) => this._piiMatchesSearch(f, words)) : all;
+        const categoryOf = (f) => Warehouse._piiFilterKey(f.category);
+        const visible = filter === 'all' ? found : found.filter((f) => categoryOf(f) === filter);
+        return { all, found, visible, words, filter };
+    },
+
+    _capturePiiFocus() {
+        const active = typeof document !== 'undefined' ? document.activeElement : null;
+        if (!active || active === document.body || !active.closest) return null;
+        if (active.id === 'pii-search') return { kind: 'search' };
+        if (active.closest('[data-testid="pii-batch-question"]')) return { kind: 'batch-question' };
+        if (active.closest('[data-testid="pii-batch-progress"]')) return { kind: 'batch-progress' };
+        const batchBtn = active.closest('#pii-batch button[data-action]');
+        if (batchBtn) return { kind: 'batch-ask', action: batchBtn.getAttribute('data-action') };
+        if (active.classList && active.classList.contains('wh-pii-chip')) {
+            return { kind: 'chip', filter: active.getAttribute('data-pii-filter') };
+        }
+        const btn = active.closest('button[data-action]');
+        if (btn && (btn.getAttribute('data-action') === 'pii-confirm' || btn.getAttribute('data-action') === 'pii-dismiss')) {
+            const row = active.closest('[data-testid="pii-flag"]');
+            if (!row) return null;
+            const el = document.getElementById('pii-inbox');
+            const rows = el ? Array.from(el.querySelectorAll('[data-testid="pii-flag"]')) : [];
+            return { id: row.getAttribute('data-id'), action: btn.getAttribute('data-action'), index: rows.indexOf(row), kind: 'row' };
+        }
+        return null;
+    },
+
+    _focusPiiChip(filter) {
+        const chip = document.querySelector('[data-testid="pii-filter-' + Warehouse._attr(filter) + '"]');
+        if (chip) chip.focus({ preventScroll: true });
+    },
+
+    _focusPiiBatchAsk(action) {
+        const name = action === 'dismiss' ? 'pii-ask-dismiss' : 'pii-ask-confirm';
+        const btn = document.querySelector('#pii-batch button[data-action="' + name + '"]');
+        if (btn) { btn.focus({ preventScroll: true }); return true; }
+        return false;
+    },
+
+    _restorePiiFocus(focused, filter, invalidatedOpener) {
+        if (this._piiBatchFocusRestore) {
+            const action = this._piiBatchFocusRestore;
+            this._piiBatchFocusRestore = null;
+            if (!this._focusPiiBatchAsk(action)) this._focusPiiChip(filter);
+            return;
+        }
+        if (!focused) return;
+        if (focused.kind === 'search') return;
+        if (invalidatedOpener && ['batch-question', 'batch-ask', 'batch-progress'].includes(focused.kind)) {
+            if (!this._focusPiiBatchAsk(invalidatedOpener)) this._focusPiiChip(filter);
+            return;
+        }
+        if (focused.kind === 'batch-progress') {
+            const prog = document.querySelector('[data-testid="pii-batch-progress"]');
+            if (prog) { prog.focus({ preventScroll: true }); return; }
+            this._focusPiiChip(filter);
+            return;
+        }
+        if (focused.kind === 'batch-ask') {
+            const action = focused.action === 'pii-ask-dismiss' ? 'dismiss' : 'confirm';
+            if (!this._focusPiiBatchAsk(action)) this._focusPiiChip(filter);
+            return;
+        }
+        if (focused.kind === 'chip') {
+            this._focusPiiChip(focused.filter || filter);
+            return;
+        }
+        if (focused.kind !== 'row' || !focused.action) return;
+        const el = document.getElementById('pii-inbox');
+        if (!el) return;
+        const rows = Array.from(el.querySelectorAll('[data-testid="pii-flag"]'));
+        let target = rows.find((r) => r.getAttribute('data-id') === focused.id);
+        if (!target && rows.length) target = rows[Math.min(Math.max(focused.index, 0), rows.length - 1)];
+        if (target) {
+            const btn = target.querySelector(`button[data-action="${focused.action}"]`);
+            if (btn) { btn.focus({ preventScroll: true }); return; }
+        }
+        this._focusPiiChip(filter);
+    },
+
     /**
      * Group pending flags by dataset: each dataset is a group — sticky header
      * with the dataset name and that dataset's pending count — whose compact
@@ -1270,13 +1479,14 @@ const Warehouse = {
             (byDs[key] = byDs[key] || []).push(f);
         }
         return Object.keys(byDs).map((dsId) => {
-            const name = (dsById && dsById[dsId]) || 'Unknown dataset';
+            const names = this._piiGroupNames ? this._piiGroupNames(dsId, dsById) : { name: (dsById && (typeof dsById[dsId] === 'string' ? dsById[dsId] : dsById[dsId] && dsById[dsId].name)) || 'Unknown dataset', source: '' };
             const rows = byDs[dsId]
                 .map((f) => Warehouse.renderPiiRow(f, fieldById && fieldById[f.discovered_field_id]))
                 .join('');
             return `<div class="wh-pii-group" data-testid="pii-group" data-id="${Warehouse._attr(dsId)}">
         <div class="wh-pii-group-head" data-testid="pii-group-head">
-          <span class="wh-pii-group-name">${Warehouse._esc(name)}</span>
+          <span class="wh-pii-group-name">${Warehouse._esc(names.name)}</span>
+          <span class="wh-pii-group-source" data-testid="pii-group-source">${Warehouse._esc(names.source || '')}</span>
           <span class="badge wh-count wh-pii-group-count" data-testid="pii-group-count">${String(byDs[dsId].length)}</span>
         </div>
         <div class="wh-pii-group-rows">${rows}</div>
@@ -1304,6 +1514,9 @@ const Warehouse = {
                 ? `<span class="wh-pii-rationale" data-testid="pii-rationale">${Warehouse._esc(rationale)}</span>`
                 : ''}</span>`
             : '';
+        const actions = Warehouse._isKnownNonAdmin() ? '' :
+            `<button type="button" class="btn btn-primary btn-sm" data-action="pii-confirm" data-id="${Warehouse._attr(f.id)}">Confirm</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="pii-dismiss" data-id="${Warehouse._attr(f.id)}">Dismiss</button>`;
         return `<div class="wh-pii-row" data-testid="pii-flag" data-id="${Warehouse._attr(f.id)}">
         <div class="wh-pii-main">
           <span class="wh-pii-field" data-testid="pii-field">${Warehouse._esc(field)}</span>
@@ -1312,8 +1525,7 @@ const Warehouse = {
         <span class="wh-pii-category" data-testid="pii-category">${Warehouse._esc(Warehouse._piiCategory(f.category))}</span>
         <span class="wh-pii-actions">
           <span class="wh-conf ${conf.cls}" data-testid="pii-confidence" title="score ${conf.value}">${conf.label}</span>
-          <button type="button" class="btn btn-primary btn-sm" data-action="pii-confirm" data-id="${Warehouse._attr(f.id)}">Confirm</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-action="pii-dismiss" data-id="${Warehouse._attr(f.id)}">Dismiss</button>
+          ${actions}
         </span>
       </div>`;
     },
@@ -1340,7 +1552,23 @@ const Warehouse = {
         const filter = chip.getAttribute('data-pii-filter');
         if (filter === null || filter === this._piiFilter) return;
         this._piiFilter = filter;
+        if (!this._piiLoaded) return;
         this._renderPii();
+    },
+
+    _onPiiSearchInput(e) {
+        this._piiSearchQuery = e.target.value;
+        if (!this._piiLoaded) return;
+        this._renderPii();
+    },
+
+    _piiShowAll() {
+        this._piiSearchQuery = '';
+        this._piiFilter = 'all';
+        const search = document.getElementById('pii-search');
+        if (search) search.value = '';
+        this._renderPii();
+        if (search) search.focus({ preventScroll: true });
     },
 
     /**
@@ -1355,7 +1583,13 @@ const Warehouse = {
         if (!section) return;
         const main = section.closest ? section.closest('main.wh-main') : null;
         if (!main) return;
-        const sync = () => main.classList.toggle('pii-open', !section.hidden);
+        const sync = () => {
+            main.classList.toggle('pii-open', !section.hidden);
+            if (!section.hidden && this._piiOriginPrimed
+                && (this._piiOriginPending || !this._piiOriginStarted)) {
+                this._loadSuggestionOrigins();
+            }
+        };
         sync();
         if (typeof MutationObserver === 'undefined') return;
         this._piiFitObserver = new MutationObserver(sync);
@@ -1400,26 +1634,168 @@ const Warehouse = {
         const action = btn.getAttribute('data-action');
         if (action === 'pii-confirm') this.confirmPii(id);
         else if (action === 'pii-dismiss') this.dismissPii(id);
+        else if (action === 'pii-show-all') this._piiShowAll();
     },
 
     async confirmPii(id) {
-        const res = await ApiClient.post(`/pii-flags/${encodeURIComponent(id)}/confirm`);
-        if (res.ok) {
-            this._toast('Confirmed — this field is personal data.');
-            await this.loadPiiFlags();
-        } else {
-            this._toast('Confirm failed.', true);
-        }
+        return this._decidePii(id, 'confirm');
     },
 
     async dismissPii(id) {
-        const res = await ApiClient.post(`/pii-flags/${encodeURIComponent(id)}/dismiss`);
-        if (res.ok) {
-            this._toast('Dismissed — not personal data.');
-            await this.loadPiiFlags();
-        } else {
-            this._toast('Dismiss failed.', true);
+        return this._decidePii(id, 'dismiss');
+    },
+
+    async _decidePii(id, action) {
+        if (id == null || String(id) === '') return;
+        if (this._piiBatchRunning) return;
+        if (!this._piiPendingIds) this._piiPendingIds = new Set();
+        const key = String(id);
+        if (this._piiPendingIds.has(key)) return;
+        this._piiPendingIds.add(key);
+        try {
+            let res;
+            try {
+                res = await ApiClient.post(`/pii-flags/${encodeURIComponent(id)}/${action}`);
+            } catch (err) {
+                res = { ok: false, error: (err && err.message) || 'Request failed' };
+            }
+            if (res && res.ok) {
+                this._toast(action === 'confirm'
+                    ? 'Confirmed — this field is personal data.'
+                    : 'Dismissed — not personal data.');
+                await this.loadPiiFlags();
+            } else {
+                const reason = Warehouse._errText(res, '');
+                const label = action === 'confirm' ? 'Confirm' : 'Dismiss';
+                this._toast(reason ? `${label} failed. ${reason}` : `${label} failed.`, true);
+            }
+        } finally {
+            this._piiPendingIds.delete(key);
         }
+    },
+
+    _piiSensitiveCategories: ['direct_identifier', 'government_id', 'health', 'credential'],
+
+    _piiHasSensitive(visible) {
+        const set = new Set(Warehouse._piiSensitiveCategories);
+        return (visible || []).some((f) => set.has(String((f && f.category) || '').trim()));
+    },
+
+    _piiNarrowed() {
+        return Warehouse._searchWords(this._piiSearchQuery).length > 0 || (this._piiFilter && this._piiFilter !== 'all');
+    },
+
+    _renderPiiBatch(visibleOverride) {
+        const batchEl = document.getElementById('pii-batch');
+        if (!batchEl) return;
+        if (this._piiBatchRunning) {
+            const run = this._piiBatchRunning;
+            const label = run.action === 'confirm' ? 'Confirming' : 'Dismissing';
+            batchEl.innerHTML = `<div class="wh-pii-batch-progress" data-testid="pii-batch-progress" tabindex="-1" role="status">${label} ${run.total} flags\u2026 <progress value="${run.done}" max="${run.total}"></progress></div>`;
+            return;
+        }
+        if (this._piiBatchQuestion) {
+            const q = this._piiBatchQuestion;
+            const goCls = q.action === 'confirm' ? 'btn btn-primary' : 'btn btn-danger wh-pii-batch-dismiss';
+            batchEl.innerHTML = `<div class="wh-pii-batch-question" data-testid="pii-batch-question">`
+                + `<p class="wh-pii-batch-question-text">${Warehouse._esc(q.text)}</p>`
+                + `<button type="button" class="${goCls}" data-action="pii-batch-go">${Warehouse._esc(q.goLabel)}</button>`
+                + `<button type="button" class="btn btn-secondary" data-action="pii-batch-cancel">Cancel</button></div>`;
+            return;
+        }
+        if (!this._piiLoaded || Warehouse._isKnownNonAdmin()) { batchEl.innerHTML = ''; return; }
+        const visible = Array.isArray(visibleOverride) ? visibleOverride : this._piiVisibleFlags().visible;
+        if (!this._piiNarrowed() || visible.length < 2) { batchEl.innerHTML = ''; return; }
+        const n = visible.length;
+        const confirmBtn = `<button type="button" class="btn btn-primary" data-action="pii-ask-confirm" aria-label="Confirm these ${n} flags as personal data — values stay hidden">Confirm these ${n}</button>`;
+        const dismissBtn = this._piiHasSensitive(visible) ? '' :
+            `<button type="button" class="btn btn-danger wh-pii-batch-dismiss" data-action="pii-ask-dismiss" aria-label="Dismiss these ${n} flags — values become visible on dashboards, profiles and the feed">Dismiss these ${n}</button>`;
+        batchEl.innerHTML = confirmBtn + dismissBtn;
+    },
+
+    _onPiiBatchClick(e) {
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+        if (action === 'pii-ask-confirm') this._openPiiBatchQuestion('confirm');
+        else if (action === 'pii-ask-dismiss') this._openPiiBatchQuestion('dismiss');
+        else if (action === 'pii-batch-go') this._startPiiBatch();
+        else if (action === 'pii-batch-cancel') this._cancelPiiBatchQuestion();
+    },
+
+    _openPiiBatchQuestion(action) {
+        if (this._piiBatchRunning || this._piiBatchQuestion || !this._piiLoaded) return;
+        if (Warehouse._isKnownNonAdmin()) return;
+        const { visible } = this._piiVisibleFlags();
+        if (!this._piiNarrowed() || visible.length < 2) return;
+        if (action === 'dismiss' && this._piiHasSensitive(visible)) return;
+        const ids = visible.map((f) => f.id);
+        const datasets = new Set(visible.map((f) => String(f.dataset_id == null ? '' : f.dataset_id)));
+        const ofText = datasets.size === 1 ? 'of one dataset' : `of ${datasets.size} datasets`;
+        const text = action === 'confirm'
+            ? `Confirm these ${ids.length} flags ${ofText} as personal data? Their values stay hidden.`
+            : `Dismiss these ${ids.length} flags ${ofText}? Dashboards, profiles and the feed then show the values.`;
+        this._piiBatchQuestion = {
+            action,
+            ids,
+            total: ids.length,
+            text,
+            goLabel: action === 'confirm' ? `Confirm ${ids.length} flags` : `Dismiss ${ids.length} flags`,
+        };
+        this._renderPiiBatch();
+        const go = document.querySelector('#pii-batch button[data-action="pii-batch-go"]');
+        if (go) go.focus({ preventScroll: true });
+    },
+
+    _cancelPiiBatchQuestion() {
+        if (!this._piiBatchQuestion) return;
+        const opener = this._piiBatchQuestion.action;
+        this._piiBatchQuestion = null;
+        this._renderPiiBatch();
+        if (!this._focusPiiBatchAsk(opener)) this._focusPiiChip(this._piiFilter || 'all');
+    },
+
+    _updatePiiBatchProgress() {
+        if (!this._piiBatchRunning) return;
+        const prog = document.querySelector('#pii-batch progress');
+        if (prog) prog.value = this._piiBatchRunning.done;
+    },
+
+    async _startPiiBatch() {
+        const q = this._piiBatchQuestion;
+        if (!q || this._piiBatchRunning) return;
+        if (this._piiLoading) return;
+        this._piiBatchQuestion = null;
+        this._piiBatchRunning = { action: q.action, ids: q.ids.slice(), total: q.ids.length, done: 0 };
+        this._renderPiiBatch();
+        const progEl = document.querySelector('[data-testid="pii-batch-progress"]');
+        if (progEl) progEl.focus({ preventScroll: true });
+        let failed = null;
+        for (const id of this._piiBatchRunning.ids) {
+            let res;
+            try {
+                res = await ApiClient.post(`/pii-flags/${encodeURIComponent(id)}/${this._piiBatchRunning.action}`);
+            } catch (err) {
+                res = { ok: false, error: (err && err.message) || 'Request failed' };
+            }
+            if (!res || !res.ok) { failed = res; break; }
+            this._piiBatchRunning.done += 1;
+            this._updatePiiBatchProgress();
+        }
+        const done = this._piiBatchRunning.done;
+        const total = this._piiBatchRunning.total;
+        const action = this._piiBatchRunning.action;
+        const inBar = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#pii-batch'));
+        this._piiBatchRunning = null;
+        this._piiBatchFocusRestore = inBar ? action : null;
+        const verb = action === 'confirm' ? 'confirmed as personal data' : 'dismissed';
+        if (failed) {
+            const reason = Warehouse._errText(failed, '');
+            this._toast(reason ? `${done} of ${total} flags ${verb}. ${reason}` : `${done} of ${total} flags ${verb}.`, true);
+        } else {
+            this._toast(`${total} flags ${verb}.`);
+        }
+        await this.loadPiiFlags();
     },
 
     // ---- small utilities ----------------------------------------------------
