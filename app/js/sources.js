@@ -35,8 +35,11 @@
  *     only — a Discover button at the row's right edge (idempotent
  *     server-side: reconcile, not duplicate).  Long names and endpoints cut
  *     with an ellipsis; the full text rides the element's title.
- *     The discovery status line (#src-status-<id>) shows under its row while it
- *     has text.  At desktop width the list scrolls in its own region under the
+ *     The discovery status line (#src-status-<id>) sits under its row: when
+ *     the source's newest run failed and kept a reason, it shows that reason
+ *     as text, in the risk colour; it is empty otherwise, and while a new
+ *     discovery is in flight it shows the in-flight message instead.  At
+ *     desktop width the list scrolls in its own region under the
  *     form (css/sources.css) — the document and the main region do not scroll.
  *     While its reads are out the list is busy (aria-busy="true") and, with no
  *     source row on screen — nothing yet, the empty state or the error note —
@@ -166,6 +169,21 @@ const Sources = {
         const lastDiscovery = latestRun === null
             ? ''
             : this._lastDiscoveryCell(latestRun);
+        // The status line under the row: a failed newest run with a
+        // reason shows that reason, trimmed, as escaped text in the
+        // risk colour; every other newest run (or no run) leaves it
+        // empty.  _discover takes over the line while a run is in
+        // flight, and the refresh after it re-derives it here.
+        let statusClass = 'src-status';
+        let statusText = '';
+        if (latestRun && latestRun.status === 'failed' &&
+            typeof latestRun.error_detail === 'string') {
+            const detail = latestRun.error_detail.trim();
+            if (detail) {
+                statusClass += ' src-status-failed';
+                statusText = `Discovery failed: ${detail}`;
+            }
+        }
         const name = s.name || '(unnamed)';
         const endpoint = (conn && conn.endpoint) || 'no connection';
         // Admin-only control: for a non-admin the button is not rendered at
@@ -194,7 +212,7 @@ const Sources = {
                 ${discoverBtn}
               </div>
             </div>
-            <div class="src-status" id="src-status-${esc(s.id)}"></div>
+            <div class="${statusClass}" id="src-status-${esc(s.id)}">${esc(statusText)}</div>
           </div>`;
     },
 
@@ -229,7 +247,7 @@ const Sources = {
     },
 
     /** The newest run's cell: after the dataset count, before the Discover
-     *  button.  One muted stamp (the danger colour when the run failed),
+     *  button.  One muted stamp (the risk colour when the run failed),
      *  its full text in the title; all text and attributes escaped. */
     _lastDiscoveryCell(run) {
         const esc = this._esc;
@@ -570,14 +588,27 @@ const Sources = {
     /** Run discovery and toast the outcome (dataset/field/suggestion counts). */
     async _discover(sourceId) {
         const status = document.getElementById(`src-status-${sourceId}`);
-        if (status) status.textContent = 'Discovering… (calls the server live)';
+        // In flight the line shows the in-flight message in the ordinary
+        // colour: take any failure reason and its class with it, so the
+        // previous run's failure does not stand for the run in flight.
+        // The refresh after this re-derives the line from the newest run.
+        if (status) {
+            status.classList.remove('src-status-failed');
+            status.textContent = 'Discovering… (calls the server live)';
+        }
         const res = await ApiClient.post(`/sources/${encodeURIComponent(sourceId)}/discover`);
         if (!res.ok) {
-            if (status) status.textContent = '';
+            if (status) {
+                status.classList.remove('src-status-failed');
+                status.textContent = '';
+            }
             return this._toast(this._stepMessage('Discovery failed', res).slice(0, 140), true);
         }
         const d = res.data || {};
-        if (status) status.textContent = '';
+        if (status) {
+            status.classList.remove('src-status-failed');
+            status.textContent = '';
+        }
         this._toast(`Discovered ${d.datasets_discovered ?? '?'} datasets / ` +
                     `${d.fields_discovered ?? '?'} fields — ` +
                     `${d.suggestions_created ?? 0} new suggestions, ` +
