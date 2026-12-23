@@ -105,6 +105,31 @@ const Sources = {
     async refresh() {
         const el = document.getElementById('sources');
         if (!el) return;
+        // A refresh replaces the row DOM, so a row control that held
+        // the focus is remembered and re-focused on the same control
+        // in the new rows once the read lands.
+        let focusedControl = null;
+        if (el.contains(document.activeElement)) {
+            const active = document.activeElement;
+            if (active && active.dataset && active.dataset.id &&
+                (active.classList.contains('src-edit-open') ||
+                 active.classList.contains('src-discover'))) {
+                focusedControl = {
+                    kind: active.classList.contains('src-edit-open')
+                        ? 'src-edit-open' : 'src-discover',
+                    id: active.dataset.id,
+                };
+            }
+        }
+        const restoreFocus = () => {
+            if (!focusedControl) return;
+            for (const candidate of el.querySelectorAll('.' + focusedControl.kind)) {
+                if (candidate.dataset && candidate.dataset.id === focusedControl.id) {
+                    candidate.focus();
+                    break;
+                }
+            }
+        };
         // Reads overlap (a Discover landing while a Retry is still out): the
         // newest read owns the list, so an answer to a read it superseded is
         // dropped — rendering it would show a stale list and clear the busy
@@ -159,11 +184,20 @@ const Sources = {
         el.innerHTML = sources.length
             ? sources.map((s) => this._sourceRow(s, conns, datasets, runs)).join('')
             : this._emptyState();
+        restoreFocus();
     },
 
     _sourceRow(s, conns, datasets, runs) {
         const esc = this._esc;
-        const conn = conns.find((c) => c && c.source_id === s.id);
+        // The oldest connection is the last one the API lists for the
+        // source: scan from the end and take the first match there.
+        let conn = null;
+        for (let i = conns.length - 1; i >= 0; i -= 1) {
+            if (conns[i] && conns[i].source_id === s.id) {
+                conn = conns[i];
+                break;
+            }
+        }
         const dsCount = datasets.filter((d) => d && d.source_id === s.id).length;
         const latestRun = this._latestRun(s.id, runs);
         const lastDiscovery = latestRun === null
@@ -194,6 +228,11 @@ const Sources = {
                     data-requires-role="admin"
                     ${conn ? '' : 'disabled title="add a connection first"'}>Discover</button>`
             : '';
+        const editBtn = this._isAdmin()
+            ? `<button type="button" class="btn btn-secondary src-edit-open" data-id="${esc(s.id)}"
+                    data-datasets="${dsCount}" data-requires-role="admin"
+                    title="Edit ${esc(name)}">Edit</button>`
+            : '';
         // ONE line at desktop width: the two groups (.src-l1/.src-l2)
         // flatten into the line (css/sources.css), name and endpoint
         // ellipsize, Discover sits at the row's right edge.  At 900 px
@@ -204,6 +243,7 @@ const Sources = {
               <div class="src-l1">
                 <strong class="src-name" title="${esc(name)}">${esc(name)}</strong>
                 <span class="badge src-type">${esc(s.type || '?')}</span>
+                ${editBtn}
               </div>
               <div class="src-l2">
                 <span class="src-endpoint" title="${esc(endpoint)}">${esc(endpoint)}</span>
@@ -565,6 +605,14 @@ const Sources = {
         if (start) {
             const name = document.getElementById('src-name');
             if (name) name.focus();
+            return;
+        }
+        const editBtn = e.target.closest('.src-edit-open');
+        if (editBtn) {
+            if (typeof SourceEdit !== 'undefined' &&
+                typeof SourceEdit.open === 'function') {
+                SourceEdit.open(editBtn);
+            }
             return;
         }
         // The failed read's note: re-run the list's own reads — the

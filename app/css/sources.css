@@ -143,6 +143,12 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     color: var(--color-ink-secondary);
 }
 
+/* The hidden attribute must keep winning over the grid display above:
+ * the edit card hides the add form while it stands in its place. */
+#source-form[hidden] {
+    display: none;
+}
+
 /* --- Source list: one line per source -----------------------------------
  *
  * A row is a single flex line plus a status line under it.  The line holds
@@ -206,11 +212,15 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     align-items: center;
 }
 
-/* l1 shrink-wraps (it holds the ellipsising name next to the badge) and
- * may shrink to nothing (min-width: 0) when the name is long. */
+/* l1 holds the ellipsising name next to the badge and the Edit button;
+ * it does not shrink for l2, but its cap lets the name ellipsize
+ * inside it when the name itself is long. */
 .src-l1 {
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     min-width: 0;
+    /* The name keeps its width up to two fifths of the line and is cut
+     * there, so a long address in l2 cannot squeeze it away. */
+    max-width: 40%;
     gap: var(--space-2);
 }
 
@@ -232,7 +242,7 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
 }
 
 .src-name {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -293,9 +303,11 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     color: var(--color-risk);
 }
 
-/* The admin-only Discover button at the row's right edge (for a
- * non-admin it is not rendered at all — see js/sources.js). */
-.src-discover {
+/* The admin-only row buttons at the row's edges (for a non-admin they
+ * are not rendered at all — see js/sources.js).  Edit and Discover
+ * share the same look. */
+.src-discover,
+.src-edit-open {
     flex: 0 0 auto;
     min-height: var(--touch-min);
     padding: 0 var(--space-4);
@@ -310,14 +322,140 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     white-space: nowrap;
 }
 
-.src-discover:hover:not(:disabled) {
+.src-discover:hover:not(:disabled),
+.src-edit-open:hover:not(:disabled) {
     border-color: var(--color-accent);
     color: var(--color-accent);
 }
 
-.src-discover:disabled {
+.src-discover:disabled,
+.src-edit-open:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+/* --- Edit card: in place of the add form ---------------------------------
+ *
+ * Two rows of three fields above 900 px (the hint on its own line
+ * below them), one column at 900 px and below.  Save and Cancel stand
+ * at the left and Remove source at the right. */
+.src-edit-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    box-sizing: border-box;
+    min-width: 0;
+    padding: var(--space-4);
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-border-subtle);
+    overflow-x: hidden;
+}
+
+.src-edit-heading {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.src-edit-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    align-items: end;
+    min-width: 0;
+}
+
+.src-edit-fields[hidden] {
+    display: none;
+}
+
+.src-edit-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.src-edit-field[hidden] {
+    display: none;
+}
+
+.src-edit-fields input[type="text"],
+.src-edit-fields input[type="url"],
+.src-edit-fields select {
+    min-width: 0;
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+}
+
+.src-edit-fields [aria-invalid="true"] {
+    border-color: var(--color-risk);
+}
+
+.src-edit-fields .src-signin-hint {
+    grid-column: 1 / -1;
+}
+
+.src-edit-fields .src-signin-hint[hidden] {
+    display: none;
+}
+
+.src-edit-field-error {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--color-risk);
+}
+
+.src-edit-alert {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid color-mix(in srgb, var(--color-risk) 25%, var(--color-border));
+    border-radius: var(--radius-control);
+    background: var(--color-risk-bg);
+    color: var(--color-risk);
+}
+
+.src-edit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+}
+
+.src-edit-actions[hidden] {
+    display: none;
+}
+
+.src-edit-actions .src-edit-remove {
+    margin-left: auto;
+}
+
+.src-edit-question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.src-edit-question[hidden] {
+    display: none;
+}
+
+.src-edit-question p {
+    margin: 0;
+    color: var(--color-ink);
+}
+
+.src-edit-question-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
 }
 
 /* The discovery status line: under its row while it has text (empty
@@ -391,6 +529,19 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
         border-bottom: 1px solid var(--color-border-subtle);
     }
 
+    /* The edit card takes at most three quarters of the panel and
+     * scrolls inside itself, so the list keeps its room and the
+     * page does not scroll. */
+    main.wh-main:has(> section.wh-panel[data-panel="sources"]:not([hidden]))
+        > section.wh-panel[data-panel="sources"] > .src-edit-card {
+        flex: 0 1 auto;
+        min-height: 0;
+        max-height: 75%;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: var(--space-3) var(--space-5) var(--space-4);
+    }
+
     main.wh-main:has(> section.wh-panel[data-panel="sources"]:not([hidden]))
         > section.wh-panel[data-panel="sources"] > .src-list {
         flex: 1 1 auto;
@@ -446,6 +597,10 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
         grid-template-columns: minmax(0, 1fr);
     }
 
+    .src-edit-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .src-line {
         flex-wrap: wrap;
         row-gap: var(--space-1);
@@ -454,5 +609,11 @@ section.wh-panel[data-panel="sources"] > [data-testid="source-form-error"] {
     .src-l1,
     .src-l2 {
         flex: 0 0 100%;
+    }
+
+    /* The first line takes the row's full width, so the name cap
+     * for the desktop line no longer applies here. */
+    .src-l1 {
+        max-width: none;
     }
 }
