@@ -158,6 +158,14 @@ const Charts = {
    *
    * How fresh they are: `refreshed <stamp>` for ingested rows with a
    * `refreshed_at`, the stamp as TimeFormat.stamp writes it.
+   *
+   * The last load, last and after the freshness part, for ingested
+   * rows with a `last_load`: `last load failed <stamp>` when its
+   * `status` is `failed`, the stamp being its `finished_at` as
+   * TimeFormat.stamp writes it, or `last load failed` without one;
+   * otherwise `more rows to load` when its `capped` is true; and
+   * nothing when the load read to the end, when `last_load` is null
+   * or absent, or for an answer that is not ingested rows.
    */
   caption(d) {
     const a = (d && typeof d === 'object') ? d : {};
@@ -199,6 +207,18 @@ const Charts = {
     const refreshed = a.refreshed_at;
     if (landed && refreshed !== null && refreshed !== undefined && String(refreshed).trim() !== '') {
       parts.push(`refreshed ${Charts._stamp(refreshed)}`);
+    }
+
+    if (landed && a.last_load !== null && a.last_load !== undefined && typeof a.last_load === 'object') {
+      const load = a.last_load;
+      if (String(load.status == null ? '' : load.status).toLowerCase() === 'failed') {
+        const finished = load.finished_at;
+        parts.push(finished !== null && finished !== undefined && String(finished).trim() !== ''
+          ? `last load failed ${Charts._stamp(finished)}`
+          : 'last load failed');
+      } else if (load.capped === true) {
+        parts.push('more rows to load');
+      }
     }
 
     return parts;
