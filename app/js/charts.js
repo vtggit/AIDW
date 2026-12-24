@@ -177,8 +177,8 @@ const Charts = {
    * when `source` is `landed`, any other value being the live
    * sample.  A non-empty `withheld_columns` adds a part right
    * before the freshness part: `left out, flagged as personal
-   * data: ` followed by the names, joined by `, `.  The freshness
-   * and last-load parts below stand as for other answers.
+   * data: ` followed by the names, joined by `, `.  The rows, window,
+   * freshness and last-load parts stand as for other answers.
    *
    * How fresh they are: `refreshed <stamp>` for ingested rows with a
    * `refreshed_at`, the stamp as TimeFormat.stamp writes it.
@@ -247,7 +247,7 @@ const Charts = {
     }
     // A single figure — no axis — is the only count that leaves the
     // rows part out: its figure is that number.
-    if (!details && !(landed && agg === 'count' && axis === '')) {
+    if (!(landed && agg === 'count' && axis === '')) {
       let rows;
       if (landed) {
         const total = Number(a.total_rows);
@@ -266,7 +266,7 @@ const Charts = {
 
     // A windowed read over data no date field can filter on answers a
     // null period: the rows stand on no window, and the part says so.
-    if (!details && a.period === null) {
+    if (a.period === null) {
       parts.push('not limited to the period: no date field');
     }
 

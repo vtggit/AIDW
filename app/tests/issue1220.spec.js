@@ -72,8 +72,9 @@ const ORDERS_COLUMNS = [
   { name: 'Customer', kind: 'text' },
 ];
 
+// A row is a list of cells in column order, as the data read answers it (#1213).
 function orderRow(OrderID, Amount, Price, Note, Shipped, Comment, Region, Customer) {
-  return { OrderID, Amount, Price, Note, Shipped, Comment, Region, Customer };
+  return [OrderID, Amount, Price, Note, Shipped, Comment, Region, Customer];
 }
 
 const ORDERS_ROWS = [
@@ -121,9 +122,9 @@ const UNDATED = {
     { name: 'Note', kind: 'text' },
   ],
   rows: [
-    { Customer: 'Acme', Region: 'North', Quantity: 3, Note: 'First' },
-    { Customer: 'Beta', Region: 'South', Quantity: 5, Note: 'Second' },
-    { Customer: 'Gamma', Region: 'East', Quantity: 2, Note: 'Third' },
+    ['Acme', 'North', 3, 'First'],
+    ['Beta', 'South', 5, 'Second'],
+    ['Gamma', 'East', 2, 'Third'],
   ],
 };
 
@@ -142,8 +143,8 @@ const LIVE = {
     { name: 'Note', kind: 'text' },
   ],
   rows: [
-    { OrderID: 2001, Region: 'North', Amount: 120, Note: 'Live first' },
-    { OrderID: 2002, Region: 'South', Amount: 95, Note: 'Live second' },
+    [2001, 'North', 120, 'Live first'],
+    [2002, 'South', 95, 'Live second'],
   ],
 };
 
@@ -222,9 +223,10 @@ const DATA = {
 };
 
 const EXPECTED_CAPTIONS = {
-  [ORDERS_ID]: ['Newest rows by OrderDate', REFRESHED_PART, 'more rows to load'],
-  [UNDATED_ID]: ['Rows loaded last', 'left out, flagged as personal data: Email, Phone', REFRESHED_PART],
-  [LIVE_ID]: ['Rows'],
+  [ORDERS_ID]: ['Newest rows by OrderDate', '830 rows', REFRESHED_PART, 'more rows to load'],
+  [UNDATED_ID]: ['Rows loaded last', 'not limited to the period: no date field',
+    'left out, flagged as personal data: Email, Phone', REFRESHED_PART],
+  [LIVE_ID]: ['Rows', 'a sample of 200 rows'],
   [EMPTY_ID]: ['Rows loaded last', REFRESHED_PART],
   [BARS_ID]: ['Rows by Region', '830 rows', REFRESHED_PART],
   [SERIES_ID]: ['Rows by Region', '830 rows', REFRESHED_PART],
@@ -322,7 +324,7 @@ test('issue1220 freeform', async ({ page }) => {
   const firstEight = await table.evaluate((el) => Array.from(el.querySelectorAll('tbody tr'))
     .map((tr) => Array.from(tr.cells).map((td) => td.textContent)));
   expect(firstEight, 'the first eight rows, keyed by column name')
-    .toEqual(ORDERS_ROWS.slice(0, 8).map((row) => ORDERS_COLUMNS.map((c) => formatCell(row[c.name]))));
+    .toEqual(ORDERS_ROWS.slice(0, 8).map((row) => ORDERS_COLUMNS.map((_c, n) => formatCell(row[n]))));
   expect(firstEight[0][1], 'a number above a million keeps all its digits').toBe('1234567');
   expect(firstEight[0][2], 'a decimal as text keeps its digits').toBe('12.3400');
   expect(firstEight[0][3], 'null reads as a dash').toBe('\u2014');
@@ -415,7 +417,7 @@ test('issue1220 freeform', async ({ page }) => {
   expect(await paneTable.evaluate((el) => Array.from(el.querySelectorAll('tbody tr'))
     .map((tr) => Array.from(tr.cells).map((td) => td.textContent))),
     'the pane rows, keyed by column name')
-    .toEqual(ORDERS_ROWS.map((row) => ORDERS_COLUMNS.map((c) => formatCell(row[c.name]))));
+    .toEqual(ORDERS_ROWS.map((row) => ORDERS_COLUMNS.map((_c, n) => formatCell(row[n]))));
   const paneLong = await paneTable.evaluate((el) => {
     const long = el.querySelector('tbody tr:nth-child(2) td:nth-child(6) .dt-text');
     const style = long ? getComputedStyle(long) : null;
