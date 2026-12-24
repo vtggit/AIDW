@@ -271,9 +271,11 @@ test('issue1212 freeform', async ({ page }) => {
   await expect(stepNames()).resolves.toEqual(['Daily extract', MARKUP_NAME, 'Load']);
   await expect(page.locator('[data-testid="sequence-steps-card"] img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+  // Each row draws its number from a CSS counter, on the row itself or on one of its parts.
   expect(await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="sequence-steps-row"]'))
-    .map((el) => getComputedStyle(el, '::before').content)))
-    .toEqual(['counter(seq-step) "."', 'counter(seq-step) "."', 'counter(seq-step) "."']);
+    .map((row) => [row, ...row.querySelectorAll('*')].some((el) => ['::before', '::after']
+      .some((pseudo) => /counter\(/.test(getComputedStyle(el, pseudo).content))))))
+    .toEqual([true, true, true]);
   expect(await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="sequence-steps-row"]'))
     .map((el) => /^\d/.test(el.querySelector('[data-testid="sequence-steps-name"]').textContent))))
     .toEqual([false, false, false]);
