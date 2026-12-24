@@ -1064,9 +1064,10 @@ const Retention = {
         // of the table so the choice survives a re-read.
         let selectedPolicyId = null;
         // Where the focus should go after the next redraw: set by a
-        // delete (the same button in the row that took the place, or
-        // in the last row, or Add policy) or by an enable that went
-        // through, and consumed by renderTable.
+        // successful toggle or delete, and consumed by renderTable
+        // only when the keyboard is still with the action's row (or
+        // on nothing at all); otherwise the focus captured at the
+        // redraw is restored as after any redraw.
         let pendingFocus = null;
         // The ids of rows with a question open: while any is open the
         // section carries the marker the narrow-height layout keys on
@@ -1185,7 +1186,8 @@ const Retention = {
 
         const captureFocus = () => {
             const active = document.activeElement;
-            if (!active || !tableHost.contains(active)) return null;
+            if (!active || active === document.body) return { kind: 'none' };
+            if (!tableHost.contains(active)) return { kind: 'outside' };
             const row = typeof active.closest === 'function'
                 ? active.closest('[data-testid="retention-policy-row"]')
                 : null;
@@ -1223,25 +1225,32 @@ const Retention = {
             if (pendingFocus) {
                 const wanted = pendingFocus;
                 pendingFocus = null;
-                const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
-                if (wanted.kind === 'delete') {
-                    let row = null;
-                    if (wanted.index >= 0 && wanted.index < rows.length) row = rows[wanted.index];
-                    if (!row && rows.length) row = rows[rows.length - 1];
-                    if (row) { focusInRow(row, wanted.testid, wanted.action); return; }
-                    const addBtn = tableHost.querySelector('[data-testid="retention-add-policy"]')
-                        || tableHost.querySelector('[data-testid="retention-policies-start"]');
-                    if (addBtn) addBtn.focus();
+                const stillWithAction = !snapshot || snapshot.kind === 'none'
+                    || (wanted.rowId !== null && wanted.rowId !== undefined
+                        && snapshot.rowId !== null && snapshot.rowId !== undefined
+                        && String(snapshot.rowId) === String(wanted.rowId));
+                if (stillWithAction) {
+                    const rows = tableHost.querySelectorAll('[data-testid="retention-policy-row"]');
+                    if (wanted.kind === 'delete') {
+                        let row = null;
+                        if (wanted.index >= 0 && wanted.index < rows.length) row = rows[wanted.index];
+                        if (!row && rows.length) row = rows[rows.length - 1];
+                        if (row) { focusInRow(row, wanted.testid, wanted.action); return; }
+                        const addBtn = tableHost.querySelector('[data-testid="retention-add-policy"]')
+                            || tableHost.querySelector('[data-testid="retention-policies-start"]');
+                        if (addBtn) addBtn.focus();
+                        return;
+                    }
+                    const row = wanted.rowId !== null && wanted.rowId !== undefined
+                        ? tableHost.querySelector('[data-testid="retention-policy-row"][data-id="'
+                            + String(wanted.rowId).replace(/"/g, '') + '"]')
+                        : null;
+                    if (row) focusInRow(row, wanted.testid, wanted.action);
                     return;
                 }
-                const row = wanted.rowId !== null && wanted.rowId !== undefined
-                    ? tableHost.querySelector('[data-testid="retention-policy-row"][data-id="'
-                        + String(wanted.rowId).replace(/"/g, '') + '"]')
-                    : null;
-                if (row) focusInRow(row, wanted.testid, wanted.action);
-                return;
             }
             if (!snapshot) return;
+            if (snapshot.kind === 'none' || snapshot.kind === 'outside') return;
             if (snapshot.rowId === null || snapshot.rowId === undefined) {
                 if (snapshot.testid) {
                     const target = tableHost.querySelector('[data-testid="' + snapshot.testid + '"]');
@@ -2002,7 +2011,7 @@ const Retention = {
                     runsForPolicyId = null;
                     runsHost.innerHTML = 'Select a policy to see its runs.';
                 }
-                pendingFocus = { kind: 'delete', index: indexBefore, testid: 'retention-policy-delete', action: 'delete' };
+                pendingFocus = { kind: 'delete', rowId: String(id), index: indexBefore, testid: 'retention-policy-delete', action: 'delete' };
                 await reloadTable();
                 return;
             }
