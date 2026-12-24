@@ -227,20 +227,34 @@ def _linked_join(
     return clause, params
 
 
-def _unpacked_source(
-    dataset_id: str, kept_ids: tuple[str, ...] | None
-) -> tuple[str, list[object]]:
-    """(from_sql, params): *dataset_id*'s landed rows, each payload unpacked once.
+def _unpacked(where_sql: str) -> str:
+    """The landed rows *where_sql* scopes, each payload unpacked once, as ``ip``.
 
     ``payload || '{}'::jsonb`` is the payload back as it is — ``{}`` adds no
     key — but unpacked, so the stored column is opened once here and every
     expression above reads the copy. ``OFFSET 0`` keeps PostgreSQL from
     folding this subquery into those expressions, which would open the
-    stored column again for each of them. The scope is the dataset and,
-    when *kept_ids* is given, the rows left out by suppression exclusion;
-    ``None`` keeps every row of the dataset. The source is aliased ``ip``
-    and also carries ``id``, ``dataset_id``, ``ingested_at`` and
-    ``business_key``, which never need the payload.
+    stored column again for each of them. Besides ``payload`` it carries
+    ``id``, ``dataset_id``, ``ingested_at`` and ``business_key``, which
+    never need the payload. The reads that open a stored payload take
+    their rows from here: a dataset's rows (``_unpacked_source``) and the
+    rows a table lists, on their ``id`` (``newest_rows``); the rows of a
+    linked dataset are joined as they are.
+    """
+    return (
+        "(SELECT ip.payload || '{}'::jsonb AS payload, ip.id, ip.dataset_id, "
+        "ip.ingested_at, ip.business_key FROM ingested_payloads ip "
+        f"WHERE {where_sql} OFFSET 0) ip"
+    )
+
+
+def _unpacked_source(
+    dataset_id: str, kept_ids: tuple[str, ...] | None
+) -> tuple[str, list[object]]:
+    """(from_sql, params): *dataset_id*'s landed rows, through ``_unpacked``.
+
+    The scope is the dataset and, when *kept_ids* is given, the rows left
+    out by suppression exclusion; ``None`` keeps every row of the dataset.
     """
     where_sql = "ip.dataset_id = %s"
     params: list[object] = [dataset_id]
@@ -250,12 +264,7 @@ def _unpacked_source(
             params.append(kept_ids)
         else:
             where_sql += " AND FALSE"
-    return (
-        f"(SELECT ip.payload || '{{}}'::jsonb AS payload, ip.id, ip.dataset_id, "
-        f"ip.ingested_at, ip.business_key FROM ingested_payloads ip "
-        f"WHERE {where_sql} OFFSET 0) ip",
-        params,
-    )
+    return _unpacked(where_sql), params
 
 
 def _refreshed_at(
@@ -854,9 +863,7 @@ def newest_rows(
         f"SELECT id, ingested_at, business_key{day_column}, "
         f"COUNT(*) OVER () AS total_rows FROM {source}{window} "
         f"ORDER BY {order_by} LIMIT %s"
-        f") picked CROSS JOIN LATERAL ("
-        "SELECT ip.payload || '{}'::jsonb AS payload FROM "
-        "ingested_payloads ip WHERE ip.id = picked.id OFFSET 0) ip "
+        f") picked CROSS JOIN LATERAL {_unpacked('ip.id = picked.id')} "
         f"ORDER BY {outer_order}",
         [*names, *source_params, *window_params, limit_value],
     )
