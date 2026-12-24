@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 from app.repositories.dashboard_items_postgres_repository import (
     delete_with_dependents as _delete_item_with_dependents,
@@ -51,7 +52,7 @@ class DashboardPostgresRepository:
             row = cur.fetchone()
             return _row_to_dict(row) if row else None
 
-    def create(self, data: dict) -> dict:
+    def create(self, data: dict, actor: str | None = None) -> dict:
         new_id = data.get("id", _generate_id())
         now = datetime.now(timezone.utc)
         with get_cursor() as cur:
@@ -67,9 +68,15 @@ class DashboardPostgresRepository:
                     now,
                 ),
             )
+            if (
+                actor
+            ):  # same cursor: the write and its audit row commit or roll back together
+                record_audit(cur, actor, "create", "dashboards", new_id)
         return self.get_by_id(new_id)
 
-    def update(self, entity_id: str, data: dict) -> dict | None:
+    def update(
+        self, entity_id: str, data: dict, actor: str | None = None
+    ) -> dict | None:
         fields = [k for k in _COLUMNS if k in data]
         if not fields:
             return self.get_by_id(entity_id)
@@ -82,10 +89,23 @@ class DashboardPostgresRepository:
                 f"UPDATE dashboards SET {', '.join(set_clauses)} WHERE id = %s",
                 values + [entity_id],
             )
+            if actor and cur.rowcount > 0:  # audit only a write that actually happened
+                record_audit(
+                    cur,
+                    actor,
+                    "update",
+                    "dashboards",
+                    entity_id,
+                    detail=", ".join(fields),
+                )
         return self.get_by_id(entity_id)
 
     def arrange(
-        self, entity_id: str, items: list[dict], caller_user_id: str
+        self,
+        entity_id: str,
+        items: list[dict],
+        caller_user_id: str,
+        actor: str | None = None,
     ) -> list[dict] | None:
         """Store a new order and sizes for every tile of one dashboard.
 
@@ -145,6 +165,12 @@ class DashboardPostgresRepository:
                     "WHERE user_id = %s AND dashboard_item_id = ANY(%s)",
                     (caller_user_id, list(seen_ids)),
                 )
+            if (
+                actor and seen_ids
+            ):  # same cursor: the write and its audit row commit or roll back together
+                record_audit(
+                    cur, actor, "update", "dashboards", entity_id, detail="arrangement"
+                )
             cur.execute(
                 "SELECT * FROM dashboard_items WHERE dashboard_id = %s "
                 "ORDER BY position ASC NULLS LAST, created_at",
@@ -152,7 +178,7 @@ class DashboardPostgresRepository:
             )
             return [_row_to_dict(row) for row in cur.fetchall()]
 
-    def delete(self, entity_id: str) -> bool:
+    def delete(self, entity_id: str, actor: str | None = None) -> bool:
         """Delete a dashboard together with the items it holds, in one transaction.
 
         The dashboard row is locked and re-read before anything of it is given up, so
@@ -175,4 +201,7 @@ class DashboardPostgresRepository:
             for item in cur.fetchall():
                 _delete_item_with_dependents(cur, item["id"])
             cur.execute("DELETE FROM dashboards WHERE id = %s", (entity_id,))
-            return cur.rowcount > 0
+            deleted = cur.rowcount > 0
+            if actor and deleted:  # audit only a write that actually happened
+                record_audit(cur, actor, "delete", "dashboards", entity_id)
+            return deleted

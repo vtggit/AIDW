@@ -39,10 +39,10 @@ def list_dashboards(
 @router.post("", response_model=DashboardResponse, status_code=status.HTTP_201_CREATED)
 def create_dashboard(
     payload: DashboardCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DashboardService = Depends(get_service),
 ):
-    return service.create_dashboard(payload)
+    return service.create_dashboard(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=DashboardResponse)
@@ -64,10 +64,12 @@ def get_dashboard(
 def update_dashboard(
     entity_id: str,
     payload: DashboardUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DashboardService = Depends(get_service),
 ):
-    entity = service.update_dashboard(entity_id, payload)
+    entity = service.update_dashboard(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -80,7 +82,7 @@ def update_dashboard(
 def arrange_dashboard(
     entity_id: str,
     payload: DashboardArrangement,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DashboardService = Depends(get_service),
 ):
     """Put the dashboard's tiles in the order the caller chose, for everyone.
@@ -91,7 +93,9 @@ def arrange_dashboard(
     deleted. Refused with 409 when the tile list no longer matches.
     """
     try:
-        tiles = service.arrange_dashboard(entity_id, payload, _user.sub)
+        tiles = service.arrange_dashboard(
+            entity_id, payload, user.sub, actor=user.username or user.sub
+        )
     except ArrangementConflictError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=exc.detail
@@ -107,10 +111,10 @@ def arrange_dashboard(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_dashboard(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DashboardService = Depends(get_service),
 ):
-    if not service.delete_dashboard(entity_id):
+    if not service.delete_dashboard(entity_id, actor=user.username or user.sub):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Dashboard '{entity_id}' not found.",
