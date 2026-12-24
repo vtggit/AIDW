@@ -252,6 +252,10 @@ const SourceEdit = {
         refs.noBtn.addEventListener('click', () => this._showFields(card, refs));
         this._keyHandler = (e) => {
             if (e.key !== 'Escape' || this._card !== card || this._saving || this._deleting) return;
+            const target = e.target;
+            const active = document.activeElement;
+            const inside = (target && card.contains(target)) || (active && card.contains(active));
+            if (!inside) return;
             if (!refs.question.hidden) {
                 this._showFields(card, refs);
                 return;
@@ -314,10 +318,10 @@ const SourceEdit = {
             protocol_version: version === '' ? null : version,
             sign_in: withSignin ? { principal: user, secret_ref: secret } : null,
         };
-        this._put(id, token, card, payload, name).catch(() => {});
+        this._put(id, token, card, payload, name, refs).catch(() => {});
     },
 
-    async _put(id, token, card, payload, name) {
+    async _put(id, token, card, payload, name, refs) {
         let res;
         try {
             res = await ApiClient.put('/sources/' + encodeURIComponent(id) + '/setup', payload);
@@ -330,6 +334,7 @@ const SourceEdit = {
             card.removeAttribute('aria-busy');
             this._setButtons(card, true);
             this._showAlert(card, this._errorMessage(res));
+            if (refs && refs.saveBtn) refs.saveBtn.focus();
             return;
         }
         this._close(id, false);
