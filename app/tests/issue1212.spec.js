@@ -388,10 +388,8 @@ test('issue1212 freeform', async ({ page }) => {
     document.querySelectorAll('[data-testid="sequence-steps-card"] button')).map((el) => el.disabled));
   expect(saveDisabled.length).toBeGreaterThan(0);
   expect(saveDisabled.every(Boolean)).toBe(true);
-  await page.evaluate(() => {
-    const save = document.querySelector('[data-testid="sequence-steps-save"]');
-    if (save) save.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
+  // A second press while the save is held: a real click on the disabled button sends nothing.
+  await page.locator('[data-testid="sequence-steps-save"]').click({ force: true });
   await page.waitForTimeout(100);
   expect(writes).toHaveLength(2);
   saveGate = null;
