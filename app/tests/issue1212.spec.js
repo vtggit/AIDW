@@ -228,7 +228,7 @@ test('issue1212 freeform', async ({ page }) => {
   await expect(editBtn()).toHaveText('Edit steps');
   await expect(editBtn()).toHaveAttribute('data-requires-role', 'admin');
   expect(Math.round(await editBtn().evaluate((el) => el.getBoundingClientRect().height))).toBe(44);
-  await expect(flowNames()).resolves.toEqual(['Daily extract', MARKUP_NAME, 'Load']);
+  await expect.poll(flowNames).toEqual(['Daily extract', MARKUP_NAME, 'Load']);
 
   // With both reads held, the card is busy, focused and shows the skeleton.
   let releaseSteps = () => {};
@@ -268,7 +268,7 @@ test('issue1212 freeform', async ({ page }) => {
   // The three steps, in order, with their disabled ends and full names.
   await expect(stepRows()).toHaveCount(3);
   await expect(card()).not.toHaveAttribute('aria-busy', 'true');
-  await expect(stepNames()).resolves.toEqual(['Daily extract', MARKUP_NAME, 'Load']);
+  await expect.poll(stepNames).toEqual(['Daily extract', MARKUP_NAME, 'Load']);
   await expect(page.locator('[data-testid="sequence-steps-card"] img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
   // Each row draws its number from a CSS counter, on the row itself or on one of its parts.
@@ -314,7 +314,7 @@ test('issue1212 freeform', async ({ page }) => {
 
   // By keyboard, the first step moves down twice.
   await page.keyboard.press('Enter');
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Daily extract', 'Load']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Daily extract', 'Load']);
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Daily extract is now step 2 of 3.');
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveAttribute('role', 'status');
   expect(await activeInfo()).toMatchObject({ testid: 'sequence-steps-down', ariaLabel: 'Move Daily extract down' });
@@ -326,11 +326,11 @@ test('issue1212 freeform', async ({ page }) => {
   await page.evaluate(() => SequenceSteps.show('seq-one', () => {}));
   expect(counts.steps).toBe(stepsBeforeReshow);
   expect(counts.pipelines).toBe(pipelinesBeforeReshow);
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Daily extract', 'Load']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Daily extract', 'Load']);
   expect(await activeInfo()).toMatchObject({ testid: 'sequence-steps-down', ariaLabel: 'Move Daily extract down' });
 
   await page.keyboard.press('Enter');
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Load', 'Daily extract']);
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Daily extract is now step 3 of 3.');
   // The Down button is now disabled, so focus is on the step's first enabled button.
   expect(await activeInfo()).toMatchObject({ testid: 'sequence-steps-up', ariaLabel: 'Move Daily extract up' });
@@ -339,30 +339,30 @@ test('issue1212 freeform', async ({ page }) => {
   // Add without a choice changes nothing and only moves focus to the picker.
   await picker().click();
   await page.locator('[data-testid="sequence-steps-add"]').click();
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Load', 'Daily extract']);
   expect((await activeInfo()).testid).toBe('sequence-steps-picker');
 
   // The same pipeline is added twice.
   await picker().selectOption('pipe-4');
   await page.locator('[data-testid="sequence-steps-add"]').click();
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit']);
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Audit is now step 4 of 4.');
   expect((await activeInfo()).testid).toBe('sequence-steps-picker');
   await picker().selectOption('pipe-4');
   await page.locator('[data-testid="sequence-steps-add"]').click();
-  await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit', 'Audit']);
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Audit is now step 5 of 5.');
   expect((await activeInfo()).testid).toBe('sequence-steps-picker');
 
   // A step is removed; focus lands on the Remove of the row that took its place.
   await btnInRow(0, 'remove').click();
-  await expect(stepNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
   await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText(MARKUP_NAME + ' is removed.');
   expect(await activeInfo()).toMatchObject({ testid: 'sequence-steps-remove', ariaLabel: 'Remove Load' });
 
   // Nothing was sent so far, and the flow is as it was.
   expect(writes).toEqual([]);
-  await expect(flowNames()).resolves.toEqual(['Daily extract', MARKUP_NAME, 'Load']);
+  await expect.poll(flowNames).toEqual(['Daily extract', MARKUP_NAME, 'Load']);
 
   // A refused save keeps the draft, shows the message as text, and restores the buttons.
   refuseNextSave = true;
@@ -372,7 +372,7 @@ test('issue1212 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="sequence-steps-refused"]')).toHaveAttribute('role', 'alert');
   await expect(page.locator('[data-testid="sequence-steps-card"] img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
-  await expect(stepNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
   expect((await activeInfo()).testid).toBe('sequence-steps-save');
   await expect(btnInRow(0, 'up')).toBeDisabled();
   await expect(btnInRow(3, 'down')).toBeDisabled();
@@ -406,21 +406,21 @@ test('issue1212 freeform', async ({ page }) => {
     ],
   });
   // The flow is read again, from the saved steps.
-  await expect(flowNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(flowNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
 
   // Cancel drops the draft.
   await editBtn().click();
   await expect(stepRows()).toHaveCount(4);
-  await expect(stepNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
   await btnInRow(0, 'down').click();
-  await expect(stepNames()).resolves.toEqual(['Daily extract', 'Load', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual(['Daily extract', 'Load', 'Audit', 'Audit']);
   await page.locator('[data-testid="sequence-steps-cancel"]').click();
   await expect(card()).toHaveCount(0);
   expect((await activeInfo()).testid).toBe('sequence-steps-edit');
   expect(writes).toHaveLength(2);
   await editBtn().click();
   await expect(stepRows()).toHaveCount(4);
-  await expect(stepNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(stepNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
   await page.locator('[data-testid="sequence-steps-cancel"]').click();
 
   // Choosing the other sequence closes the card; it has no steps.
@@ -434,7 +434,7 @@ test('issue1212 freeform', async ({ page }) => {
   // That one takes its first step and loses it again by Cancel.
   await picker().selectOption('pipe-1');
   await page.locator('[data-testid="sequence-steps-add"]').click();
-  await expect(stepNames()).resolves.toEqual(['Extract']);
+  await expect.poll(stepNames).toEqual(['Extract']);
   await page.locator('[data-testid="sequence-steps-cancel"]').click();
   await editBtn().click();
   await expect(page.locator('[data-testid="sequence-steps-empty"]')).toBeVisible();
@@ -483,7 +483,7 @@ test('issue1212 freeform', async ({ page }) => {
   const stepsBeforeViewer = counts.steps;
   const pipelinesBeforeViewer = counts.pipelines;
   await row('seq-one').click();
-  await expect(flowNames()).resolves.toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect.poll(flowNames).toEqual(['Load', 'Daily extract', 'Audit', 'Audit']);
   await expect(container()).toBeEmpty();
   await expect(editBtn()).toHaveCount(0);
   expect(counts.steps).toBe(stepsBeforeViewer);
