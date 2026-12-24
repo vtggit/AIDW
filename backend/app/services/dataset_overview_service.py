@@ -1,8 +1,21 @@
-"""Dataset overview read: one statement for every dataset."""
+"""Dataset overview read: one statement for every dataset.
+
+Each entry carries ``loads_by``: null when ``change_date_field`` picks no
+field, and otherwise ``{"name": <field name>, "change_date": <bool>}``,
+where ``change_date`` is ``is_change_date`` of the picked field, so a pick
+made only by the ``any-date`` fallback reports false. The fields offered
+to the rule are the ones a load sees, in the order it sees them: the
+dataset's ``discovered_fields`` by ``field_position`` (nulls last), then
+by name, without a field whose ``last_seen_run_id`` is set and differs
+from the dataset's own ``last_seen_run_id``, when the dataset has one.
+``INGEST_CHANGE_FIELD`` is read when the overview is read, as the rule
+reads it, so the answer follows the setting in force at that read.
+"""
 
 from datetime import datetime
 
 from app.db.connection import get_cursor
+from app.ingest.change_date import change_date_field, is_change_date
 
 _OVERVIEW_SQL = """
 WITH field_counts AS (
@@ -10,6 +23,22 @@ WITH field_counts AS (
     FROM discovered_fields
     WHERE dataset_id IS NOT NULL
     GROUP BY dataset_id
+),
+load_fields AS (
+    SELECT
+        df.dataset_id,
+        json_agg(
+            json_build_object(
+                'name', df.name,
+                'data_type', df.data_type,
+                'is_key', df.is_key,
+                'last_seen_run_id', df.last_seen_run_id
+            )
+            ORDER BY df.field_position NULLS LAST, df.name
+        ) AS load_fields
+    FROM discovered_fields df
+    WHERE df.dataset_id IS NOT NULL
+    GROUP BY df.dataset_id
 ),
 row_counts AS (
     SELECT dataset_id, COUNT(*) AS n
@@ -83,6 +112,8 @@ SELECT
     COALESCE(rc.n, 0) AS rows,
     COALESCE(pa.pipelines, '[]'::json) AS pipelines,
     COALESCE(ta.tiles, '[]'::json) AS tiles,
+    COALESCE(lf.load_fields, '[]'::json) AS load_fields,
+    ds.last_seen_run_id AS dataset_last_seen_run_id,
     ll.status AS last_load_status,
     ll.capped AS last_load_capped,
     ll.finished_at AS last_load_finished_at,
@@ -90,6 +121,7 @@ SELECT
 FROM datasets ds
 LEFT JOIN sources s ON s.id = ds.source_id
 LEFT JOIN field_counts fc ON fc.dataset_id = ds.id
+LEFT JOIN load_fields lf ON lf.dataset_id = ds.id
 LEFT JOIN row_counts rc ON rc.dataset_id = ds.id
 LEFT JOIN pipeline_agg pa ON pa.dataset_id = ds.id
 LEFT JOIN tile_agg ta ON ta.dataset_id = ds.id
@@ -105,6 +137,24 @@ def _finished_at(value):
     if value is not None and isinstance(value, datetime):
         return value.isoformat()
     return value
+
+
+def _loads_by(row) -> dict | None:
+    fields = [
+        field for field in (row.get("load_fields") or []) if isinstance(field, dict)
+    ]
+    dataset_last_seen = row.get("dataset_last_seen_run_id")
+    if dataset_last_seen is not None:
+        fields = [
+            field
+            for field in fields
+            if field.get("last_seen_run_id") is None
+            or field.get("last_seen_run_id") == dataset_last_seen
+        ]
+    picked = change_date_field(fields)
+    if picked is None:
+        return None
+    return {"name": picked.get("name"), "change_date": is_change_date(picked)}
 
 
 def read_overview() -> list[dict]:
@@ -157,6 +207,7 @@ def read_overview() -> list[dict]:
                 "pipelines": pipelines,
                 "tiles": tiles,
                 "last_load": last_load,
+                "loads_by": _loads_by(row),
             }
         )
     overview.sort(key=_sort_key)

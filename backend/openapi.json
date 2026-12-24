@@ -12105,6 +12105,25 @@
         "title": "DatasetLinkField",
         "description": "One field pair of a dataset link: a field here, a key field there."
       },
+      "DatasetLoadsBy": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "change_date": {
+            "type": "boolean",
+            "title": "Change Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "change_date"
+        ],
+        "title": "DatasetLoadsBy",
+        "description": "The field a load goes by for a dataset, in a dataset overview."
+      },
       "DatasetOverview": {
         "properties": {
           "source_id": {
@@ -12157,6 +12176,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DatasetLastLoad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loads_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DatasetLoadsBy"
               },
               {
                 "type": "null"
