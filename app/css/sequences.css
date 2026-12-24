@@ -75,6 +75,7 @@
 .seq-list-head {
     flex: 0 0 auto;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     padding: var(--space-3);
@@ -82,7 +83,7 @@
 }
 
 .seq-list-head input {
-    flex: 1 1 auto;
+    flex: 1 1 10rem;
     min-width: 0;
     min-height: var(--touch-min);
     padding: 0 var(--space-3);
@@ -92,6 +93,11 @@
     color: var(--color-ink);
     font: inherit;
     font-size: 0.875rem;
+}
+
+.seq-list-head [data-testid="sequence-create-error"] {
+    flex: 1 1 100%;
+    min-width: 0;
 }
 
 .seq-list-rows {
@@ -108,8 +114,8 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    padding: var(--space-4);
+    gap: var(--space-3);
+    padding: var(--space-3);
     background: var(--color-surface);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-card);
@@ -118,8 +124,64 @@
 }
 
 .seq-runs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
     min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     font-size: 0.875rem;
+    color: var(--color-ink-secondary);
+}
+
+[data-testid="runs-heading"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+    color: var(--color-ink);
+}
+
+.seq-runs > [data-testid="runs-error"],
+.seq-runs > [data-testid="runs-load-error"],
+.seq-runs > .seq-run-steps,
+.seq-runs > .wh-runs-region,
+.seq-runs > .wh-empty-state,
+.seq-runs > .wh-skel-list {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.seq-run-steps {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.wh-run-step-line {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: var(--space-1) 0 var(--space-1) var(--space-4);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.wh-run-step-line [data-testid="run-step-row"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+
+[data-testid="run-step-state"] {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 0.8125rem;
+    font-weight: 600;
     color: var(--color-ink-secondary);
 }
 
@@ -296,52 +358,62 @@
     background: var(--color-ground);
 }
 
+/* An aria-disabled control keeps its keyboard and is drawn at half
+ * opacity; the real disabled state never holds it. */
+[data-testid="sequence-create"][aria-disabled="true"],
+[data-testid="sequence-execute"][aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+}
+
 .seq-flow-wrap {
     min-width: 0;
 }
 
-/* --- Flow diagram (vertical: start, steps, end) ------------------------ */
+/* --- Flow diagram (horizontal: start, steps, end) ---------------------- */
 
 .wh-flow {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2) 0;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-1) 0;
 }
 
 .wh-flow-node {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 100%;
-    min-height: var(--touch-min);
-    padding: 0 var(--space-3);
+    flex: 1 1 8rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    min-height: 2.25rem;
+    padding: 0 var(--space-2);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-control);
     background: var(--color-surface);
     color: var(--color-ink);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: center;
+}
+
+[data-testid="flow-empty"] {
+    padding: var(--space-2) 0;
     font-size: 0.875rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.wh-flow-node[data-testid="flow-start"] {
-    background: var(--color-accent);
-    border-color: var(--color-accent);
-    color: var(--color-accent-contrast);
-    font-weight: 600;
-}
-
-.wh-flow-node[data-testid="flow-end"] {
-    background: var(--color-ground);
     color: var(--color-ink-secondary);
 }
 
 .wh-flow-arrow {
-    width: 2px;
-    height: var(--space-4);
+    flex: 0 0 auto;
+    width: 1.5rem;
+    height: 2px;
     background: var(--color-border);
 }
 
@@ -396,9 +468,14 @@
     color: var(--color-ink);
 }
 
-/* A long run name breaks rather than widening its column. */
+/* The name column holds its words on one line, widening the table
+ * (which scrolls sideways in its region) rather than breaking them. */
 .wh-runs-table td[data-testid="run-name"] {
-    overflow-wrap: anywhere;
+    white-space: nowrap;
+}
+
+.wh-runs-table th:first-child {
+    white-space: nowrap;
 }
 
 .wh-run-row [data-testid="run-status"] {
@@ -452,6 +529,10 @@
     border-left: 2px solid var(--color-border);
     color: var(--color-ink-secondary);
     font-size: 0.8125rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
 }
 
 /* A step's reason is a line under its name, in the step's colour. */

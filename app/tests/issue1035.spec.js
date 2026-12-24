@@ -488,8 +488,8 @@ test('issue1035 freeform', async ({ page }) => {
   await expect(stepRows, 'the stale answer draws no step of its run').toHaveCount(0);
   await expect(runsBlock.getByText(STALE_NAME, { exact: true }),
     'nothing of the earlier run is drawn').toHaveCount(0);
-  expect(await runRowIds(), 'the block lists the run it showed before the answer')
-    .toEqual([RUN_FIVE]);
+  expect(await runRowIds(), 'all five runs are listed, newest first')
+    .toEqual([RUN_FIVE, RUN_FOUR, RUN_THREE, RUN_TWO, RUN_ONE]);
   await expect(waitingLine, 'the fifth run still waits for its first step')
     .toHaveText(WAITING_TEXT);
 

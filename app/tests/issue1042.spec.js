@@ -294,15 +294,16 @@ test('issue1042 freeform', async ({ page }) => {
   expect(Math.abs(centre.copyCx - centre.regionCx), 'the sentence is centred in the region')
     .toBeLessThanOrEqual(2);
 
-  // Execute is visible below the empty state.
+  // Execute is visible above the empty state, on the heading's line.
   await expect(executeBtn, 'Execute is visible').toBeVisible();
   const order = await page.evaluate(() => {
     const empty = document.querySelector('[data-testid="runs-empty"]').getBoundingClientRect();
     const execute = document.querySelector('[data-testid="sequence-execute"]').getBoundingClientRect();
-    return { emptyBottom: empty.bottom, executeTop: execute.top };
+    const heading = document.querySelector('[data-testid="runs-heading"]').getBoundingClientRect();
+    return { emptyTop: empty.top, executeTop: execute.top, executeBottom: execute.bottom, headingTop: heading.top, headingBottom: heading.bottom };
   });
-  expect(order.executeTop - order.emptyBottom, 'Execute sits below the empty state')
-    .toBeGreaterThanOrEqual(-1);
+  expect(order.executeBottom, 'Execute sits above the empty state').toBeLessThanOrEqual(order.emptyTop + 1);
+  expect(Math.abs(order.executeTop - order.headingTop), 'Execute ends the heading line').toBeLessThanOrEqual(2);
 
   const adminEmptyMarkup = await runsEmpty.evaluate((el) => el.innerHTML);
 

@@ -273,10 +273,12 @@ test('issue785 freeform', async ({ page }) => {
   expect(late.currentId, 'aria-current stays on the later selection').toBe(OTHER_ID);
 
   // --------------------------------------------------------------------
-  // Scrolling: 200 sequences + 100 runs at 1440x900 — the document and
+  // Scrolling: 200 sequences + 100 runs at 1440x700 (at 900 px
+  // everything fits now) — the document and
   // the main region do NOT scroll; the list pane scrolls with the name
   // input still in view; the detail pane scrolls.
   // --------------------------------------------------------------------
+  await page.setViewportSize({ width: 1440, height: 700 });
   await row1.click();
   await expect(row1).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-testid="sequence-runs"] [data-testid="run-row"]')).toHaveCount(100);

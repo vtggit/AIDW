@@ -408,6 +408,8 @@ test('issue1199 freeform', async ({ page }) => {
   const failedRow = runsBlock.locator('[data-testid="run-row"][data-id="' + EXEC_RUN_ID + '"]');
   await expect(failedRow, 'the failed run is marked with an error').toHaveClass(/has-error/);
   await expect(failedRow.locator('[data-testid="run-status"]')).toHaveText('failed');
+  expect(await runRows.evaluateAll((rows) => rows.map((row) => row.dataset.id)),
+    'the started run and its reason stand above the earlier run').toEqual([EXEC_RUN_ID, 'run-1199-exec-history']);
   const historyOrder = await page.evaluate((execRunId) => {
     const failed = document.querySelector('[data-testid="run-row"][data-id="' + execRunId + '"]');
     const next = failed.nextElementSibling;
