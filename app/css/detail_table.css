@@ -1,0 +1,71 @@
+/* Details table (DetailTable.render): the table is as wide as its
+   content needs, and the box scrolls sideways where that is more
+   than it has.  Number columns stand on the right in the font for
+   figures, every other column on the left.  In a tile each row is
+   one line and a text wider than 16rem ends in an ellipsis; in the
+   detail pane the text wraps and is read whole.  Colours and
+   spacing come from the tokens in css/tokens.css. */
+
+.dt-scroll {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    color: var(--color-ink);
+}
+
+.dt-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: collapse;
+    background: var(--color-surface);
+}
+
+.dt-table th,
+.dt-table td {
+    padding: var(--space-1) var(--space-2);
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.dt-table thead th {
+    font-weight: 600;
+    color: var(--color-ink-secondary);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.dt-table th.dt-num,
+.dt-table td.dt-num {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+
+.dt-text {
+    display: block;
+    max-width: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#drilldown-body .dt-text {
+    max-width: 16rem;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+#drilldown-body .dt-table th,
+#drilldown-body .dt-table td {
+    white-space: normal;
+}
+
+#drilldown-body .dt-table th.dt-num,
+#drilldown-body .dt-table td.dt-num {
+    white-space: nowrap;
+}

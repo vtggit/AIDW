@@ -962,11 +962,11 @@ const Warehouse = {
     renderDashboardItem(i, C) {
         const isPosInt = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 1;
         // A width the tile was given stays; one it was not, a single figure
-        // takes a quarter of the columns, any other type half — floored, at
-        // least one.
+        // takes a quarter of the columns, a table takes all of them, and
+        // any other type half — floored, at least one.
         const W = isPosInt(i.grid_col_span)
             ? Math.min(C, Math.max(1, i.grid_col_span))
-            : Math.max(1, Math.floor(C / (i.item_type === 'kpi' ? 4 : 2)));
+            : Math.max(1, Math.floor(C / (i.item_type === 'kpi' ? 4 : (i.item_type === 'table' ? 1 : 2))));
         let S = 'auto';
         if (isPosInt(i.grid_col_start)) {
             const maxStart = C - W + 1;
@@ -997,6 +997,10 @@ const Warehouse = {
     renderChart(d) {
         const series = (Array.isArray(d.series) ? d.series : [])
             .filter((p) => p !== null && typeof p === 'object');
+        if (typeof DetailTable !== 'undefined' && typeof DetailTable.holds === 'function'
+            && DetailTable.holds(d)) {
+            return DetailTable.render(d, DetailTable.TILE_ROWS) + Warehouse._chartMeta(d, series);
+        }
         if (!series.length) {
             // The note an answer without points says: the sentence its
             // own rows stand behind (Charts.emptyNote) over the
