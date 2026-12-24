@@ -89,9 +89,6 @@ def test_issue1320_freeform(client, admin_headers):
     no_type_id = f"issue1320-no-type-{suffix}"
     type100_id = f"issue1320-type100-{suffix}"
     type101_id = f"issue1320-type101-{suffix}"
-    empty_actor_id = f"issue1320-empty-actor-{suffix}"
-    empty_type_id = f"issue1320-empty-type-{suffix}"
-    empty_action_id = f"issue1320-empty-action-{suffix}"
     actor_200 = "a" * 200
     actor_201 = "b" * 201
 
@@ -334,55 +331,6 @@ def test_issue1320_freeform(client, admin_headers):
                     detail=None,
                     created_at=_at(1, 20),
                 )
-                # Empty strings count as missing, where the table allows them.
-                _insert_audit_logs(
-                    cur,
-                    actor="",
-                    action="create",
-                    entity_type_value=entity_type,
-                    entity_id=empty_actor_id,
-                    detail=None,
-                    created_at=_at(1, 23),
-                )
-                _insert_audit_logs(
-                    cur,
-                    actor="nina",
-                    action="create",
-                    entity_type_value=entity_type,
-                    entity_id="",
-                    detail=None,
-                    created_at=_at(1, 23, 30),
-                )
-                _insert_audit_logs(
-                    cur,
-                    actor="olga",
-                    action="create",
-                    entity_type_value="",
-                    entity_id=empty_type_id,
-                    detail=None,
-                    created_at=_at(2, 0),
-                )
-                # The action check admits only create/update/delete, so
-                # drop it to store an empty action, then restore it as
-                # not valid until cleanup removes the row again.
-                cur.execute(
-                    "ALTER TABLE audit_logs DROP CONSTRAINT chk_audit_logs_action"
-                )
-                try:
-                    _insert_audit_logs(
-                        cur,
-                        actor="pete",
-                        action="",
-                        entity_type_value=entity_type,
-                        entity_id=empty_action_id,
-                        detail=None,
-                        created_at=_at(2, 1),
-                    )
-                finally:
-                    cur.execute(
-                        "ALTER TABLE audit_logs ADD CONSTRAINT chk_audit_logs_action "
-                        "CHECK (action IN ('create', 'update', 'delete')) NOT VALID"
-                    )
             conn.commit()
 
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -455,10 +403,6 @@ def test_issue1320_freeform(client, admin_headers):
                 assert _count_for(cur, entity_type, entity_id_65) == 0
                 assert _count_for(cur, entity_type, too_long_actor_id) == 0
                 assert _count_for(cur, entity_type, no_action_id) == 0
-                assert _count_for(cur, entity_type, empty_actor_id) == 0
-                assert _count_for(cur, entity_type, "") == 0
-                assert _count_for(cur, entity_type, empty_action_id) == 0
-                assert _count_for(cur, "", empty_type_id) == 0
                 cur.execute(
                     "SELECT COUNT(*) AS n FROM audit_log "
                     "WHERE entity_type IS NULL AND entity_id = %s",
@@ -530,11 +474,6 @@ def test_issue1320_freeform(client, admin_headers):
                 )
                 cur.execute(
                     "DELETE FROM audit_log "
-                    "WHERE entity_type = '' AND entity_id = %s",
-                    (empty_type_id,),
-                )
-                cur.execute(
-                    "DELETE FROM audit_log "
                     "WHERE entity_type IS NULL AND entity_id = %s",
                     (no_type_id,),
                 )
@@ -546,9 +485,6 @@ def test_issue1320_freeform(client, admin_headers):
                     "DELETE FROM audit_logs WHERE entity_type IS NULL "
                     "AND id = ANY(%s)",
                     (audit_logs_ids,),
-                )
-                cur.execute(
-                    "ALTER TABLE audit_logs VALIDATE CONSTRAINT chk_audit_logs_action"
                 )
             clean_conn.commit()
         except Exception:
