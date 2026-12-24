@@ -59,6 +59,7 @@ out so tests substitute a fixture without the network.
 import json
 import logging
 import os
+import urllib.error
 import urllib.parse
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -66,6 +67,7 @@ from uuid import uuid4
 from app.db.connection import get_cursor
 from app.egress import EgressError
 from app.egress.http import (
+    EgressStatusError,
     _effective_origin,
     fetch_bytes,
     for_source,
@@ -114,6 +116,20 @@ def _fetch_timeout_for(connection: dict) -> int | None:
 def _fetch_page(url: str, timeout: int = 30) -> bytes:
     """Fetch a raw data page. Factored out so tests can substitute a fixture without the network."""
     return fetch_bytes(url, timeout=timeout)
+
+
+def _is_http_400(exc: Exception) -> bool:
+    """True when *exc* carries an HTTP 400 answer — an ``EgressStatusError`` or any
+    other error carrying a ``status`` of 400, a raw ``HTTPError`` with code 400, or a
+    message written as an HTTP 400 answer."""
+    if isinstance(exc, EgressStatusError):
+        return exc.status == 400
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 400
+    if getattr(exc, "status", None) == 400:
+        return True
+    message = str(exc)
+    return message.startswith("HTTP 400") or message.startswith("HTTP Error 400")
 
 
 def _max_rows_per_run() -> int:
@@ -249,8 +265,12 @@ def _run_watermark(
 
 
 def _load_context(pipeline_id: str) -> dict:
-    """Load and validate everything one run needs. Raises LookupError for an unknown pipeline and
-    IngestError for a pipeline that is not ingestable yet."""
+    """Load and validate everything one run needs. A field whose last_seen_run_id is set
+    and differs from its dataset's (when the dataset has one) is stale — the latest
+    discovery of that dataset did not find it — and is left out; fields with no
+    last_seen_run_id count, as do all fields of a dataset with none. Raises LookupError
+    for an unknown pipeline and IngestError for a pipeline that is not ingestable yet.
+    """
     with get_cursor() as cur:
         cur.execute("SELECT * FROM pipelines WHERE id = %s", (pipeline_id,))
         pipeline = cur.fetchone()
@@ -277,6 +297,14 @@ def _load_context(pipeline_id: str) -> dict:
             (dataset["id"],),
         )
         fields = [dict(r) for r in cur.fetchall()]
+        dataset_last_seen = dataset.get("last_seen_run_id")
+        if dataset_last_seen is not None:
+            fields = [
+                f
+                for f in fields
+                if f.get("last_seen_run_id") is None
+                or f.get("last_seen_run_id") == dataset_last_seen
+            ]
         cur.execute(
             "SELECT * FROM delta_cursors WHERE pipeline_id = %s ORDER BY created_at LIMIT 1",
             (pipeline_id,),
@@ -496,6 +524,7 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         is_request_head = True
         past_cap = False
         prev_entries: list | None = None
+        is_first_request = True
 
         def _skip_url(skip: int) -> str:
             # the run's first page URL continued with $skip = the entries the server has
@@ -524,12 +553,25 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
             return _skip_url(skip)
 
         while True:
-            with for_source(dataset["source_id"]):
-                raw = (
-                    _fetch_page(url)
-                    if ctx["fetch_timeout"] is None
-                    else _fetch_page(url, timeout=ctx["fetch_timeout"])
-                )
+            try:
+                with for_source(dataset["source_id"]):
+                    raw = (
+                        _fetch_page(url)
+                        if ctx["fetch_timeout"] is None
+                        else _fetch_page(url, timeout=ctx["fetch_timeout"])
+                    )
+            except Exception as exc:
+                if is_first_request and _is_http_400(exc):
+                    named = (
+                        [cursor_field_name] if cursor_field_name else []
+                    ) + key_names
+                    raise IngestError(
+                        "HTTP 400 — Bad Request (the request named "
+                        + ", ".join(named)
+                        + ": discover the source again if it renamed one)"
+                    ) from exc
+                raise
+            is_first_request = False
             entries = extract_entries(raw)
             if is_request_head:
                 # the head of a $skip request answered with the same first page as the
@@ -701,6 +743,12 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
         # the watermark advance lands ONCE, after every page of the run has been stored — a
         # run that failed part-way (caught below) never reaches this point, so its watermark
         # is left unchanged
+        if rows_read > 0 and skipped_no_key == rows_read:
+            raise IngestError(
+                "no row has a value for every key field ("
+                + ", ".join(key_names)
+                + "): discover the source again if it renamed one"
+            )
         new_watermark = _run_watermark(
             page_values, watermark, cursor_kind, capped, last_page_full
         )

@@ -137,7 +137,11 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
     The run is recorded in discovery_runs (running -> succeeded once the rows commit, failed
     when the fetch, entity-set selection or writes raise), datasets/fields it creates or
     re-sees carry its id in first/last_seen_run_id, and the response reports it as
-    ``discovery_run_id``.
+    ``discovery_run_id``. After a dataset's fields are written, in the same transaction, a
+    field of that dataset this run did not find — one whose last_seen_run_id is set and
+    differs from this run's — loses its key mark and any delta_cursors rows going by it are
+    deleted, so the next load picks its date field anew; a field with no last_seen_run_id
+    (added by hand) is left as it is, as are datasets this run did not read.
 
     Raises LookupError if the source doesn't exist, DiscoveryError if it isn't discoverable,
     EntitySetsNotFound if a requested entity set is absent from the $metadata, and
@@ -267,6 +271,21 @@ def discover_source(source_id: str, entity_sets: list[str] | None = None) -> dic
                             ),
                         )
                         created_f += 1
+                # Fields this run did not find keep their row for lineage but lose the
+                # key mark, and cursors going by them are dropped so the next load
+                # picks a date field anew. Hand-added fields (no last_seen_run_id) and
+                # fields just written above (last_seen_run_id is this run's) are untouched.
+                cur.execute(
+                    "DELETE FROM delta_cursors WHERE cursor_field_id IN "
+                    "(SELECT id FROM discovered_fields WHERE dataset_id = %s "
+                    "AND last_seen_run_id IS NOT NULL AND last_seen_run_id <> %s)",
+                    (ds_id, run_id),
+                )
+                cur.execute(
+                    "UPDATE discovered_fields SET is_key = false WHERE dataset_id = %s "
+                    "AND last_seen_run_id IS NOT NULL AND last_seen_run_id <> %s AND is_key",
+                    (ds_id, run_id),
+                )
             store_links(cur, source_id, run_id, datasets)
     except Exception as exc:
         _mark_run_failed(run_id, exc)
