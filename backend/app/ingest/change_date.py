@@ -18,6 +18,10 @@ field whose name contains ``modified``, then ``updated``, then ``changed``,
 then ``created``, then the first date field), so callers that only need any
 date can still go on from one. Any other value, including a missing or
 unknown one, means the default ``change-date`` behaviour.
+
+``is_change_date(field)`` reports whether a single field satisfies the
+strict rule on its own: not a key, a type that holds a day, and a name of
+helper words around exactly one change word.
 """
 
 import os
@@ -144,6 +148,13 @@ def _strict_pick(fields: list) -> dict | None:
         )
     )
     return candidates[0][1]
+
+
+def is_change_date(field) -> bool:
+    """Whether *field* meets the strict change-date rule on its own."""
+    if not isinstance(field, dict):
+        return False
+    return _eligible(field) and _is_change_name(_normalized_name(field))
 
 
 def _fallback_pick(fields: list) -> dict | None:

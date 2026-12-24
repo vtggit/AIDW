@@ -277,6 +277,7 @@ def test_issue1207_freeform(client, admin_headers, user_headers, monkeypatch):
             ],
             "tiles": [],
             "last_load": None,
+            "loads_by": None,
         },
         {
             "id": "ov-ds-customers",
@@ -299,6 +300,7 @@ def test_issue1207_freeform(client, admin_headers, user_headers, monkeypatch):
                 "finished_at": "2026-12-04T10:02:00+00:00",
                 "error_detail": None,
             },
+            "loads_by": None,
         },
         {
             "id": "ov-ds-orders",
@@ -342,6 +344,7 @@ def test_issue1207_freeform(client, admin_headers, user_headers, monkeypatch):
                 "finished_at": "2026-12-05T22:05:30+00:00",
                 "error_detail": "upstream timeout",
             },
+            "loads_by": None,
         },
         {
             "id": "ov-ds-typed",
@@ -353,6 +356,7 @@ def test_issue1207_freeform(client, admin_headers, user_headers, monkeypatch):
             "pipelines": [],
             "tiles": [],
             "last_load": None,
+            "loads_by": None,
         },
     ]
 

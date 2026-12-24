@@ -70,6 +70,13 @@ class DatasetLastLoad(BaseModel):
     error_detail: str | None = None
 
 
+class DatasetLoadsBy(BaseModel):
+    """The field a load goes by for a dataset, in a dataset overview."""
+
+    name: str
+    change_date: bool
+
+
 class DatasetOverview(BaseModel):
     """Overview of one dataset: counts, pipelines, tiles and last load."""
 
@@ -80,6 +87,7 @@ class DatasetOverview(BaseModel):
     pipelines: list[DatasetPipeline] = Field(default_factory=list)
     tiles: list[DatasetTile] = Field(default_factory=list)
     last_load: DatasetLastLoad | None = None
+    loads_by: DatasetLoadsBy | None = None
     id: str
     name: str
 
