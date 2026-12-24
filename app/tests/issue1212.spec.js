@@ -243,7 +243,7 @@ test('issue1212 freeform', async ({ page }) => {
   await expect(card()).toHaveCount(1);
   await expect(card()).toHaveAttribute('role', 'group');
   await expect(card()).toHaveAttribute('aria-busy', 'true');
-  await expect(card().locator('#sequence-steps-heading')).toHaveText('Steps');
+  await expect(card().getByRole('heading', { name: 'Steps', exact: true })).toHaveCount(1);
   const labelledBy = await card().getAttribute('aria-labelledby');
   expect(labelledBy).toBeTruthy();
   expect(await page.locator('#' + labelledBy).textContent()).toBe('Steps');
@@ -292,10 +292,10 @@ test('issue1212 freeform', async ({ page }) => {
   expect(await picker().locator('option').evaluateAll((options) =>
     options.map((option) => ({ value: option.value, text: option.textContent })))).toEqual([
     { value: '', text: 'Choose a pipeline' },
-    { value: 'pipe-1', text: 'Extract' },
-    { value: 'pipe-2', text: MARKUP_NAME },
-    { value: 'pipe-3', text: 'Load' },
     { value: 'pipe-4', text: 'Audit' },
+    { value: 'pipe-1', text: 'Extract' },
+    { value: 'pipe-3', text: 'Load' },
+    { value: 'pipe-2', text: MARKUP_NAME },
   ]);
   // Focus lands on the first pressable button of the list.
   expect(await activeInfo()).toMatchObject({ testid: 'sequence-steps-down', ariaLabel: 'Move Daily extract down' });

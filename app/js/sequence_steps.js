@@ -133,6 +133,9 @@ const SequenceSteps = {
       if (name.trim() === '') continue;
       pipelines.push({ id: entry.id, name });
     }
+    // The picker lists the pipelines by name; GET /pipelines answers
+    // with the newest first.
+    pipelines.sort((a, b) => a.name.localeCompare(b.name));
     return pipelines;
   },
 
