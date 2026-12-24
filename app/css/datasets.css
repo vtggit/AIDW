@@ -215,6 +215,10 @@
     overflow-wrap: anywhere;
 }
 
+.dataset-group .dataset-loads-by {
+    margin-top: var(--space-2);
+}
+
 .dataset-pipeline-off {
     color: var(--color-ink-secondary);
 }

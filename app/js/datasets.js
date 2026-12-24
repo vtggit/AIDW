@@ -8,8 +8,11 @@
  * The answer is a bare array in server order.  The list shows one
  * button per dataset — name, row count, source and last load — and
  * the detail pane shows the chosen dataset's last load, the pipelines
- * that load it and the tiles that show it.  Filtering and searching
- * narrow the cached answer only; they never read again.
+ * that load it and the tiles that show it; under those pipelines it
+ * also shows, when the answer carries `loads_by` and a pipeline
+ * loads the dataset, a sentence saying how each load takes its rows.
+ * Filtering and searching narrow the cached answer only; they never
+ * read again.
  *
  * Every value from the answer is written as text, so a hostile name,
  * tile name or load reason renders literally.  A read that fails, or
@@ -568,7 +571,32 @@ const Datasets = {
             ul.appendChild(li);
         }
         group.appendChild(ul);
+        const sentence = this._loadsBySentence(dataset);
+        if (sentence !== null) {
+            const sentenceEl = document.createElement('p');
+            sentenceEl.className = 'dataset-loads-by';
+            sentenceEl.setAttribute('data-testid', 'dataset-loads-by');
+            sentenceEl.textContent = sentence;
+            group.appendChild(sentenceEl);
+        }
         return group;
+    },
+
+    /** The sentence under the pipeline list for `loads_by`, or null. */
+    _loadsBySentence(dataset) {
+        if (!dataset || typeof dataset !== 'object') return null;
+        const loadsBy = this._pick(dataset, ['loads_by']);
+        if (loadsBy === null) {
+            return 'Each load reads the whole dataset: its source names no date it last changed a row on.';
+        }
+        if (!loadsBy || typeof loadsBy !== 'object' || Array.isArray(loadsBy)) return null;
+        const name = this._pick(loadsBy, ['name']);
+        if (typeof name !== 'string' || name.trim() === '') return null;
+        if (loadsBy.change_date === true) {
+            return 'Each load reads the rows changed since the load before, by ' + name + '.';
+        }
+        return 'Each load goes by ' + name
+            + ', which is not the date its source last changed a row on: a change to an older row may not arrive.';
     },
 
     _tilesGroup(dataset) {
