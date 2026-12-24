@@ -18,13 +18,17 @@ class ProcessStepService:
     def get_process_step(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_process_step(self, payload: ProcessStepCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_process_step(
+        self, payload: ProcessStepCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_process_step(
-        self, entity_id: str, payload: ProcessStepUpdate
+        self, entity_id: str, payload: ProcessStepUpdate, actor: str | None = None
     ) -> dict | None:
-        return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+        return self.repository.update(
+            entity_id, payload.model_dump(exclude_unset=True), actor=actor
+        )
 
-    def delete_process_step(self, entity_id: str) -> bool:
-        return self.repository.delete(entity_id)
+    def delete_process_step(self, entity_id: str, actor: str | None = None) -> bool:
+        return self.repository.delete(entity_id, actor=actor)
