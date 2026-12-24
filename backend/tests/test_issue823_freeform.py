@@ -105,7 +105,7 @@ def test_issue823_freeform(client, admin_headers, monkeypatch, caplog):
     policy_id = created.json()["id"]
     run = retention_service.create_pending_sweep(policy_id)
 
-    def _boom(_run_id):
+    def _boom(_run_id, _actor=None):
         raise exc  # the real integrity error: its message names PII_VALUE
 
     monkeypatch.setattr(retention_service, "_do_sweep", _boom)

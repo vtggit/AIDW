@@ -37,6 +37,7 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 from app.governance.safe_error import safe_error_detail
 from app.retention.planner import plan_sweep
@@ -105,10 +106,12 @@ def create_pending_sweep(policy_id: str, trigger: str = "manual") -> dict:
     }
 
 
-def execute_sweep(run_id: str) -> dict | None:
+def execute_sweep(run_id: str, actor: str = "scheduler") -> dict | None:
     """Claim (pending -> running, atomic) and execute one sweep run. Returns the finished run
     body, or None when the run doesn't exist or was already claimed. A failure is recorded ON
-    the run (status=failed) — never raised past this function."""
+    the run (status=failed) — never raised past this function. When the sweep purges rows,
+    the audit row for the purge is recorded under `actor`, in the same transaction as the
+    DELETE."""
     now = datetime.now(timezone.utc)
     with get_cursor() as cur:
         cur.execute(
@@ -125,7 +128,7 @@ def execute_sweep(run_id: str) -> dict | None:
     # reading back degrades to a logged partial body — never a raised exception, never a 500
     # for a claimed run.
     try:
-        _do_sweep(run_id)
+        _do_sweep(run_id, actor)
     except Exception as exc:
         logger.exception("retention sweep %s failed", run_id)
         try:
@@ -166,7 +169,7 @@ def sweep_due_policies(interval_hours: int | None = None) -> list[dict]:
             pending = create_pending_sweep(policy_id, trigger="scheduled")
         except SweepError:
             continue  # deleted after the due query: skip it, keep sweeping the rest
-        done = execute_sweep(pending["id"])
+        done = execute_sweep(pending["id"], actor="scheduler")
         if done is not None:
             finished.append(done)
     return finished
@@ -339,13 +342,25 @@ def load_policy(policy_id: str) -> dict | None:
     return dict(row) if row is not None else None
 
 
-def _do_sweep(run_id: str) -> None:
+def _audit_detail(purged: int, cutoff: datetime, policy_name: str) -> str:
+    """The audit detail for a purge: the row count, the cutoff's UTC date and the policy name."""
+    noun = "row" if purged == 1 else "rows"
+    if cutoff.tzinfo is not None:
+        cutoff = cutoff.astimezone(timezone.utc)
+    return (
+        f"{purged} {noun} from before {cutoff.date().isoformat()}, policy {policy_name}"
+    )
+
+
+def _do_sweep(run_id: str, actor: str = "scheduler") -> None:
     """The sweep body: load the run's policy, judge it with the judgement the
     preview shares (plan_policy_sweep), count the rows the delta-live keep
     guard leaves (the two classes a load writes), DELETE the rest below the
     cutoff — and commit the count, the DELETE and the run's succeeded/counters
     record in ONE transaction, so a crash can never leave rows deleted without
-    the audit record that explains them.
+    the audit record that explains them. When the DELETE purges rows, the
+    delete audit row for `actor` is written on the same cursor, after the
+    run's succeeded record, in that same transaction.
     Fail-closed on every unsupported combination: a policy misconfiguration records the run
     failed with its fixed cause text and returns (the cause is on the row, issue #129); only
     the execution itself (the DELETE + its succeeded record) may raise, into execute_sweep's
@@ -353,7 +368,7 @@ def _do_sweep(run_id: str) -> None:
     now = datetime.now(timezone.utc)
     with get_cursor() as cur:
         cur.execute(
-            "SELECT p.table_class, p.action, p.scope, p.dataset_id, "
+            "SELECT p.name, p.table_class, p.action, p.scope, p.dataset_id, "
             "       p.retention_period_days, p.is_enabled "
             "FROM retention_runs r JOIN retention_policies p ON p.id = r.policy_id "
             "WHERE r.id = %s",
@@ -407,6 +422,15 @@ def _do_sweep(run_id: str) -> None:
         if cur.rowcount == 0:
             # reaped while the DELETE ran: the reaper's failed row wins, so roll the DELETE back with it
             raise SweepError("sweep run was reaped while the sweep was executing")
+        if purged > 0:
+            record_audit(
+                cur,
+                actor,
+                "delete",
+                table,
+                run_id,
+                detail=_audit_detail(purged, plan["cutoff"], policy["name"]),
+            )
 
 
 def _fail_precondition(run_id: str, detail: str) -> None:
