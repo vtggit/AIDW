@@ -478,7 +478,7 @@ test('issue1209 freeform', async ({ page }) => {
   expect(await page.locator('[data-testid="dataset-load"]').evaluate((el) => getComputedStyle(el).color)).toBe(riskRgb);
   answerNext(UPDATED);
   await expect(page.locator('[data-testid="dataset-row"]')).toHaveCount(35);
-  expect(await readRows()).toEqual(expectedRows(UPDATED));
+  await expect.poll(readRows).toEqual(expectedRows(UPDATED));
   await expect(page.locator('[data-testid="dataset-row"][data-id="ds-failed-1"]')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-testid="dataset-load"]')).toHaveText('Last load failed 2026-12-19 04:30 UTC');
 
@@ -498,7 +498,7 @@ test('issue1209 freeform', async ({ page }) => {
   await expect(page.locator('[data-testid="datasets"]')).toHaveAttribute('aria-busy', 'true');
   answerAt(secondPending, FRESH);
   await expect(page.locator('[data-testid="datasets"]')).not.toHaveAttribute('aria-busy');
-  expect(await readRows()).toEqual(expectedRows(FRESH));
+  await expect.poll(readRows).toEqual(expectedRows(FRESH));
 
   // ------------------------------------------------------------------
   // A chosen dataset that is gone leaves the pane.
