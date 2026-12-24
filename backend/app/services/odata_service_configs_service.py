@@ -21,13 +21,22 @@ class OdataServiceConfigService:
     def get_odata_service_config(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_odata_service_config(self, payload: OdataServiceConfigCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_odata_service_config(
+        self, payload: OdataServiceConfigCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_odata_service_config(
-        self, entity_id: str, payload: OdataServiceConfigUpdate
+        self,
+        entity_id: str,
+        payload: OdataServiceConfigUpdate,
+        actor: str | None = None,
     ) -> dict | None:
-        return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+        return self.repository.update(
+            entity_id, payload.model_dump(exclude_unset=True), actor=actor
+        )
 
-    def delete_odata_service_config(self, entity_id: str) -> bool:
-        return self.repository.delete(entity_id)
+    def delete_odata_service_config(
+        self, entity_id: str, actor: str | None = None
+    ) -> bool:
+        return self.repository.delete(entity_id, actor=actor)

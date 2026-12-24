@@ -38,10 +38,10 @@ def list_odata_service_configs(
 )
 def create_odata_service_config(
     payload: OdataServiceConfigCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: OdataServiceConfigService = Depends(get_service),
 ):
-    return service.create_odata_service_config(payload)
+    return service.create_odata_service_config(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=OdataServiceConfigResponse)
@@ -63,10 +63,12 @@ def get_odata_service_config(
 def update_odata_service_config(
     entity_id: str,
     payload: OdataServiceConfigUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: OdataServiceConfigService = Depends(get_service),
 ):
-    entity = service.update_odata_service_config(entity_id, payload)
+    entity = service.update_odata_service_config(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -78,10 +80,12 @@ def update_odata_service_config(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_odata_service_config(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: OdataServiceConfigService = Depends(get_service),
 ):
-    if not service.delete_odata_service_config(entity_id):
+    if not service.delete_odata_service_config(
+        entity_id, actor=user.username or user.sub
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"OdataServiceConfig '{entity_id}' not found.",
