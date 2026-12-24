@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api", tags=["retention-sweeps"])
 @router.post("/retention-policies/{policy_id}/sweep")
 def sweep_policy(
     policy_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     """Run one retention sweep for the policy now. Destructive by design (purge policies DELETE
     below the cutoff) — admin only."""
@@ -48,7 +48,7 @@ def sweep_policy(
         run = create_pending_sweep(policy_id, trigger="manual")
     except SweepError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    finished = execute_sweep(run["id"])
+    finished = execute_sweep(run["id"], actor=user.username or user.sub)
     if finished is None:  # claimed by a concurrent executor between enqueue and execute
         raise HTTPException(
             status_code=409, detail="run {} already claimed".format(run["id"])
