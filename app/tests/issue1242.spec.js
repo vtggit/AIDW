@@ -97,6 +97,7 @@ test('issue1242 freeform', async ({ page }) => {
       const run = makeRun('run-layout-' + (i + 1), 'seq-layout', 'Layout run ' + (i + 1), 'completed');
       if (i === 0) { run.name = 'run-1111'; run.triggered_by = 'schedule'; }
       if (i === 1) { run.name = 'run-2222'; }
+      if (i === 2) { run.name = 'run-3333b'; }
       return run;
     }),
   };
@@ -116,6 +117,7 @@ test('issue1242 freeform', async ({ page }) => {
   let sequenceCreateRefusal = null;
   let runCreateRefusal = null;
   let executeRefusal = null;
+  let listRunOnCreate = false;
   const pollRefusals = new Map();
   let createdSeqNumber = 0;
   let createdRunNumber = 0;
@@ -167,7 +169,14 @@ test('issue1242 freeform', async ({ page }) => {
     if (method === 'GET' && bpmnMatch) return fulfill(json(200, bpmnFor(decodeURIComponent(bpmnMatch[1]))));
     if (method === 'GET' && url.pathname === '/api/sequence-runs') {
       const wanted = url.searchParams.get('sequence_id');
-      return fulfill(json(200, runsBySeq[wanted] || []));
+      // As the API answers it, the list carries no steps: they come only
+      // with a run read by its id.
+      const listed = (runsBySeq[wanted] || []).map((run) => {
+        const copy = Object.assign({}, run);
+        delete copy.steps;
+        return copy;
+      });
+      return fulfill(json(200, listed));
     }
     if (method === 'POST' && url.pathname === '/api/load-sequences') {
       const body = JSON.parse(request.postData() || '{}');
@@ -213,6 +222,7 @@ test('issue1242 freeform', async ({ page }) => {
         finished_at: null,
       };
       runDetails.set(run.id, run);
+      if (listRunOnCreate && runsBySeq[body.sequence_id]) runsBySeq[body.sequence_id].unshift(run);
       return fulfill(json(201, run));
     }
     const executeMatch = url.pathname.match(/^\/api\/sequence-runs\/([^/]+)\/execute$/);
@@ -283,6 +293,30 @@ test('issue1242 freeform', async ({ page }) => {
   const createBtn = page.locator('[data-testid="sequence-create"]');
   const executeBtn = page.locator('[data-testid="sequence-execute"]');
   const runsBlock = page.locator('[data-testid="sequence-runs"]');
+  // Right below the heading's line: below the heading and "Execute", and
+  // above the steps and the history.  null while a part is missing.
+  const standsBelowHeadingLine = (testId) => page.evaluate((id) => {
+    const block = document.querySelector('[data-testid="sequence-runs"]');
+    const heading = block && block.querySelector('[data-testid="runs-heading"]');
+    const line = block && block.querySelector('[data-testid="' + id + '"]');
+    if (!heading || !line) return null;
+    const execute = block.querySelector('[data-testid="sequence-execute"]');
+    const lineBottom = Math.max(heading.getBoundingClientRect().bottom,
+      execute ? execute.getBoundingClientRect().bottom : 0);
+    const tops = Array.from(block.querySelectorAll(
+      '[data-testid="run-step-row"], [data-testid="runs-region"], [data-testid="runs-empty"]'))
+      .map((el) => el.getBoundingClientRect().top);
+    const box = line.getBoundingClientRect();
+    return box.top >= lineBottom - 1 && (tops.length === 0 || box.bottom <= Math.min(...tops) + 1);
+  }, testId);
+  const stepsSaid = () => page.evaluate(() => {
+    const block = document.querySelector('[data-testid="sequence-runs"]');
+    if (!block) return null;
+    const copy = block.cloneNode(true);
+    copy.querySelectorAll('[data-testid="runs-heading"], [data-testid="sequence-execute"], '
+      + '[data-testid="runs-region"], [data-testid="runs-empty"]').forEach((el) => el.remove());
+    return copy.textContent.replace(/\s+/g, ' ').trim();
+  });
 
   await page.goto('/studio.html?panel=sequences#access_token=' + encodeURIComponent(ADMIN_JWT) + '&state=' + BOOT_STATE);
   await expect(page.locator('#auth-status'), 'signed in as the admin').toContainText('Signed in · admin');
@@ -471,6 +505,12 @@ test('issue1242 freeform', async ({ page }) => {
   await executeBtn.click();
   await expect.poll(() => executeStarts.length, 'the start is out').toBe(startsBeforeHeld + 1);
   const heldRunId = executeStarts[executeStarts.length - 1];
+  await expect(executeBtn, 'Execute is aria-disabled while its start is out').toHaveAttribute('aria-disabled', 'true');
+  expect(await executeBtn.evaluate((el) => getComputedStyle(el).opacity), 'Execute is drawn at half opacity while its start is out').toBe('0.5');
+  const runCreatesWhileOut = runCreates.length;
+  await executeBtn.click({ force: true });
+  await settle(100);
+  expect(runCreates.length, 'a press while the start is out starts nothing').toBe(runCreatesWhileOut);
   await row('seq-beta').click();
   await expect(runRows, 'beta shows only its own run').toHaveCount(1);
   await releaseHeld();
@@ -494,26 +534,49 @@ test('issue1242 freeform', async ({ page }) => {
     .toHaveText('Could not start a run. Already executing.');
   await expect(runsBlock.locator('[data-testid="runs-error"]'), 'the refusal is an alert')
     .toHaveAttribute('role', 'alert');
-  const errorBelowHeading = await page.evaluate(() => {
-    const heading = document.querySelector('[data-testid="runs-heading"]').getBoundingClientRect();
-    const error = document.querySelector('[data-testid="sequence-runs"] [data-testid="runs-error"]').getBoundingClientRect();
-    return error.top >= heading.bottom - 1;
-  });
-  expect(errorBelowHeading, 'the refusal stands right below the heading line').toBe(true);
+  expect(await standsBelowHeadingLine('runs-error'), 'the refusal stands right below the heading line, above the steps and the history').toBe(true);
   await expect(executeBtn, 'the button works again after the refusal').not.toHaveAttribute('aria-disabled');
   executeRefusal = { status: 500, body: { message: 'Boom' } };
   await executeBtn.click();
   await expect(runsBlock.locator('[data-testid="runs-error"]'), 'a 5xx without detail uses the HTTP wording')
     .toHaveText('Could not start a run. Request failed (HTTP 500).');
   const pollsBeforeRefusalTick = pollCount(goingRunId);
+  // The earlier run's answer brings a new step, so the block is drawn again.
+  runDetails.get(goingRunId).steps = [{ label: 'Extract', status: 'success' }, { label: 'Load', status: 'running' }];
   await tick(2000);
   expect(pollCount(goingRunId), 'the earlier run is still followed after the refusals')
     .toBeGreaterThan(pollsBeforeRefusalTick);
+  await expect(runsBlock.locator('[data-testid="run-step-row"]'), 'the new step of the earlier run is drawn')
+    .toHaveText(['Extract', 'Load']);
+  await expect(runsBlock.locator('[data-testid="runs-error"]'), 'the refusal line stays while the block is drawn again')
+    .toHaveText('Could not start a run. Request failed (HTTP 500).');
+  expect(await standsBelowHeadingLine('runs-error'), 'the refusal line still stands right below the heading line').toBe(true);
   await executeBtn.click();
   await expect(runsBlock.locator('[data-testid="runs-error"]'), 'a later start clears the refusal line').toHaveCount(0);
 
+  // A re-read that already lists the run while its start is out: the run
+  // that was started is listed once, and first.
+  await expect(executeBtn, 'the last start is done').not.toHaveAttribute('aria-disabled');
+  listRunOnCreate = true;
+  holdNextExecute = true;
+  const startsBeforeReread = executeStarts.length;
+  await executeBtn.click();
+  await expect.poll(() => executeStarts.length, 'the start is out').toBe(startsBeforeReread + 1);
+  listRunOnCreate = false;
+  const rereadRunId = executeStarts[executeStarts.length - 1];
+  const rereadRows = runsBlock.locator('[data-testid="run-row"][data-id="' + rereadRunId + '"]');
+  await row('seq-alpha').click();
+  await expect(rereadRows, 'the re-read lists the run').toHaveCount(1);
+  await releaseHeld();
+  await expect(runsBlock.locator('[data-testid="run-step-row"]'), 'the started run shows its step').toHaveText('Extract');
+  await expect(runRows.first(), 'the started run comes first').toHaveAttribute('data-id', rereadRunId);
+  await expect(rereadRows, 'the started run is listed once').toHaveCount(1);
+
   // ---- Following: two at once, schedule and never-started ------------
   pollRequests.length = 0;
+  // The steps of the newest followed run are asked for at once. The answer
+  // is held: until it comes, nothing is said of them.
+  holdNextRunDetailFor = 'run-follow-sched';
   await row('seq-follow').click();
   await expect(runRows, 'four runs are listed').toHaveCount(4);
   await expect(runsBlock.locator('[data-testid="run-row"][data-id="run-follow-sched"] [data-testid="run-name"]'), 'a schedule run reads By schedule').toHaveText('By schedule');
@@ -522,6 +585,9 @@ test('issue1242 freeform', async ({ page }) => {
   await expect.poll(() => pollCount('run-follow-sched'), 'the first followed run is asked for at once').toBe(1);
   expect(pollCount('run-follow-hand'), 'only the steps run is asked for at once').toBe(0);
   expect(pollCount('run-follow-lost'), 'the run below the first finished one is not asked for').toBe(0);
+  await settle(250);
+  expect(await stepsSaid(), 'until the answer comes nothing is said of the steps').toBe('');
+  await releaseHeld();
   await expect(runsBlock.locator('[data-testid="run-step-row"]'), 'the steps run shows its steps').toHaveText('Extract');
   const ageBefore = await runsBlock.locator('[data-testid="run-age"]').first().textContent();
   await tick(2000);
@@ -583,11 +649,17 @@ test('issue1242 freeform', async ({ page }) => {
   pollRefusals.set('run-follow-sched', [{ status: 500, body: { detail: 'Poll boom' } }]);
   await tick(2000);
   await expect(runsBlock.locator('[data-testid="runs-load-error"]'), 'the refused poll shows its note').toBeVisible();
+  expect(await standsBelowHeadingLine('runs-load-error'), 'the note stands right below the heading line, above the steps and the history').toBe(true);
   const handPollsAtFailure = pollCount('run-follow-hand');
   const schedPollsAtFailure = pollCount('run-follow-sched');
+  // The healthy run's answer changes, so the block is drawn again.
+  followHand.status = 'running';
   await tick(2000);
   expect(pollCount('run-follow-hand'), 'the healthy followed run keeps being polled').toBeGreaterThan(handPollsAtFailure);
   expect(pollCount('run-follow-sched'), 'the failed run waits for its Retry').toBe(schedPollsAtFailure);
+  await expect(runsBlock.locator('[data-testid="run-row"][data-id="run-follow-hand"] [data-testid="run-status"]'), 'the healthy run\'s answer is drawn')
+    .toHaveText('running');
+  await expect(runsBlock.locator('[data-testid="runs-load-error"]'), 'the note stays while the block is drawn again').toBeVisible();
   await runsBlock.locator('[data-testid="runs-retry"]').click();
   await expect.poll(() => pollCount('run-follow-sched'), 'Retry asks at once').toBe(schedPollsAtFailure + 1);
   await expect(runsBlock.locator('[data-testid="runs-load-error"]'), 'the note is gone after Retry').toHaveCount(0);
@@ -628,11 +700,30 @@ test('issue1242 freeform', async ({ page }) => {
   expect(await page.locator('[data-testid="runs-region"]').evaluate((el) => el.scrollTop), 'the region keeps its scroll').toBe(regionBefore);
   await expect(page.locator('[data-testid="runs-region"]'), 'the keyboard stays on the region').toBeFocused();
 
+  // An answer that changes nothing else still moves the age on.
+  const schedAge = runsBlock.locator('[data-testid="run-row"][data-id="run-follow-sched"] [data-testid="run-age"]');
+  const ageBeforeQuiet = await schedAge.textContent();
+  await tick(2000);
+  expect(await schedAge.textContent(), 'the age goes on with an answer that changes nothing else').not.toBe(ageBeforeQuiet);
+
   // Another sequence stops the following.
   const followPollsBeforeSwitch = pollRequests.filter((id) => id.startsWith('run-follow-')).length;
   await row('seq-beta').click();
   await tick(2000);
   expect(pollRequests.filter((id) => id.startsWith('run-follow-')).length, 'no following after another sequence is chosen').toBe(followPollsBeforeSwitch);
+
+  // ---- A sequence without steps: a line below its flow says so -------
+  flows['seq-created-1'] = [];
+  await row('seq-created-1').click();
+  await expect(page.locator('[data-testid="sequence-detail"] [data-testid="flow-empty"]'), 'a sequence without steps says so')
+    .toHaveText('This sequence has no steps yet.');
+  expect(await page.evaluate(() => {
+    const detail = document.querySelector('[data-testid="sequence-detail"]');
+    const empty = detail && detail.querySelector('[data-testid="flow-empty"]');
+    const end = detail && detail.querySelector('[data-testid="flow-end"]');
+    if (!empty || !end) return null;
+    return empty.getBoundingClientRect().top >= end.getBoundingClientRect().bottom - 1;
+  }), 'the line stands below the flow').toBe(true);
 
   // ---- Layout: flow, heading line, step words, no sideways scroll ----
   const layoutInfo = () => page.evaluate(() => {
@@ -712,6 +803,25 @@ test('issue1242 freeform', async ({ page }) => {
       regionScrollsOnly: !region || region.scrollWidth >= region.clientWidth,
     };
   });
+  // The words of who started a run, each with the number of lines it takes.
+  const runNameLines = () => page.evaluate(() => {
+    const out = [];
+    for (const id of ['run-layout-1', 'run-layout-2']) {
+      const cell = document.querySelector('[data-testid="sequence-runs"] [data-testid="run-row"][data-id="' + id + '"] [data-testid="run-name"]');
+      if (!cell) return null;
+      const tops = [];
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        if (!walker.currentNode.data.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(walker.currentNode);
+        for (const rect of range.getClientRects()) if (rect.width > 0) tops.push(rect.top);
+      }
+      tops.sort((a, b) => a - b);
+      out.push([cell.textContent.trim(), tops.filter((top, k) => k === 0 || top - tops[k - 1] > 4).length]);
+    }
+    return out;
+  });
   for (const size of [
     { width: 1440, height: 900 }, { width: 1366, height: 650 }, { width: 1280, height: 720 },
     { width: 1024, height: 768 }, { width: 390, height: 844 }, { width: 320, height: 640 },
@@ -728,6 +838,11 @@ test('issue1242 freeform', async ({ page }) => {
     await row('seq-layout').click();
     await expect(page.locator('[data-testid="sequence-detail"] [data-testid="flow-step"]'), 'seven steps at ' + size.width + 'px').toHaveCount(7);
     await expect(runRows, 'forty runs at ' + size.width + 'px').toHaveCount(40);
+    await expect(runsBlock.locator('[data-testid="run-row"][data-id="run-layout-3"] [data-testid="run-name"]'), 'a name of run- and more than digits stands as it is')
+      .toHaveText('run-3333b');
+    let nameLines = null;
+    await expect.poll(async () => { nameLines = await runNameLines(); return nameLines !== null; }, 'who started a run is readable at ' + size.width + 'px').toBe(true);
+    expect(nameLines, '"By schedule" and "By hand" each stand in one line at ' + size.width + 'px').toEqual([['By schedule', 1], ['By hand', 1]]);
     await expect(page.locator('[data-testid="flow-empty"]'), 'no empty-flow line with steps').toHaveCount(0);
     await page.evaluate(() => {
       const pane = document.querySelector('[data-testid="seq-detail-pane"]');
