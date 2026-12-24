@@ -564,3 +564,22 @@ def test_issue1216_freeform(client, admin_headers, user_headers):
     by_id = {entry["id"]: entry for entry in overview.json()}
     assert hand_item_id in {tile["id"] for tile in by_id[orders]["tiles"]}
     assert hand_item_id not in {tile["id"] for tile in by_id[customers]["tiles"]}
+
+    # A dataset and its link that no discovery has seen (no run): the link
+    # is not listed, and a tile of that dataset is offered no link.
+    unseen = _make_dataset("Unseen", None)
+    _make_field(unseen, "CustomerID", "Edm.String", True, 0)
+    _make_link("customer", unseen, customers, ["CustomerID"], ["CustomerID"], None)
+    resp = client.get(f"/api/datasets/{unseen}/links", headers=user_headers)
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == []
+    unseen_suggestion_id = _rid()
+    _exec(
+        "INSERT INTO suggestions (id, name, dataset_id, title, item_type, aggregation) "
+        "VALUES (%s, %s, %s, %s, %s, %s)",
+        (unseen_suggestion_id, "Unseen", unseen, "Unseen", "kpi", "count"),
+    )
+    unseen_item_id = _make_item(
+        "Unseen", "kpi", "count", source_suggestion_id=unseen_suggestion_id
+    )
+    assert chart(unseen_item_id, user_headers)["links"] == []
