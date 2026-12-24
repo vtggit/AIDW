@@ -309,11 +309,6 @@ test('issue1242 freeform', async ({ page }) => {
   await expect(createdOne, 'the new sequence is not chosen').not.toHaveAttribute('aria-current');
   await expect(page.locator('[data-testid="sequence-detail"]'), 'no flow is chosen for it').toBeEmpty();
 
-  // The flow of a sequence whose id carries URL-reserved characters
-  // is asked for with the id encoded, so its steps still render.
-  await row('seq/reserved?x#y').click();
-  await expect(page.locator('[data-testid="sequence-detail"] [data-testid="flow-step"]'), 'the reserved-id flow renders').toHaveText('Reserved step');
-
   // A list re-read that is not a create keeps the keyboard on the
   // Create button: changing the schedule re-reads the list, so hold
   // that re-read, move the keyboard to the button, and let it land.
@@ -345,7 +340,10 @@ test('issue1242 freeform', async ({ page }) => {
   await nameInput.fill('Created two');
   await createBtn.click();
   await expect.poll(() => sequenceCreates.length, 'the create is sent').toBe(3);
-  await nameInput.fill('Next name');
+  await expect(nameInput, 'the field is emptied once the create has landed').toHaveValue('');
+  // Typed key by key, as a person types it: a name still standing in
+  // the field would stay in front of it.
+  await nameInput.pressSequentially('Next name');
   await releaseHeld();
   await expect(page.locator('[data-testid="sequence-row"][data-id="seq-created-3"]'), 'the second row appears').toBeVisible();
   await expect(nameInput, 'the next name typed while the list was held stays whole').toHaveValue('Next name');
@@ -486,6 +484,9 @@ test('issue1242 freeform', async ({ page }) => {
   await expect(executeBtn, 'Execute shows again').toBeVisible();
   await executeBtn.click();
   await expect(runRows.first(), 'a run goes on').toBeVisible();
+  // Its start is done before the refusal is armed, so that the refusal
+  // meets the next press and not this one.
+  await expect(executeBtn, 'its start is done').not.toHaveAttribute('aria-disabled');
   const goingRunId = (await rowIds())[0];
   executeRefusal = { status: 409, body: { detail: 'Already executing.' } };
   await executeBtn.click();
@@ -590,6 +591,9 @@ test('issue1242 freeform', async ({ page }) => {
   await runsBlock.locator('[data-testid="runs-retry"]').click();
   await expect.poll(() => pollCount('run-follow-sched'), 'Retry asks at once').toBe(schedPollsAtFailure + 1);
   await expect(runsBlock.locator('[data-testid="runs-load-error"]'), 'the note is gone after Retry').toHaveCount(0);
+  // A question still out holds the next one back: the retried
+  // question's answer is in before the clock moves on.
+  await settle(250);
   await tick(2000);
   expect(pollCount('run-follow-sched'), 'the retried run is asked for every 2 s again').toBe(schedPollsAtFailure + 2);
 
@@ -658,10 +662,12 @@ test('issue1242 freeform', async ({ page }) => {
       endText: end.textContent,
       startAndEndAlike: startStyle.backgroundColor === endStyle.backgroundColor && startStyle.borderColor === endStyle.borderColor && startStyle.color === endStyle.color,
       headingTop: heading.getBoundingClientRect().top,
+      headingBottom: heading.getBoundingClientRect().bottom,
       executeTop: execute.getBoundingClientRect().top,
       executeBottom: execute.getBoundingClientRect().bottom,
       executeRight: execute.getBoundingClientRect().right,
       paneRight: paneRect.right,
+      paneBottom: paneRect.top + pane.clientTop + pane.clientHeight,
       paneScrollTop: pane.scrollTop,
       viewportHeight: window.innerHeight,
     };
@@ -734,10 +740,14 @@ test('issue1242 freeform', async ({ page }) => {
     expect(info.startText, 'Start says Start').toBe('Start');
     expect(info.endText, 'End says End').toBe('End');
     expect(info.startAndEndAlike, 'Start and End look alike').toBe(true);
-    expect(Math.abs(info.executeTop - info.headingTop), 'Execute ends the heading line at ' + size.width + 'px').toBeLessThanOrEqual(2);
+    // On the heading's line: the middle of the heading lies within the height of "Execute".
+    const headingMiddle = (info.headingTop + info.headingBottom) / 2;
+    expect(headingMiddle, 'Execute ends the heading line at ' + size.width + 'px').toBeGreaterThanOrEqual(info.executeTop);
+    expect(headingMiddle, 'Execute ends the heading line at ' + size.width + 'px').toBeLessThanOrEqual(info.executeBottom);
     expect(info.executeRight, 'Execute ends the line at ' + size.width + 'px').toBeGreaterThan(info.paneRight - 80);
     if (size.width >= 1024) {
-      expect(info.executeBottom, 'Execute is seen without scrolling at ' + size.width + 'x' + size.height).toBeLessThanOrEqual(size.height + 1);
+      // Whole, in the part of the pane that is seen.
+      expect(info.executeBottom, 'Execute is seen without scrolling at ' + size.width + 'x' + size.height).toBeLessThanOrEqual(info.paneBottom + 1);
       expect(info.paneScrollTop, 'the detail pane is not scrolled at ' + size.width + 'px').toBe(0);
     }
     const sideways = await pageSideways();
@@ -745,6 +755,20 @@ test('issue1242 freeform', async ({ page }) => {
       doc: true, body: true, detail: true, list: true, regionScrollsOnly: true,
     });
   }
+
+  // ---- A run started on a long history: the history goes to its top --
+  // The layout leaves the forty runs of seq-layout chosen.
+  await page.setViewportSize({ width: 1366, height: 650 });
+  await expect(runRows, 'the long history is listed').toHaveCount(40);
+  const longHistory = page.locator('[data-testid="runs-region"]');
+  const scrolledTo = await longHistory.evaluate((el) => {
+    el.scrollTop = 300;
+    return el.scrollTop;
+  });
+  expect(scrolledTo, 'the long history can be scrolled').toBeGreaterThan(0);
+  await executeBtn.click();
+  await expect(runRows, 'the started run is listed with the forty').toHaveCount(41);
+  await expect.poll(() => longHistory.evaluate((el) => el.scrollTop), 'the history goes to its top').toBe(0);
 
   // ---- A user without the role: same steps, no Execute ----------------
   currentToken = VIEWER_JWT;

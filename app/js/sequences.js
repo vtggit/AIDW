@@ -182,8 +182,10 @@ const Sequences = {
   _commitList(rowsEl, headEl, data, createInfo) {
     // The head and the rows are about to be replaced: remember what a
     // person had typed and where the keyboard was, so a re-read does
-    // not lose either.  A successful create clears the field only
-    // when it still holds the name that was sent; a newer name typed
+    // not lose either.  A successful create has emptied the field
+    // already when it still held the name that was sent, so a field
+    // that is empty, or still holds that name, means nobody went on
+    // and the new row takes the keyboard.  A newer name typed
     // meanwhile stays, with the keyboard.
     const oldInput = headEl ? headEl.querySelector('[data-testid="sequence-name-input"]') : null;
     const oldInputValue = oldInput ? oldInput.value : null;
@@ -214,7 +216,8 @@ const Sequences = {
     const newInput = headEl ? headEl.querySelector('[data-testid="sequence-name-input"]') : null;
     if (newInput && oldInputValue !== null) {
       const sentName = createInfo && typeof createInfo.name === 'string' ? createInfo.name : null;
-      if (sentName !== null && oldInputValue.trim() === sentName) {
+      const nobodyWentOn = oldInputValue === '' || oldInputValue.trim() === sentName;
+      if (sentName !== null && nobodyWentOn) {
         newInput.value = '';
         if ((inputHadFocus || buttonHadFocus) && activeRowId === null) {
           let targetRow = null;
@@ -651,6 +654,11 @@ const Sequences = {
       const createInfo = { name, id: createdId };
       pendingCreate = createInfo;
       this._clearCreateError(headEl);
+      // The create has landed: the field is emptied now, unless another
+      // name stands in it by then, so the next name can be typed while
+      // the list is read again.
+      const field = listPane.querySelector('[data-testid="sequence-name-input"]');
+      if (field && field.value.trim() === name) field.value = '';
       // The create itself is done: the button works again while the
       // re-read is out, so a second create can go out before the
       // first re-read answers.  The re-read carries its own create

@@ -735,6 +735,10 @@ const SequenceRuns = {
         updateStepsForRun(finalRun);
         updateHistory([finalRun].concat(
           shownRuns.filter((r) => r && String(r.id) !== String(finalRun.id))));
+        // The run that was started comes first, so the history goes to
+        // its top, where that run stands.
+        const region = container.querySelector('[data-testid="runs-region"]');
+        if (region) region.scrollTop = 0;
         runsOnScreenId = id;
         if (!this.isTerminal(this._effectiveStatus(finalRun.status))) {
           startFollowingRun(finalRun.id);
