@@ -1,4 +1,4 @@
-"""Removing a pipeline or a source.
+"""Removing a pipeline, a source or a dataset.
 
 A pipeline removal is refused while a load sequence still loads the
 pipeline or one of its runs is still loading; otherwise the pipeline,
@@ -12,6 +12,11 @@ it with it, in one transaction: a connection, credential, test or
 discovery run belongs to no other source, and a dataset's fields,
 profiles, flags and retention policies, and the suggestions made for
 it, mean nothing once the dataset itself is gone.
+
+A dataset removal is refused while an erasure concerns it or a
+pipeline loads it or a tile shows it. Otherwise the dataset takes
+its suggestions and their fields, and its loaded rows, with it in
+one transaction, while its source stays for the next discovery.
 """
 
 import uuid
@@ -97,6 +102,82 @@ def _record_delete_audit(
     )
 
 
+def _erasure_datasets(cur, dataset_ids: list[str]) -> list[str]:
+    """The names of the datasets in *dataset_ids* an erasure concerns.
+
+    An erasure concerns a dataset when a done erasure in
+    ``suppression_entries`` or a requested one in ``deletion_requests``
+    names it.
+    """
+    if not dataset_ids:
+        return []
+    cur.execute(
+        "SELECT DISTINCT d.id, d.name FROM datasets d "
+        "WHERE d.id = ANY(%s) AND ("
+        "EXISTS (SELECT 1 FROM suppression_entries se "
+        "WHERE se.dataset_id = d.id) OR "
+        "EXISTS (SELECT 1 FROM deletion_requests dr "
+        "WHERE dr.dataset_id = d.id))",
+        (dataset_ids,),
+    )
+    return sorted(row["name"] for row in cur.fetchall())
+
+
+def _pipelines_and_tiles(cur, dataset_ids: list[str]) -> tuple[list[str], list[str]]:
+    """The pipeline and tile names using any dataset in *dataset_ids*.
+
+    A tile shows a dataset by one of its suggestions or by one of
+    its fields bound to the tile. The two lists are returned in the
+    order found, pipelines first.
+    """
+    if not dataset_ids:
+        return [], []
+    cur.execute(
+        "SELECT p.name FROM pipelines p WHERE p.dataset_id = ANY(%s)",
+        (dataset_ids,),
+    )
+    pipeline_names = [row["name"] for row in cur.fetchall()]
+    cur.execute(
+        "SELECT di.id, COALESCE(NULLIF(di.title, ''), di.name) "
+        "AS display_name FROM dashboard_items di "
+        "WHERE di.source_suggestion_id IN ("
+        "SELECT s.id FROM suggestions s "
+        "WHERE s.dataset_id = ANY(%s)) OR EXISTS ("
+        "SELECT 1 FROM dashboard_item_fields dif "
+        "JOIN discovered_fields df "
+        "ON df.id = dif.discovered_field_id "
+        "WHERE dif.dashboard_item_id = di.id "
+        "AND df.dataset_id = ANY(%s)) "
+        "GROUP BY di.id, di.title, di.name",
+        (dataset_ids, dataset_ids),
+    )
+    tile_names = [row["display_name"] for row in cur.fetchall()]
+    return pipeline_names, tile_names
+
+
+def _delete_suggestions(cur, dataset_ids: list[str]) -> None:
+    """Delete the suggestions made for the datasets in *dataset_ids*.
+
+    Their suggestion fields go first, including a field bound to one
+    of the datasets' fields even when its suggestion belongs to
+    another dataset.
+    """
+    if not dataset_ids:
+        return
+    cur.execute(
+        "DELETE FROM suggestion_fields WHERE suggestion_id IN ("
+        "SELECT s.id FROM suggestions s "
+        "WHERE s.dataset_id = ANY(%s)) OR discovered_field_id IN ("
+        "SELECT df.id FROM discovered_fields df "
+        "WHERE df.dataset_id = ANY(%s))",
+        (dataset_ids, dataset_ids),
+    )
+    cur.execute(
+        "DELETE FROM suggestions WHERE dataset_id = ANY(%s)",
+        (dataset_ids,),
+    )
+
+
 def remove_pipeline(pipeline_id: str, actor: str | None = None) -> bool:
     """Remove one pipeline, returning False when there is no such pipeline.
 
@@ -160,6 +241,81 @@ def remove_pipeline(pipeline_id: str, actor: str | None = None) -> bool:
         return True
 
 
+def remove_dataset(dataset_id: str, actor: str | None = None) -> bool:
+    """Remove one dataset, returning False when there is no such dataset.
+
+    The dataset row is locked first. An erasure concerning it, done
+    or only asked for, raises :class:`InUseError` and changes
+    nothing: an erasure's key_hash folds in the dataset's id, so
+    without its record the erased subject would be loaded again
+    under a fresh dataset. A pipeline that loads it or a tile that
+    shows it likewise raises :class:`InUseError` and changes
+    nothing.
+
+    Otherwise the dataset, its suggestions and their fields, and
+    its rows in ``ingested_records`` and ``ingested_payloads`` go
+    in one transaction, and the audit entry naming the dataset and
+    its loaded payload rows goes with them. Its fields, profiles,
+    flags and retention policies go by the schema's cascades. The
+    source stays, so its next discovery finds the dataset again,
+    without rows.
+    """
+    if not dataset_id or "\x00" in dataset_id:
+        return False
+    with get_cursor() as cur:
+        cur.execute(
+            "SELECT id, name FROM datasets WHERE id = %s FOR UPDATE",
+            (dataset_id,),
+        )
+        dataset = cur.fetchone()
+        if dataset is None:
+            return False
+        erasure_names = _erasure_datasets(cur, [dataset_id])
+        if erasure_names:
+            raise InUseError(
+                f"Dataset '{dataset['name']}' cannot be removed: an "
+                "erasure concerns it, and without its record the "
+                "erased subject would be loaded again.",
+                erasures=erasure_names,
+            )
+        pipeline_names, tile_names = _pipelines_and_tiles(cur, [dataset_id])
+        if pipeline_names or tile_names:
+            parts = []
+            if pipeline_names:
+                parts.append(_counted(pipeline_names, "pipeline", "pipelines"))
+            if tile_names:
+                parts.append(_counted(tile_names, "tile", "tiles"))
+            raise InUseError(
+                f"Dataset '{dataset['name']}' is in use: "
+                f"{', '.join(parts)}. Remove those first.",
+                pipelines=pipeline_names,
+                tiles=tile_names,
+            )
+        cur.execute(
+            "SELECT COUNT(*) AS n FROM ingested_payloads WHERE dataset_id = %s",
+            (dataset_id,),
+        )
+        loaded_rows = cur.fetchone()["n"]
+        _delete_suggestions(cur, [dataset_id])
+        cur.execute(
+            "DELETE FROM ingested_records WHERE dataset_id = %s",
+            (dataset_id,),
+        )
+        cur.execute(
+            "DELETE FROM ingested_payloads WHERE dataset_id = %s",
+            (dataset_id,),
+        )
+        cur.execute("DELETE FROM datasets WHERE id = %s", (dataset_id,))
+        _record_delete_audit(
+            cur,
+            actor,
+            "datasets",
+            dataset_id,
+            f"{dataset['name']}, loaded rows: {loaded_rows}",
+        )
+        return True
+
+
 def remove_source(source_id: str, actor: str | None = None) -> bool:
     """Remove one source, returning False when there is no such source.
 
@@ -210,16 +366,7 @@ def remove_source(source_id: str, actor: str | None = None) -> bool:
         credentials = cur.fetchall()
 
         if dataset_ids:
-            cur.execute(
-                "SELECT DISTINCT d.id, d.name FROM datasets d "
-                "WHERE d.id = ANY(%s) AND ("
-                "EXISTS (SELECT 1 FROM suppression_entries se "
-                "WHERE se.dataset_id = d.id) OR "
-                "EXISTS (SELECT 1 FROM deletion_requests dr "
-                "WHERE dr.dataset_id = d.id))",
-                (dataset_ids,),
-            )
-            erasure_names = sorted(row["name"] for row in cur.fetchall())
+            erasure_names = _erasure_datasets(cur, dataset_ids)
             if erasure_names:
                 raise InUseError(
                     f"Source '{source['name']}' cannot be removed: an "
@@ -230,26 +377,7 @@ def remove_source(source_id: str, actor: str | None = None) -> bool:
                     erasures=erasure_names,
                 )
 
-            cur.execute(
-                "SELECT p.name FROM pipelines p WHERE p.dataset_id = ANY(%s)",
-                (dataset_ids,),
-            )
-            pipeline_names = [row["name"] for row in cur.fetchall()]
-            cur.execute(
-                "SELECT di.id, COALESCE(NULLIF(di.title, ''), di.name) "
-                "AS display_name FROM dashboard_items di "
-                "WHERE di.source_suggestion_id IN ("
-                "SELECT s.id FROM suggestions s "
-                "WHERE s.dataset_id = ANY(%s)) OR EXISTS ("
-                "SELECT 1 FROM dashboard_item_fields dif "
-                "JOIN discovered_fields df "
-                "ON df.id = dif.discovered_field_id "
-                "WHERE dif.dashboard_item_id = di.id "
-                "AND df.dataset_id = ANY(%s)) "
-                "GROUP BY di.id, di.title, di.name",
-                (dataset_ids, dataset_ids),
-            )
-            tile_names = [row["display_name"] for row in cur.fetchall()]
+            pipeline_names, tile_names = _pipelines_and_tiles(cur, dataset_ids)
             cur.execute(
                 "SELECT DISTINCT d.id, d.name FROM datasets d "
                 "WHERE d.id = ANY(%s) AND ("
@@ -283,18 +411,7 @@ def remove_source(source_id: str, actor: str | None = None) -> bool:
                 )
 
         if dataset_ids:
-            cur.execute(
-                "DELETE FROM suggestion_fields WHERE suggestion_id IN ("
-                "SELECT s.id FROM suggestions s "
-                "WHERE s.dataset_id = ANY(%s)) OR discovered_field_id IN ("
-                "SELECT df.id FROM discovered_fields df "
-                "WHERE df.dataset_id = ANY(%s))",
-                (dataset_ids, dataset_ids),
-            )
-            cur.execute(
-                "DELETE FROM suggestions WHERE dataset_id = ANY(%s)",
-                (dataset_ids,),
-            )
+            _delete_suggestions(cur, dataset_ids)
             cur.execute(
                 "DELETE FROM field_profiles WHERE discovered_field_id IN ("
                 "SELECT df.id FROM discovered_fields df "
