@@ -164,7 +164,7 @@ def test_issue1069_freeform(client, admin_headers, monkeypatch):
 
     # ------------------------------------------------------------------ the numbers
     # A measure is a number when aggregate_series takes it for one, and only then:
-    # 4.5 + "4.5" + "-2" + 1000 join the sum, the rest join no figure, and every row
+    # 4.5 + "4.5" + "-2" + 1000 + "1e3" join the sum, the rest join no figure, and every row
     # is still counted.
     _land(
         ds,
@@ -192,12 +192,12 @@ def test_issue1069_freeform(client, admin_headers, monkeypatch):
     assert over_time["series"] == [
         ["2026-11-01", 7.0],
         ["2026-11-02", 1000.0],
-        ["2026-11-03", 0.0],
+        ["2026-11-03", 1000.0],
     ]
     assert over_time["total_rows"] == 13 and over_time["undated_rows"] == 0
-    assert sum(point[1] for point in over_time["series"]) == 1007.0
+    assert sum(point[1] for point in over_time["series"]) == 2007.0
     # ... and aggregate_series over the same rows answers the same total.
-    assert across["series"] == [["USA", 1007.0]]
+    assert across["series"] == [["USA", 2007.0]]
     assert across["total_rows"] == 13
 
     # ----------------------------------------------------------------- an average

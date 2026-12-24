@@ -27,9 +27,28 @@ from app.ingest.mapper import business_key_sql
 BATCH_ROWS = 500
 
 # The text that is a number for a landed measure: an integer, or a decimal point and
-# digits — and nothing else.  The landed sums, means and counts extract with the same
-# expression, so a value that is a number for one of them is a number for all of them.
-_NUMBER_TEXT = r"^-?[0-9]+(\.[0-9]+)?$"
+# digits, with an optional exponent — ``e`` or ``E``, then one or two digits with an
+# optional ``+``, or a ``-`` and one to three digits — and nothing else.  The exponent
+# is bounded, and so is the integer part, in step with a positive exponent: at
+# most 308 digits with no positive exponent, 299 with an exponent up to 9, and
+# 209 with one up to 99, with the fraction holding at most 1000 digits.  The
+# integer part and a positive exponent never pass 308 digits together, so a
+# figure over these texts stays finite and JSON can carry it.  The
+# landed sums, means and counts extract with the same expression, so a value that is a
+# number for one of them is a number for all of them.
+# PostgreSQL caps a repetition count at 255, so the longer integer parts are two
+# counts joined, and the fraction is four counts joined.
+_INT_308 = r"[0-9]{1,255}[0-9]{0,53}"
+_INT_299 = r"[0-9]{1,255}[0-9]{0,44}"
+_FRAC = r"(?:\.[0-9]{1,255}[0-9]{0,255}[0-9]{0,255}[0-9]{0,235})?"
+_NUMBER_TEXT = "|".join(
+    [
+        r"^-?" + _INT_308 + _FRAC + r"(?:[eE]-[0-9]{1,3})?$",
+        r"^-?" + _INT_299 + _FRAC + r"[eE]\+?[0-9]$",
+        r"^-?" + _INT_299 + _FRAC + r"[eE]\+?0[0-9]$",
+        r"^-?[0-9]{1,209}" + _FRAC + r"[eE]\+?[1-9][0-9]$",
+    ]
+)
 
 
 def _number_case(alias: str, measure: str) -> tuple[str, list[object]]:
