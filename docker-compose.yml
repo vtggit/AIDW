@@ -118,6 +118,8 @@ services:
 
       # Row cap a single ingest run may read
       INGEST_MAX_ROWS_PER_RUN: ${INGEST_MAX_ROWS_PER_RUN:-50000}
+      # "change-date" (default) uses only a last-change date; "any-date" falls back to another date
+      INGEST_CHANGE_FIELD: ${INGEST_CHANGE_FIELD:-change-date}
 
       # OData feed — external base URL, forwarded-header trust, and page/top/metadata bounds
       FEED_EXTERNAL_BASE_URL: ${FEED_EXTERNAL_BASE_URL:-}
@@ -203,6 +205,8 @@ services:
 
       # Row cap a single ingest run may read
       INGEST_MAX_ROWS_PER_RUN: ${INGEST_MAX_ROWS_PER_RUN:-50000}
+      # "change-date" (default) uses only a last-change date; "any-date" falls back to another date
+      INGEST_CHANGE_FIELD: ${INGEST_CHANGE_FIELD:-change-date}
 
       # Right-to-be-forgotten suppression pepper (governance #76). Must be the SAME value the
       # backend sees — the worker executes erasures and filters ingests, both of which recompute
