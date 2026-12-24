@@ -71,15 +71,42 @@ def links_of(dataset_id: str) -> list[dict]:
     Raises LookupError for an unknown dataset.
     """
     with get_cursor() as cur:
-        cur.execute(
-            "SELECT last_seen_run_id FROM datasets WHERE id = %s", (dataset_id,)
-        )
-        dataset = cur.fetchone()
-        if dataset is None:
-            raise LookupError(f"Dataset '{dataset_id}' not found.")
-        last_seen = dataset["last_seen_run_id"]
-        if last_seen is None:
-            return []
+        return links_from(cur, dataset_id)
+
+
+def _format_link(row) -> dict:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "dataset": {"id": row["linked_id"], "name": row["linked_name"]},
+        "fields": [
+            {"field": field, "linked_field": linked_field}
+            for field, linked_field in zip(
+                row["fields"] or [], row["linked_fields"] or []
+            )
+        ],
+    }
+
+
+def links_from(cur, dataset_id: str, also: str | None = None) -> list[dict]:
+    """Return the links of ``dataset_id`` last seen in its current run.
+
+    Only an exact non-NULL match on ``last_seen_run_id`` counts, as
+    :func:`links_of` requires. When *also* names a link of the dataset,
+    that link is included too even when its run has passed, so a caller
+    keeping an existing reference can still see it. Sorted by name
+    without regard to case, then by id. Raises LookupError for an
+    unknown dataset.
+    """
+    if "\x00" in dataset_id:
+        raise LookupError(f"Dataset '{dataset_id}' not found.")
+    cur.execute("SELECT last_seen_run_id FROM datasets WHERE id = %s", (dataset_id,))
+    dataset = cur.fetchone()
+    if dataset is None:
+        raise LookupError(f"Dataset '{dataset_id}' not found.")
+    rows = []
+    last_seen = dataset["last_seen_run_id"]
+    if last_seen is not None:
         cur.execute(
             "SELECT l.id, l.name, l.fields, l.linked_fields, "
             "linked.id AS linked_id, linked.name AS linked_name "
@@ -89,18 +116,17 @@ def links_of(dataset_id: str) -> list[dict]:
             (dataset_id, last_seen),
         )
         rows = cur.fetchall()
+    if also and "\x00" not in also:
+        cur.execute(
+            "SELECT l.id, l.name, l.fields, l.linked_fields, "
+            "linked.id AS linked_id, linked.name AS linked_name "
+            "FROM dataset_links l "
+            "JOIN datasets linked ON linked.id = l.linked_dataset_id "
+            "WHERE l.id = %s AND l.dataset_id = %s",
+            (also, dataset_id),
+        )
+        extra = cur.fetchone()
+        if extra is not None and all(row["id"] != also for row in rows):
+            rows.append(extra)
     rows = sorted(rows, key=lambda row: (row["name"].lower(), row["id"]))
-    return [
-        {
-            "id": row["id"],
-            "name": row["name"],
-            "dataset": {"id": row["linked_id"], "name": row["linked_name"]},
-            "fields": [
-                {"field": field, "linked_field": linked_field}
-                for field, linked_field in zip(
-                    row["fields"] or [], row["linked_fields"] or []
-                )
-            ],
-        }
-        for row in rows
-    ]
+    return [_format_link(row) for row in rows]

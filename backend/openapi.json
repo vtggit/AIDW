@@ -4081,7 +4081,7 @@
           "dashboard-items"
         ],
         "summary": "Get Dashboard Item Chart",
-        "description": "The tile's chart for any signed-in user, as the tile's data read is:\nits type, aggregation and dataset, its measure and grouping axes, and the\ndataset's fields with their kind and PII standing.",
+        "description": "The tile's chart for any signed-in user, as the tile's data read is:\nits type, aggregation and dataset, its measure and grouping axes, and the\ndataset's fields with their kind and PII standing, with the links\noffered for grouping.",
         "operationId": "get_dashboard_item_chart_api_dashboard_items__entity_id__chart_get",
         "parameters": [
           {
@@ -4138,7 +4138,7 @@
           "dashboard-items"
         ],
         "summary": "Set Dashboard Item Chart",
-        "description": "Change the tile's chart (admin): its aggregation, measure and grouping\nfields and title.  The tile's field rows, item type and aggregation are\nrewritten accordingly and nothing else of the tile changes; a refused\nchange stores nothing.",
+        "description": "Change the tile's chart (admin): its aggregation, measure and grouping\nfields, an optional link for the grouping field, and title.  The tile's\nfield rows, item type and aggregation are rewritten accordingly and\nnothing else of the tile changes; a refused change stores nothing.",
         "operationId": "set_dashboard_item_chart_api_dashboard_items__entity_id__chart_put",
         "parameters": [
           {
@@ -10991,19 +10991,38 @@
             ],
             "title": "Group By Field Id"
           },
+          "group_by_link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By Link Id"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/DashboardItemChartField"
             },
             "type": "array",
             "title": "Fields"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardItemChartLink"
+            },
+            "type": "array",
+            "title": "Links"
           }
         },
         "type": "object",
         "required": [
           "item_id",
           "dataset",
-          "fields"
+          "fields",
+          "links"
         ],
         "title": "DashboardItemChart",
         "description": "A tile's chart: its type and aggregation, its dataset and fields, and\nthe measure and grouping axes it was given."
@@ -11072,6 +11091,50 @@
         "title": "DashboardItemChartField",
         "description": "One field of a tile's dataset, as its chart definition lists it."
       },
+      "DashboardItemChartLink": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/DashboardItemChartDataset"
+          },
+          "through": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Through"
+          },
+          "loaded": {
+            "type": "boolean",
+            "title": "Loaded"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardItemChartField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dataset",
+          "through",
+          "loaded",
+          "fields"
+        ],
+        "title": "DashboardItemChartLink",
+        "description": "A link from a tile's dataset to another dataset, as its chart\ndefinition lists it."
+      },
       "DashboardItemChartUpdate": {
         "properties": {
           "aggregation": {
@@ -11099,6 +11162,17 @@
               }
             ],
             "title": "Group By Field Id"
+          },
+          "group_by_link_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group By Link Id"
           },
           "title": {
             "anyOf": [

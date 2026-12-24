@@ -127,7 +127,8 @@ def _pipelines_and_tiles(cur, dataset_ids: list[str]) -> tuple[list[str], list[s
     """The pipeline and tile names using any dataset in *dataset_ids*.
 
     A tile shows a dataset by one of its suggestions or by one of
-    its fields bound to the tile. The two lists are returned in the
+    its fields bound to the tile; a field with a link also shows the
+    dataset that link starts from. The two lists are returned in the
     order found, pipelines first.
     """
     if not dataset_ids:
@@ -148,8 +149,13 @@ def _pipelines_and_tiles(cur, dataset_ids: list[str]) -> tuple[list[str], list[s
         "ON df.id = dif.discovered_field_id "
         "WHERE dif.dashboard_item_id = di.id "
         "AND df.dataset_id = ANY(%s)) "
+        "OR EXISTS ("
+        "SELECT 1 FROM dashboard_item_fields dif "
+        "JOIN dataset_links l ON l.id = dif.link_id "
+        "WHERE dif.dashboard_item_id = di.id "
+        "AND l.dataset_id = ANY(%s)) "
         "GROUP BY di.id, di.title, di.name",
-        (dataset_ids, dataset_ids),
+        (dataset_ids, dataset_ids, dataset_ids),
     )
     tile_names = [row["display_name"] for row in cur.fetchall()]
     return pipeline_names, tile_names

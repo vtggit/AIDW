@@ -100,6 +100,12 @@ tile_agg AS (
                 JOIN discovered_fields df ON df.id = dif.discovered_field_id
                 WHERE df.dataset_id = ds.id
             )
+            OR di.id IN (
+                SELECT dif.dashboard_item_id
+                FROM dashboard_item_fields dif
+                JOIN dataset_links l ON l.id = dif.link_id
+                WHERE l.dataset_id = ds.id
+            )
         ) AS tiles
     FROM datasets ds
 )
@@ -158,7 +164,13 @@ def _loads_by(row) -> dict | None:
 
 
 def read_overview() -> list[dict]:
-    """Return one overview entry per dataset, from a single statement."""
+    """Return one overview entry per dataset, from a single statement.
+
+    A tile is listed under a dataset when its suggestion or one of its
+    fields belongs to that dataset, and also under the dataset a field's
+    link starts from, so a tile grouped through a link is listed under
+    both datasets.
+    """
     with get_cursor() as cur:
         cur.execute(_OVERVIEW_SQL)
         rows = cur.fetchall()
