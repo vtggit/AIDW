@@ -4,11 +4,13 @@
 safe for the API in worker mode), or with ``claimed=True`` a ``running`` row with ``started_at``
 equal to ``created_at`` (the in-API executor claims its own row at insert); ``execute_run``
 atomically claims (pending→running) and executes: bootstrap
-a delta_cursor on first run (the first non-key temporal field whose name contains, case-
-insensitively, ``lastmodified`` then ``modified`` then ``updated`` then ``changed``, failing
-those the first containing ``created``, failing those the first temporal field; kind
-``timestamp``; datasets with no temporal field ingest full pages each run — the op-log unique
-key keeps that idempotent), build the watermark page URL (``ge`` filter — rows sharing the
+a delta_cursor on first run, on the field ``change_date_field`` picks (a strict last-change
+date, or a looser date under ``INGEST_CHANGE_FIELD=any-date``; kind
+``timestamp``; datasets with no such field ingest full pages each run — the op-log unique
+key keeps that idempotent), checking the stored position on every run — a ``timestamp``
+delta_cursor whose field is not the field the rule picks today is deleted and the run
+starts as a first one, while a cursor of another kind or one without a field stays — then
+build the watermark page URL (``ge`` filter — rows sharing the
 watermark are re-read, and the business-key upsert keeps that duplicate-free; ``$orderby`` is
 the date field, where there is one, then the business-key fields, each ascending, so a tie
 group keeps one stable order across pages), then fetch + apply page by page through the fixture-tested
@@ -29,7 +31,7 @@ one that resumes after the cap cut a page; links that go on past ``$top`` are fo
 end of the set, with no further request after it. The run continues until it has read
 ``INGEST_MAX_ROWS_PER_RUN`` rows (read from the environment at call time) or a not-FULL page
 carries no link; at the cap, when rows are left, it stops only if it has read no keyed row
-whose date field is missing, null or empty and the watermark it would record is later than
+whose date field names no day and the watermark it would record is later than
 the one it started from (no starting watermark counts as earlier than any) — otherwise it
 keeps reading whole pages past the cap, when the cap cut its page resuming at the first row
 it did not read (the run's first page URL with ``$skip`` at the entries served before that
@@ -44,8 +46,10 @@ rather than spin. The watermark advances only once, after every page of the run 
 stored — to the last fully exhausted cursor value, never to or past a tie group cut by the row
 cap or by a full final page (a run that stops at the cap with a full last page, as served, is
 a cut, exactly as when a link remains); a keyed row whose date field is missing, null or
-empty leaves no place to go on from, so the run records no watermark and the next run asks
-without a ``$filter`` (a date that is present but cannot be read is passed over); a run
+empty, or whose value names no day for ``time_grain.named_date`` — a placeholder such as
+``0001-01-01`` or ``9999-12-31``, or any value ``named_date`` cannot read — counts as a row
+without a date, so the run records no watermark and the next run asks
+without a ``$filter``; a run
 counts as capped when the cap cut the last page of the set, but the watermark still judges
 the cut by a full page or a link, so the next run goes on from the last date read; a run that
 fails part-way leaves the watermark unchanged. It then finalizes the run,
@@ -74,19 +78,17 @@ from app.egress.http import (
     resolve_fetch_timeout,
 )
 from app.governance.safe_error import safe_error_detail
+from app.ingest.change_date import change_date_field
 from app.ingest.cursor import _acceptable, _later, apply_rows
 from app.ingest.filters import build_page_url
 from app.ingest.mapper import business_key, extract_entries, normalize_cursor_value
+from app.ingest.time_grain import named_date
 from app.profiling.service import profile_source
 from app.repositories.runs_postgres_repository import RunPostgresRepository
 
 logger = logging.getLogger(__name__)
 
 _PAGE_SIZE = 500
-_TEMPORAL_MARKERS = ("date", "time")
-# Bootstrap cursor-name priority (case-insensitive substring): the freshest-changed field
-# wins, falling back to a creation date, then any temporal field.
-_CURSOR_NAME_MARKERS = ("lastmodified", "modified", "updated", "changed", "created")
 
 _MAX_ROWS_ENV = "INGEST_MAX_ROWS_PER_RUN"
 _DEFAULT_MAX_ROWS_PER_RUN = 50000
@@ -327,28 +329,28 @@ def _load_context(pipeline_id: str) -> dict:
     }
 
 
+def _stale_timestamp_cursor(cursor_row: dict, fields: list[dict]) -> bool:
+    """Whether a stored ``timestamp`` position has stopped being the field loads go by.
+
+    A cursor of another kind, or one without a field, is never stale. A
+    ``timestamp`` cursor is stale when the rule picks a different field today
+    — including picking none — so the run drops it and starts as a first run.
+    """
+    kind = cursor_row.get("cursor_kind")
+    if not isinstance(kind, str) or kind.lower() != "timestamp":
+        return False
+    if not cursor_row.get("cursor_field_id") or not cursor_row.get("id"):
+        return False
+    picked = change_date_field(fields)
+    picked_id = picked.get("id") if isinstance(picked, dict) else None
+    return cursor_row.get("cursor_field_id") != picked_id
+
+
 def _bootstrap_cursor(cur, pipeline: dict, fields: list[dict], now) -> dict | None:
-    """First run of a pipeline with no delta_cursor: pick the cursor field DETERMINISTICALLY
-    among the non-key temporal fields — the first whose name contains, case-insensitively,
-    ``lastmodified``, then ``modified``, then ``updated``, then ``changed``; failing those, the
-    first containing ``created``; failing those, the first temporal field as today (kind
-    ``timestamp``). Returns None when the dataset has no temporal field — the pipeline then
-    full-page-ingests each run."""
-    temporal = [
-        f
-        for f in fields
-        if not f.get("is_key")
-        and any(m in (f.get("data_type") or "").lower() for m in _TEMPORAL_MARKERS)
-    ]
-    field = None
-    for marker in _CURSOR_NAME_MARKERS:
-        field = next(
-            (f for f in temporal if marker in (f.get("name") or "").lower()), None
-        )
-        if field is not None:
-            break
-    if field is None:
-        field = temporal[0] if temporal else None
+    """First run of a pipeline with no delta_cursor: pick the cursor field with
+    ``change_date_field`` (kind ``timestamp``). Returns None when the rule picks
+    no field — the pipeline then full-page-ingests each run."""
+    field = change_date_field(fields)
     if field is None:
         return None
     row = {
@@ -470,6 +472,15 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
     pipeline, dataset = ctx["pipeline"], ctx["dataset"]
     cursor_row = ctx["cursor_row"]
     try:
+        if cursor_row is not None and _stale_timestamp_cursor(
+            cursor_row, ctx["fields"]
+        ):
+            with get_cursor() as cur:
+                cur.execute(
+                    "DELETE FROM delta_cursors WHERE id = %s",
+                    (cursor_row["id"],),
+                )
+            cursor_row = None
         if cursor_row is None:
             with get_cursor() as cur:
                 cursor_row = _bootstrap_cursor(cur, pipeline, ctx["fields"], now)
@@ -655,6 +666,15 @@ def execute_run(run_id: str, claimed: bool = False) -> dict | None:
                     if raw_date is None or (
                         isinstance(raw_date, str) and raw_date == ""
                     ):
+                        has_undated_keyed_row = True
+                        continue
+                    if (
+                        isinstance(cursor_kind, str)
+                        and cursor_kind.lower() == "timestamp"
+                        and named_date(raw_date) is None
+                    ):
+                        # a value that names no day — a placeholder, or one
+                        # named_date cannot read at all — counts as no date
                         has_undated_keyed_row = True
                         continue
                     value = normalize_cursor_value(row.get(cursor_field_name))
