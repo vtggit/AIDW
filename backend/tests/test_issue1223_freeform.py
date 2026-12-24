@@ -184,8 +184,13 @@ def test_issue1223_freeform(client, admin_headers, monkeypatch):
         for i, line in enumerate(env_lines)
         if line.startswith("INGEST_MAX_ROWS_PER_RUN=")
     )
-    assert "change-date" in "\n".join(env_lines[max(0, env_index - 2) : env_index])
-    assert "any-date" in "\n".join(env_lines[max(0, env_index - 2) : env_index])
+    comment = []
+    for line in reversed(env_lines[:env_index]):
+        if not line.startswith("#"):
+            break
+        comment.append(line)
+    assert "change-date" in "\n".join(comment)
+    assert "any-date" in "\n".join(comment)
     compose_text = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
     assert (
         compose_text.count("INGEST_CHANGE_FIELD: ${INGEST_CHANGE_FIELD:-change-date}")
