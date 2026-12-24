@@ -521,6 +521,7 @@
        from its contents, and while tiles are arranged they stack their
        parts, so the flex-basis gives it none there. */
     width: 100%;
+    min-width: 0;
     container-type: inline-size;
     margin-top: 0.25rem;
     min-height: 1rem;

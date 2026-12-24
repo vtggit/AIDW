@@ -272,7 +272,13 @@ const Drilldown = {
    * chart and no badge; the empty series stands no table, the series
    * of holes its table of blanks.  An answer
    * with no series at all throws, and the pane shows its error with
-   * the Retry. */
+   * the Retry.
+   *
+   * A details answer (`columns` is a list, as DetailTable.holds
+   * says) stands differently: after the title and caption, the
+   * admin's forms and buttons, then every row in a dd-card — no
+   * chart and no Export CSV — and, when the answer is truncated,
+   * a note under the card saying how many rows are listed. */
   renderDetail(d) {
     let html = '';
     html += `<h3>${this._esc(d.title)}</h3>`;
@@ -286,6 +292,21 @@ const Drilldown = {
       html += `<p class="dd-provenance">${this._esc(this._fmt(d.total_rows))} rows · refreshed ${this._esc(d.refreshed_at)}</p>`;
     } else {
       html += '<p class="dd-provenance">Live sample</p>';
+    }
+
+    if (typeof DetailTable !== 'undefined' && typeof DetailTable.holds === 'function'
+        && DetailTable.holds(d)) {
+      html += this._manageForms(d);
+      if (this._canManage()) {
+        html += `<div class="dd-actions">${this._manageButtons()}</div>`;
+      }
+      html += '<div class="dd-card" data-testid="drilldown-table-card">'
+        + DetailTable.render(d) + '</div>';
+      if (d.truncated) {
+        const count = Array.isArray(d.rows) ? d.rows.length : 0;
+        html += `<p class="dd-note" data-testid="detail-table-more">The first ${this._esc(String(count))} are listed.</p>`;
+      }
+      return html;
     }
 
     // Every value the read carries, in the order the read gave them. An

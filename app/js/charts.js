@@ -170,6 +170,16 @@ const Charts = {
    * when the window was applied (a `period` object) or never asked
    * for (no key).
    *
+   * A details answer (`columns` is a list) captions differently:
+   * its first part is `Newest rows by <sorted_by>` when
+   * `sorted_by` names one, `Rows loaded last` for loaded rows
+   * without one, and `Rows` for the live sample — loaded exactly
+   * when `source` is `landed`, any other value being the live
+   * sample.  A non-empty `withheld_columns` adds a part right
+   * before the freshness part: `left out, flagged as personal
+   * data: ` followed by the names, joined by `, `.  The freshness
+   * and last-load parts below stand as for other answers.
+   *
    * How fresh they are: `refreshed <stamp>` for ingested rows with a
    * `refreshed_at`, the stamp as TimeFormat.stamp writes it.
    *
@@ -184,6 +194,8 @@ const Charts = {
   caption(d) {
     const a = (d && typeof d === 'object') ? d : {};
     const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
+    const landed = a.source === 'landed';
+    const details = Array.isArray(a.columns);
 
     let what = Charts.measure(a);
     // The answer's currencies, as listed: the named ones and the
@@ -222,12 +234,20 @@ const Charts = {
     const axis = grain !== '' ? grain : dimension;
     if (axis !== '') what += ` by ${axis}`;
 
-    const parts = [what];
-    if (currencyPart !== null) parts.push(currencyPart);
-    const landed = a.source === 'landed';
+    let parts;
+    if (details) {
+      const sortedBy = a.sorted_by === null || a.sorted_by === undefined
+        ? '' : String(a.sorted_by).trim();
+      parts = [sortedBy !== ''
+        ? `Newest rows by ${sortedBy}`
+        : (landed ? 'Rows loaded last' : 'Rows')];
+    } else {
+      parts = [what];
+      if (currencyPart !== null) parts.push(currencyPart);
+    }
     // A single figure — no axis — is the only count that leaves the
     // rows part out: its figure is that number.
-    if (!(landed && agg === 'count' && axis === '')) {
+    if (!details && !(landed && agg === 'count' && axis === '')) {
       let rows;
       if (landed) {
         const total = Number(a.total_rows);
@@ -246,8 +266,17 @@ const Charts = {
 
     // A windowed read over data no date field can filter on answers a
     // null period: the rows stand on no window, and the part says so.
-    if (a.period === null) {
+    if (!details && a.period === null) {
       parts.push('not limited to the period: no date field');
+    }
+
+    if (details) {
+      const withheld = (Array.isArray(a.withheld_columns) ? a.withheld_columns : [])
+        .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+        .map((v) => String(v));
+      if (withheld.length) {
+        parts.push(`left out, flagged as personal data: ${withheld.join(', ')}`);
+      }
     }
 
     const refreshed = a.refreshed_at;
