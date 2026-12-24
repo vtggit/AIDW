@@ -2,6 +2,7 @@
 
 from app.models.datasets import DatasetCreate, DatasetUpdate
 from app.repositories.datasets_postgres_repository import DatasetPostgresRepository
+from app.services.removal_service import remove_dataset
 
 
 class DatasetService:
@@ -27,4 +28,4 @@ class DatasetService:
         )
 
     def delete_dataset(self, entity_id: str, actor: str | None = None) -> bool:
-        return self.repository.delete(entity_id, actor=actor)
+        return remove_dataset(entity_id, actor=actor)

@@ -219,8 +219,7 @@ def test_issue884_freeform(client, admin_headers):
     )
     assert refused.status_code == 409, refused.text
     detail = refused.json()["detail"]
-    assert _row_id("held", "datasets") in detail
-    assert "erasure records" in detail
+    assert "Dataset 'held' cannot be removed: an erasure concerns it" in detail
     assert _present_tables("held") == list(_ROW_TABLES)
 
     # The catalog: exactly one FK on each derived column, all CASCADE.

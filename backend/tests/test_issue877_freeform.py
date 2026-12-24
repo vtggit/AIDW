@@ -112,8 +112,7 @@ def test_issue877_freeform(client, admin_headers):
     refused = client.delete(f"/api/datasets/{_HELD_ID}", headers=admin_headers)
     assert refused.status_code == 409, refused.text
     detail = refused.json()["detail"]
-    assert _HELD_ID in detail
-    assert "erasure records" in detail
+    assert "Dataset 'held' cannot be removed: an erasure concerns it" in detail
     assert _dataset_exists(_HELD_ID)
     assert _entry_dataset_id() == _HELD_ID
 
