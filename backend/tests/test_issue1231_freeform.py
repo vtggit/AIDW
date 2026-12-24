@@ -9,7 +9,9 @@ aggregation off, and the top node's shared hit and read blocks are
 counted against the pages of reading one field from every row.  The
 figures, a link, and a table answer as they should and stay close to
 that measure; the storage migration toasts rows while downgraded and
-holds them inline at head.
+holds them inline at head.  The table's statistics are gathered once
+the rows are in, so the plans come from these rows and not from rows
+an earlier test left.
 """
 
 import os
@@ -190,6 +192,11 @@ def test_issue1231_freeform():
                 "WHERE dataset_id = %s AND business_key = %s",
                 (base + timedelta(hours=index), dataset_id, f"p{index}"),
             )
+
+    # The plans the counts come from follow the table's statistics: gather
+    # them from these rows, not from whatever rows autovacuum last saw.
+    with get_cursor() as cur:
+        cur.execute("ANALYZE ingested_payloads")
 
     measure, measure_temp = _explain_buffers(_MEASURE_SQL, (dataset_id,))
     assert measure > 0
