@@ -504,6 +504,7 @@ const SequenceSteps = {
       return;
     }
     this._draft.push({ id: null, pipeline_id: pipeline.id, name: pipeline.name });
+    this._told = pipeline.name + ' is now step ' + this._draft.length + ' of ' + this._draft.length + '.';
     this._refused = null;
     this._renderBody();
     const freshPicker = this._body ? this._body.querySelector('[data-testid="sequence-steps-picker"]') : null;

@@ -553,11 +553,11 @@
     box-sizing: border-box;
 }
 
+/* The rows that stand for the steps while they are read take the card's
+ * inside, as the list that replaces them does. */
 .seq-steps [data-testid="sequence-steps-loading"] {
-    width: calc(100% + 2 * var(--space-4) + 2px);
-    max-width: none;
-    margin-left: calc(-1 * var(--space-4) - 1px);
-    margin-right: calc(-1 * var(--space-4) - 1px);
+    align-self: stretch;
+    max-width: 100%;
     box-sizing: border-box;
 }
 

@@ -249,10 +249,13 @@ test('issue1212 freeform', async ({ page }) => {
   expect(await page.locator('#' + labelledBy).textContent()).toBe('Steps');
   await expect(page.locator('[data-testid="sequence-steps-loading"]')).toBeVisible();
   expect((await activeInfo()).testid).toBe('sequence-steps-card');
+  // The loading rows take the card's inside: its width less its padding and border.
   const skeletonWidth = await page.evaluate(() => {
     const skel = document.querySelector('[data-testid="sequence-steps-loading"]');
     const cardEl = document.querySelector('[data-testid="sequence-steps-card"]');
-    return { skel: skel.getBoundingClientRect().width, card: cardEl.getBoundingClientRect().width };
+    const style = getComputedStyle(cardEl);
+    const inside = cardEl.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return { skel: skel.getBoundingClientRect().width, card: inside };
   });
   expect(Math.abs(skeletonWidth.skel - skeletonWidth.card)).toBeLessThanOrEqual(1);
   expect(await stepRows().count()).toBe(0);
@@ -341,10 +344,12 @@ test('issue1212 freeform', async ({ page }) => {
   await picker().selectOption('pipe-4');
   await page.locator('[data-testid="sequence-steps-add"]').click();
   await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit']);
+  await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Audit is now step 4 of 4.');
   expect((await activeInfo()).testid).toBe('sequence-steps-picker');
   await picker().selectOption('pipe-4');
   await page.locator('[data-testid="sequence-steps-add"]').click();
   await expect(stepNames()).resolves.toEqual([MARKUP_NAME, 'Load', 'Daily extract', 'Audit', 'Audit']);
+  await expect(page.locator('[data-testid="sequence-steps-told"]')).toHaveText('Audit is now step 5 of 5.');
   expect((await activeInfo()).testid).toBe('sequence-steps-picker');
 
   // A step is removed; focus lands on the Remove of the row that took its place.
