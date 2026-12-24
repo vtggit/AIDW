@@ -134,7 +134,8 @@ def get_dashboard_item_chart(
 ):
     """The tile's chart for any signed-in user, as the tile's data read is:
     its type, aggregation and dataset, its measure and grouping axes, and the
-    dataset's fields with their kind and PII standing."""
+    dataset's fields with their kind and PII standing, with the links
+    offered for grouping."""
     try:
         return chart_definition(entity_id)
     except LookupError:
@@ -153,9 +154,9 @@ def set_dashboard_item_chart(
     _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     """Change the tile's chart (admin): its aggregation, measure and grouping
-    fields and title.  The tile's field rows, item type and aggregation are
-    rewritten accordingly and nothing else of the tile changes; a refused
-    change stores nothing."""
+    fields, an optional link for the grouping field, and title.  The tile's
+    field rows, item type and aggregation are rewritten accordingly and
+    nothing else of the tile changes; a refused change stores nothing."""
     try:
         return set_chart(
             entity_id,
@@ -163,6 +164,7 @@ def set_dashboard_item_chart(
             measure_field_id=payload.measure_field_id,
             group_by_field_id=payload.group_by_field_id,
             title=payload.title,
+            group_by_link_id=payload.group_by_link_id,
         )
     except LookupError:
         raise HTTPException(

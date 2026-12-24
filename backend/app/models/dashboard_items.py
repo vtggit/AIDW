@@ -81,6 +81,18 @@ class DashboardItemChartDataset(BaseModel):
     name: str
 
 
+class DashboardItemChartLink(BaseModel):
+    """A link from a tile's dataset to another dataset, as its chart
+    definition lists it."""
+
+    id: str
+    name: str
+    dataset: DashboardItemChartDataset
+    through: list[str]
+    loaded: bool
+    fields: list[DashboardItemChartField]
+
+
 class DashboardItemChart(BaseModel):
     """A tile's chart: its type and aggregation, its dataset and fields, and
     the measure and grouping axes it was given."""
@@ -91,7 +103,9 @@ class DashboardItemChart(BaseModel):
     dataset: DashboardItemChartDataset
     measure_field_id: str | None = None
     group_by_field_id: str | None = None
+    group_by_link_id: str | None = None
     fields: list[DashboardItemChartField]
+    links: list[DashboardItemChartLink]
 
 
 class DashboardItemChartUpdate(BaseModel):
@@ -102,6 +116,7 @@ class DashboardItemChartUpdate(BaseModel):
     aggregation: str
     measure_field_id: str | None = None
     group_by_field_id: str | None = None
+    group_by_link_id: str | None = None
     title: str | None = Field(default=None, max_length=255)
 
     @field_validator("title")
