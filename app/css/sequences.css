@@ -490,6 +490,211 @@
 
 /* --- Narrow screens: the panes stack ----------------------------------- */
 
+/* --- The steps editor --------------------------------------------------- */
+
+.seq-steps {
+    flex: 0 0 auto;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+[data-testid="sequence-steps-edit"] {
+    min-height: var(--touch-min);
+    height: var(--touch-min);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-accent-contrast);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.seq-steps-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 0.875rem;
+}
+
+.seq-steps-heading {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.seq-steps-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+/* Every control in the card, including the load note's Retry, is
+ * 44 px tall. */
+.seq-steps-card button,
+.seq-steps-card select {
+    min-height: var(--touch-min);
+    height: var(--touch-min);
+    box-sizing: border-box;
+}
+
+.seq-steps [data-testid="sequence-steps-loading"] {
+    width: calc(100% + 2 * var(--space-4) + 2px);
+    max-width: none;
+    margin-left: calc(-1 * var(--space-4) - 1px);
+    margin-right: calc(-1 * var(--space-4) - 1px);
+    box-sizing: border-box;
+}
+
+.seq-steps-empty {
+    margin: 0;
+    color: var(--color-ink-secondary);
+    overflow-wrap: anywhere;
+}
+
+.seq-steps-list {
+    counter-reset: seq-step;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.seq-steps-row {
+    counter-increment: seq-step;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-2);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--color-ground);
+}
+
+.seq-steps-row::before {
+    content: counter(seq-step) ".";
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--color-ink-secondary);
+}
+
+.seq-steps-name {
+    flex: 1 1 8rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--color-ink);
+}
+
+.seq-steps-up,
+.seq-steps-down,
+.seq-steps-remove,
+.seq-steps-add-button,
+.seq-steps-save,
+.seq-steps-cancel {
+    flex: 0 0 auto;
+    min-height: var(--touch-min);
+    height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-sizing: border-box;
+}
+
+.seq-steps-save {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: var(--color-accent-contrast);
+}
+
+.seq-steps-up:disabled,
+.seq-steps-down:disabled,
+.seq-steps-remove:disabled,
+.seq-steps-add-button:disabled,
+.seq-steps-save:disabled,
+.seq-steps-cancel:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+.seq-steps-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.seq-steps-add-label {
+    flex: 0 0 auto;
+    font-weight: 600;
+}
+
+.seq-steps-picker {
+    flex: 1 1 8rem;
+    min-width: 0;
+    max-width: 100%;
+    min-height: var(--touch-min);
+    height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    box-sizing: border-box;
+}
+
+.seq-steps-told {
+    color: var(--color-ink-secondary);
+    overflow-wrap: anywhere;
+}
+
+.seq-steps-refused {
+    color: var(--color-risk);
+    overflow-wrap: anywhere;
+}
+
+.seq-steps-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
 @media (max-width: 900px) {
     .seq-split {
         flex-direction: column;

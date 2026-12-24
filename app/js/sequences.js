@@ -535,6 +535,16 @@ const Sequences = {
       };
     };
 
+    const showSteps = (id) => {
+      if (typeof SequenceSteps === 'undefined' || !SequenceSteps
+          || typeof SequenceSteps.show !== 'function') return;
+      try {
+        SequenceSteps.show(id, () => loadFlow(id, ++selectionToken));
+      } catch (_err) {
+        // A steps editor that cannot be drawn leaves the flow alone.
+      }
+    };
+
     // The rows' and the Create's listeners are bound before the first
     // list read, so a list a Retry has read works at once.
 
@@ -564,6 +574,7 @@ const Sequences = {
       currentId = id;
       this._markCurrent(rowsEl, row);
       showSchedule(lastSequences.find((entry) => entry && String(entry.id) === String(id)) || null);
+      showSteps(id);
       loadFlow(id, ++selectionToken);
     });
 
