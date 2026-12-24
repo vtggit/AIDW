@@ -2,19 +2,20 @@
 
 AC-1: ``config/compliance_capabilities.yaml`` follows the AICRM record format —
 a header comment stating that only engine-verified entries count, then
-``capabilities:`` with exactly two entries (``gdpr_erasure_execution`` and
-``gdpr_retention_sweep``), each carrying ``id``/``markers``/``status``/
+``capabilities:`` with exactly three entries (``gdpr_erasure_execution``,
+``gdpr_retention_sweep``, and ``gdpr_erasure_suppression``), each carrying
+``id``/``markers``/``status``/
 ``proof``/``mutation`` (``target`` + ``returns``).
 
 AC-2: this test loads the record with ``yaml.safe_load`` and proves it holds
-exactly those two entries with exactly those fields, that each ``proof``
+exactly those three entries with exactly those fields, that each ``proof``
 names an existing test function in ``backend/tests``, and that each mutation
 ``target`` resolves to a callable via ``importlib.import_module`` on the part
 before ``:`` and ``getattr`` on the rest.
 
-AC-3: only the two specific capabilities are asserted. The record carries no
+AC-3: only the three specific capabilities are asserted. The record carries no
 generic ``gdpr`` entry, so it cannot unblock unrelated GDPR findings (consent,
-lawful basis, DPIA, data transfers) that these two records do not cover.
+lawful basis, DPIA, data transfers) that these records do not cover.
 
 Hardened against review findings: ``returns: false`` is pinned with identity
 (``0 == False`` in Python, so plain dict equality would accept
@@ -56,6 +57,19 @@ _EXPECTED_DOCUMENT = {
             ),
             "mutation": {
                 "target": "app.retention.service:_do_sweep",
+                "returns": None,
+            },
+        },
+        {
+            "id": "gdpr_erasure_suppression",
+            "markers": ["suppression"],
+            "status": "shipped",
+            "proof": (
+                "tests/test_dashboard_item_series.py"
+                "::test_dashboard_item_series_series"
+            ),
+            "mutation": {
+                "target": "app.dashboard.data_service:subject_key_hash",
                 "returns": None,
             },
         },
@@ -273,7 +287,7 @@ def _top_level_test_function_names(path: Path) -> set[str]:
 
 
 def test_issue716_freeform():
-    """The record holds exactly the two engine-verified capabilities."""
+    """The record holds exactly the three engine-verified capabilities."""
     assert CONFIG_PATH.is_file(), f"missing capability record: {CONFIG_PATH}"
     raw_text = CONFIG_PATH.read_text(encoding="utf-8")
     document = yaml.safe_load(raw_text)
@@ -283,9 +297,9 @@ def test_issue716_freeform():
     # under a duplicate-key-rejecting loader.
     _load_rejecting_duplicate_keys(raw_text)
 
-    # AC-1 + AC-2: exactly the two entries, exactly these fields and values.
+    # AC-1 + AC-2: exactly the three entries, exactly these fields and values.
     assert document == _EXPECTED_DOCUMENT, (
-        "compliance_capabilities.yaml must hold exactly the two engine-verified "
+        "compliance_capabilities.yaml must hold exactly the three engine-verified "
         f"entries, got: {document!r}"
     )
 
@@ -294,6 +308,7 @@ def test_issue716_freeform():
     expected_returns = {
         "gdpr_erasure_execution": False,
         "gdpr_retention_sweep": None,
+        "gdpr_erasure_suppression": None,
     }
     for entry in document["capabilities"]:
         returns = entry["mutation"]["returns"]
@@ -303,14 +318,15 @@ def test_issue716_freeform():
             f"got {returns!r} ({type(returns).__name__})"
         )
 
-    # AC-3: only the two specific capabilities are asserted — no generic
+    # AC-3: only the three specific capabilities are asserted — no generic
     # 'gdpr' entry that would unblock consent / lawful basis / DPIA /
     # data-transfer findings these records do not cover.
     entry_ids = [entry["id"] for entry in document["capabilities"]]
     assert entry_ids == [
         "gdpr_erasure_execution",
         "gdpr_retention_sweep",
-    ], f"capability ids must be exactly the two specific ones, got {entry_ids!r}"
+        "gdpr_erasure_suppression",
+    ], f"capability ids must be exactly the three specific ones, got {entry_ids!r}"
     assert "gdpr" not in entry_ids
     for entry in document["capabilities"]:
         assert set(entry) == {"id", "markers", "status", "proof", "mutation"}

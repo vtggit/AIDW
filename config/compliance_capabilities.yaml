@@ -18,3 +18,10 @@ capabilities:
     mutation:
       target: app.retention.service:_do_sweep
       returns: null
+  - id: gdpr_erasure_suppression
+    markers: [suppression]
+    status: shipped
+    proof: tests/test_dashboard_item_series.py::test_dashboard_item_series_series
+    mutation:
+      target: app.dashboard.data_service:subject_key_hash
+      returns: null
