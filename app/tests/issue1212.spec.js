@@ -39,9 +39,11 @@ const PIPELINES = [
 
 const INITIAL_STEPS = {
   'seq-one': [
-    { id: 'step-1', pipeline_id: 'pipe-1', label: 'Daily extract', pipeline_name: 'Extract' },
-    { id: 'step-2', pipeline_id: 'pipe-2', label: null, pipeline_name: MARKUP_NAME },
-    { id: 'step-3', pipeline_id: 'pipe-3', label: '', pipeline_name: 'Load' },
+    // As the API answers a step: its own label (null or empty when it has
+    // none) and its name, its pipeline's name when it was added.
+    { id: 'step-1', pipeline_id: 'pipe-1', label: 'Daily extract', name: 'Extract' },
+    { id: 'step-2', pipeline_id: 'pipe-2', label: null, name: MARKUP_NAME },
+    { id: 'step-3', pipeline_id: 'pipe-3', label: '', name: 'Load' },
   ],
   'seq-two': [],
 };
@@ -71,7 +73,7 @@ test('issue1212 freeform', async ({ page }) => {
   let newStepCounter = 0;
 
   const displayName = (entry) =>
-    (typeof entry.label === 'string' && entry.label.trim() !== '' ? entry.label : entry.pipeline_name);
+    (typeof entry.label === 'string' && entry.label.trim() !== '' ? entry.label : entry.name);
 
   function bpmnFor(id) {
     const tasks = (stepsById[id] || []).map((entry) =>
@@ -150,7 +152,7 @@ test('issue1212 freeform', async ({ page }) => {
             newStepCounter += 1;
             next.push({
               id: 'step-new-' + newStepCounter, pipeline_id: pipeline.id,
-              label: null, pipeline_name: pipeline.name,
+              label: null, name: pipeline.name,
             });
           }
         }

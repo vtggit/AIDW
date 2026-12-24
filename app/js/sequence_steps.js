@@ -107,15 +107,18 @@ const SequenceSteps = {
     const steps = [];
     for (const entry of data) {
       if (!entry || typeof entry !== 'object') continue;
+      // A step shows its own label when it has one, else its name (a step
+      // added by pipeline is named after it). No step is dropped: Save
+      // sends the whole list, so a step missing here would be deleted.
+      const id = this._hasId(entry.id) ? entry.id : null;
+      const pipelineId = this._hasId(entry.pipeline_id) ? entry.pipeline_id : null;
+      if (id === null && pipelineId === null) continue;
       const label = this._text(entry.label);
+      const ownName = this._text(entry.name);
       const pipelineName = this._text(entry.pipeline_name);
-      const name = label.trim() !== '' ? label : pipelineName;
-      if (name.trim() === '') continue;
-      steps.push({
-        id: this._hasId(entry.id) ? entry.id : null,
-        pipeline_id: this._hasId(entry.pipeline_id) ? entry.pipeline_id : null,
-        name,
-      });
+      let name = label.trim() !== '' ? label : ownName.trim() !== '' ? ownName : pipelineName;
+      if (name.trim() === '') name = 'Unnamed step';
+      steps.push({ id, pipeline_id: pipelineId, name });
     }
     return steps;
   },
