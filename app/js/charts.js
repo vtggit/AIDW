@@ -141,6 +141,14 @@ const Charts = {
    * (the periods a temporal axis is folded into), the dimension's name
    * when it does not, and nothing for a single figure.
    *
+   * A chart grouped by a field of a linked dataset names that dataset
+   * in the first part — `by <dimension> (<dataset>)`, and over time
+   * `by <grain> of <dimension> (<dataset>)`, for the date is not one
+   * of the tile's own — and, right after it, states how many rows the
+   * answer reports had no match in that dataset, even when that
+   * number is 0. Over time a period says nothing about them: it
+   * leaves the rows without that date out before they are counted.
+   *
    * The currencies a sum or an average is stated in: when the
    * answer's `currencies` lists one currency and no entry without
    * one, the first part says it behind the measure, before the
@@ -231,7 +239,9 @@ const Charts = {
     }
     const grain = a.grain === null || a.grain === undefined ? '' : String(a.grain);
     const dimension = a.dimension === null || a.dimension === undefined ? '' : String(a.dimension);
-    const axis = grain !== '' ? grain : dimension;
+    const linked = (a.linked && typeof a.linked === 'object') ? a.linked : null;
+    const field = linked ? `${dimension} (${linked.dataset})` : dimension;
+    const axis = grain === '' ? field : (linked ? `${grain} of ${field}` : grain);
     if (axis !== '') what += ` by ${axis}`;
 
     let parts;
@@ -243,6 +253,10 @@ const Charts = {
         : (landed ? 'Rows loaded last' : 'Rows')];
     } else {
       parts = [what];
+      if (linked && !(grain !== '' && a.period)) {
+        const unmatched = Number(linked.unlinked_rows);
+        parts.push(`${Charts._fmt(unmatched)} ${unmatched === 1 ? 'row' : 'rows'} had no match in ${linked.dataset}`);
+      }
       if (currencyPart !== null) parts.push(currencyPart);
     }
     // A single figure — no axis — is the only count that leaves the

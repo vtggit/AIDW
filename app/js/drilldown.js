@@ -471,6 +471,19 @@ const Drilldown = {
    * on its first entry. Every label is escaped text — a field's name
    * is hostile input until it is text. The read's withheld field
    * names, in field order, ride back for the note.
+   *
+   * Behind these, Group by holds what each link of the tile's dataset
+   * offers, under the name of the dataset it leads to: that dataset's
+   * fields that are not withheld, read "<dataset>: <name>" and valued
+   * `link:<link id>:<field id>`. The link stands in the value because
+   * two links can lead to one dataset, as from an order to the
+   * customer who orders and to the one who pays, and a link can lead
+   * back to the tile's own dataset. Their names then also say by which
+   * of the tile's fields each goes: "Customers by PayerID". A link
+   * without loaded rows holds one entry that says so and cannot be
+   * chosen; the tile's standing choice stays beside it, so a save
+   * keeps it. Withheld fields over there ride back for the note with
+   * their dataset's name.
    */
   _chartOptions(chart) {
     const c = (chart && typeof chart === 'object') ? chart : {};
@@ -479,37 +492,69 @@ const Drilldown = {
       ? '' : String(c.measure_field_id);
     const groupId = (c.group_by_field_id === null || c.group_by_field_id === undefined)
       ? '' : String(c.group_by_field_id);
-    const rawFields = Array.isArray(c.fields) ? c.fields : [];
-    const fields = [];
-    for (const raw of rawFields) {
-      if (!raw || typeof raw !== 'object') continue;
-      const fid = (raw.id === null || raw.id === undefined) ? '' : String(raw.id);
-      if (fid === '') continue;
-      fields.push({
-        id: fid,
-        name: String(raw.name == null ? '' : raw.name),
-        kind: String(raw.kind == null ? '' : raw.kind),
-        isKey: raw.is_key === true,
-        withheld: raw.withheld === true,
-      });
-    }
+    const linkId = (c.group_by_link_id === null || c.group_by_link_id === undefined)
+      ? '' : String(c.group_by_link_id);
+    const readFields = (list) => {
+      const read = [];
+      for (const raw of (Array.isArray(list) ? list : [])) {
+        if (!raw || typeof raw !== 'object') continue;
+        const fid = (raw.id === null || raw.id === undefined) ? '' : String(raw.id);
+        if (fid === '') continue;
+        read.push({
+          id: fid,
+          name: String(raw.name == null ? '' : raw.name),
+          kind: String(raw.kind == null ? '' : raw.kind),
+          isKey: raw.is_key === true,
+          withheld: raw.withheld === true,
+        });
+      }
+      return read;
+    };
+    const fields = readFields(c.fields);
     const show = [{ label: 'Count of rows', value: 'count' }];
     for (const field of fields) {
       if (field.kind !== 'number' || field.isKey || field.withheld) continue;
       show.push({ label: `Sum of ${field.name}`, value: `sum:${field.id}` });
       show.push({ label: `Average of ${field.name}`, value: `avg:${field.id}` });
     }
+    const axisLabel = (field) => (field.kind === 'date' ? `${field.name} (over time)` : field.name);
     const group = [{ label: 'No grouping', value: '' }];
     for (const field of fields) {
       if (field.withheld) continue;
-      group.push({
-        label: field.kind === 'date' ? `${field.name} (over time)` : field.name,
-        value: field.id,
-      });
+      group.push({ label: axisLabel(field), value: field.id });
+    }
+    const withheld = fields.filter((field) => field.withheld).map((field) => field.name);
+    const linkedValue = (link, field) => `link:${encodeURIComponent(link)}:${encodeURIComponent(field)}`;
+    const links = (Array.isArray(c.links) ? c.links : []).filter((link) => link && link.id && link.dataset);
+    const names = links.map((link) => String(link.dataset.name));
+    if (c.dataset) names.push(String(c.dataset.name));
+    for (const link of links) {
+      const name = String(link.dataset.name);
+      const through = (Array.isArray(link.through) ? link.through : []).join(' and ');
+      const under = (through !== '' && names.filter((other) => other === name).length > 1)
+        ? `${name} by ${through}` : name;
+      const loaded = link.loaded === true;
+      if (!loaded) {
+        group.push({ label: 'No data to group by yet', value: `no-data:${link.id}`, under, disabled: true });
+      }
+      for (const field of readFields(link.fields)) {
+        if (field.withheld) {
+          const left = `${field.name} (${name})`;
+          if (!withheld.includes(left)) withheld.push(left);
+        } else if (loaded || (String(link.id) === linkId && field.id === groupId)) {
+          group.push({
+            label: `${under}: ${axisLabel(field)}`,
+            value: linkedValue(link.id, field.id),
+            under,
+            disabled: !loaded,
+          });
+        }
+      }
     }
     // The tile's standing choice in the lists' own values: `count`, or
-    // the aggregation with its measure's id, and the grouping's id —
-    // the empty grouping is "No grouping", the list's first entry.
+    // the aggregation with its measure's id, and the grouping's id,
+    // behind its link's where it goes through one — the empty grouping
+    // is "No grouping", the list's first entry.
     const showWanted = (aggregation === 'count') ? 'count'
       : (aggregation === 'sum' || aggregation === 'avg') ? `${aggregation}:${measureId}`
       : null;
@@ -524,8 +569,7 @@ const Drilldown = {
       if (!marked) list[0].selected = true;
     };
     mark(show, showWanted);
-    mark(group, groupId);
-    const withheld = fields.filter((field) => field.withheld).map((field) => field.name);
+    mark(group, linkId === '' ? groupId : linkedValue(linkId, groupId));
     return { show, group, withheld };
   },
 
@@ -556,7 +600,8 @@ const Drilldown = {
    * focus on Cancel. A submit of a blank title shows its fixed
    * sentence and sends nothing; otherwise the Show value split at its
    * first colon — `count` sends no measure — and the grouping, empty
-   * for no grouping, PUT the choice with the title. A refused PUT
+   * for no grouping, PUT the choice with the title; a field of a
+   * linked dataset goes with its link's id. A refused PUT
    * shows the server's message and keeps the choice where the pane
    * still shows the item; a success hides the form there and re-reads
    * the pane in place with the focus back on Change chart, and it
@@ -584,8 +629,12 @@ const Drilldown = {
     };
 
     const renderOptions = (list) => list.map((option) =>
-      `<option value="${this._esc(option.value)}"${option.selected ? ' selected' : ''}>${this._esc(option.label)}</option>`
+      `<option value="${this._esc(option.value)}"${option.selected ? ' selected' : ''}${option.disabled ? ' disabled' : ''}>${this._esc(option.label)}</option>`
     ).join('');
+    const renderGroups = (list) => renderOptions(list.filter((option) => !option.under))
+      + [...new Set(list.map((option) => option.under).filter(Boolean))].map((under) =>
+        `<optgroup label="${this._esc(under)}">${renderOptions(list.filter((option) => option.under === under))}</optgroup>`
+      ).join('');
 
     chartBtn.addEventListener('click', async () => {
       chartBtn.disabled = true;
@@ -609,7 +658,7 @@ const Drilldown = {
       }
       const options = this._chartOptions(res.data);
       showSelect.innerHTML = renderOptions(options.show);
-      groupSelect.innerHTML = renderOptions(options.group);
+      groupSelect.innerHTML = renderGroups(options.group);
       const heading = body.querySelector('h3');
       titleInput.value = heading ? heading.textContent : '';
       if (options.withheld.length > 0) {
@@ -635,11 +684,13 @@ const Drilldown = {
       const colon = showValue.indexOf(':');
       const measure = colon === -1 ? '' : showValue.slice(colon + 1);
       const groupValue = String(groupSelect.value);
+      const linked = /^link:([^:]*):(.*)$/.exec(groupValue);
       const seq = this._seq;
       const res = await ApiClient.put(`/dashboard-items/${encodeURIComponent(id)}/chart`, {
         aggregation: colon === -1 ? showValue : showValue.slice(0, colon),
         measure_field_id: measure === '' ? null : measure,
-        group_by_field_id: groupValue === '' ? null : groupValue,
+        group_by_field_id: linked ? decodeURIComponent(linked[2]) : (groupValue === '' ? null : groupValue),
+        ...(linked ? { group_by_link_id: decodeURIComponent(linked[1]) } : {}),
         title,
       });
       if (!res.ok) {
