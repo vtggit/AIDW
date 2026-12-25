@@ -4,18 +4,25 @@
 // (app/js/drilldown.js, app/js/charts.js):
 //   • the Change chart form offers each linked dataset's fields under
 //     an optgroup named for that dataset, named with the dataset in
-//     the option itself; a linked dataset with no data yet shows as
-//     its own optgroup with a single disabled placeholder and no
-//     selectable field; a withheld field is never offered, in the
-//     tile's dataset or a linked one, and the form's note says so
+//     the option itself, behind the tile's own fields, which stand as
+//     they did; where two links lead to one dataset the names say by
+//     which of the tile's fields each goes; a linked dataset with no
+//     data yet shows as its own optgroup with a single disabled
+//     placeholder and no selectable field; a withheld field is never
+//     offered, in the tile's dataset or a linked one, and the form's
+//     note says so
 //   • the standing linked grouping is marked again when the form is
 //     opened, including when its field id is also the id of a field
 //     of the tile's own dataset
-//   • saving a linked grouping sends its field id with the link for
-//     its dataset; saving an own grouping sends no link
-//   • a chart grouped by a linked field captions with that dataset
-//     and with the unmatched-row count the data read returns, even
-//     when the count is 0, and an own grouping captions as before
+//   • saving a linked grouping sends its field id with its own link,
+//     also where another link leads to the same dataset; saving an own
+//     grouping sends no link
+//   • a chart grouped by a linked field captions with that dataset,
+//     over time with that date too, and with the unmatched-row count
+//     the data read returns, even when the count is 0, but not where a
+//     period has left those rows out; an own grouping captions as
+//     before
+//   • the form of a tile without links reads as before
 
 const { test, expect } = require('@playwright/test');
 
@@ -68,13 +75,14 @@ const REGION_FIELDS = [
 ];
 const LINKS = [
   { id: 'link-customers', name: 'Customer', dataset: { id: 'ds-customers', name: 'Customers' }, through: ['CustomerID'], loaded: true, fields: CUSTOMER_FIELDS },
+  // A second link to the same dataset: who pays, not who orders.
+  { id: 'link-payer', name: 'Payer', dataset: { id: 'ds-customers', name: 'Customers' }, through: ['PayerID'], loaded: true, fields: CUSTOMER_FIELDS },
   { id: 'link-suppliers', name: 'Supplier', dataset: { id: 'ds-suppliers', name: 'Suppliers' }, through: ['SupplierID'], loaded: false, fields: [
     { id: 's-supplierid', name: 'SupplierID', data_type: 'int', kind: 'number', is_key: true, withheld: false },
     { id: 's-suppliername', name: 'SupplierName', data_type: 'text', kind: 'text', is_key: false, withheld: false },
     { id: 's-secret', name: 'SupplierSecret', data_type: 'text', kind: 'text', is_key: false, withheld: true },
   ] },
-  // Identified by its dataset alone: no link id is offered for it.
-  { name: 'Region', dataset: { id: 'ds-regions', name: 'Regions' }, through: ['RegionID'], loaded: true, fields: REGION_FIELDS },
+  { id: 'link-regions', name: 'Region', dataset: { id: 'ds-regions', name: 'Regions' }, through: ['RegionID'], loaded: true, fields: REGION_FIELDS },
 ];
 
 test('issue1339 freeform', async ({ page }) => {
@@ -86,20 +94,15 @@ test('issue1339 freeform', async ({ page }) => {
   const item = {
     id: ITEM_ID, dashboard_id: DASH_ID, name: ITEM_TITLE, title: ITEM_TITLE,
     item_type: 'bar', aggregation: 'count', measure_field_id: null,
-    group_by_field_id: SHARED_ID, group_by_link_id: 'link-customers',
-    group_by_dataset_id: 'ds-customers', position: 1,
+    group_by_field_id: SHARED_ID, group_by_link_id: 'link-customers', position: 1,
   };
   const chartPuts = [];
   let unlinkedRows = 2;
+  let links = LINKS;
 
   const dataRead = () => {
-    const linked = item.group_by_link_id === 'link-customers'
-      || item.group_by_dataset_id === 'ds-regions';
-    const field = item.group_by_link_id === 'link-customers'
-      ? CUSTOMER_FIELDS.find((f) => f.id === item.group_by_field_id)
-      : item.group_by_dataset_id === 'ds-regions'
-        ? REGION_FIELDS.find((f) => f.id === item.group_by_field_id)
-        : OWN_FIELDS.find((f) => f.id === item.group_by_field_id);
+    const linked = LINKS.find((link) => link.id === item.group_by_link_id);
+    const field = (linked ? linked.fields : OWN_FIELDS).find((f) => f.id === item.group_by_field_id);
     const dimension = field ? field.name : null;
     let itemType = 'bar';
     let grain = null;
@@ -124,11 +127,7 @@ test('issue1339 freeform', async ({ page }) => {
       undated_rows: 0, refreshed_at: '2026-12-18T09:00:00Z', series,
       buckets_total: series.length, truncated: false,
     };
-    if (linked) answer.linked = {
-      name: item.group_by_dataset_id === 'ds-regions' ? 'Region' : 'Customer',
-      dataset: item.group_by_dataset_id === 'ds-regions' ? 'Regions' : 'Customers',
-      unlinked_rows: unlinkedRows,
-    };
+    if (linked) answer.linked = { name: linked.name, dataset: linked.dataset.name, unlinked_rows: unlinkedRows };
     return answer;
   };
 
@@ -148,8 +147,7 @@ test('issue1339 freeform', async ({ page }) => {
         item_id: item.id, item_type: item.item_type, aggregation: item.aggregation,
         dataset: { id: 'ds-orders', name: 'Orders' },
         measure_field_id: item.measure_field_id, group_by_field_id: item.group_by_field_id,
-        group_by_link_id: item.group_by_link_id, group_by_dataset_id: item.group_by_dataset_id,
-        fields: OWN_FIELDS, links: LINKS,
+        group_by_link_id: item.group_by_link_id, fields: OWN_FIELDS, links,
       });
     }
     if (method === 'PUT' && chartMatch) {
@@ -160,8 +158,6 @@ test('issue1339 freeform', async ({ page }) => {
       item.group_by_field_id = body.group_by_field_id == null ? null : body.group_by_field_id;
       item.group_by_link_id = Object.prototype.hasOwnProperty.call(body, 'group_by_link_id')
         ? (body.group_by_link_id == null ? null : body.group_by_link_id) : null;
-      item.group_by_dataset_id = Object.prototype.hasOwnProperty.call(body, 'group_by_dataset_id')
-        ? (body.group_by_dataset_id == null ? null : body.group_by_dataset_id) : null;
       if (typeof body.title === 'string' && body.title.trim() !== '') { item.title = body.title; item.name = body.title; }
       return json(200, { id: item.id, name: item.name, title: item.title });
     }
@@ -204,27 +200,28 @@ test('issue1339 freeform', async ({ page }) => {
   await expect(chartForm).toBeVisible();
   const structure = await groupStructure();
   await expect.poll(async () => (await groupStructure()).length).toBeGreaterThan(0);
-  const own = optgroup(structure, 'Orders');
-  const customers = optgroup(structure, 'Customers');
+  const ownTexts = ['No grouping', 'OrderID', 'OrderDate (over time)', 'Freight', 'ShipCountry', 'RegionCode'];
   const suppliers = optgroup(structure, 'Suppliers');
-  expect(own, 'own fields stand under their dataset').toBeTruthy();
-  expect(customers, 'linked fields stand under their dataset').toBeTruthy();
-  expect(customers.options.map((o) => o.text)).toContain('Customers: Region');
-  expect(customers.options.map((o) => o.text)).toContain('Customers: CustomerID');
-  expect(customers.options.map((o) => o.text)).toContain('Customers: Joined (over time)');
-  expect(customers.options.some((o) => o.text.includes('Secret')), 'a withheld linked field is not offered').toBe(false);
-  expect(own.options.map((o) => o.text)).toContain('RegionCode');
-  expect(own.options.some((o) => o.text.includes('Email')), 'a withheld own field is not offered').toBe(false);
+  // The tile's own fields stand as before, first and under no heading.
+  expect(structure.map((entry) => (entry.option ? entry.option.text : '[' + entry.group + ']'))).toEqual(
+    ownTexts.concat(['[Customers by CustomerID]', '[Customers by PayerID]', '[Suppliers]', '[Regions]']));
+  for (const by of ['CustomerID', 'PayerID']) {
+    const name = 'Customers by ' + by;
+    expect(optgroup(structure, name).options.map((o) => o.text)).toEqual([
+      name + ': CustomerID', name + ': Region', name + ': Joined (over time)',
+      name + ': Customer <img src=x onerror=window.__xss=1>',
+    ]);
+  }
+  expect(optgroup(structure, 'Regions').options.map((o) => o.text)).toEqual(['Regions: RegionID', 'Regions: Zone']);
   expect(suppliers, 'a dataset with no data yet still shows').toBeTruthy();
   expect(suppliers.options).toHaveLength(1);
   expect(suppliers.options[0].disabled, 'its placeholder is not choosable').toBe(true);
   expect(suppliers.options.map((o) => o.text)).not.toContain('Suppliers: SupplierName');
-  await expect(groupSelect.locator('option', { hasText: 'No data yet' })).toBeDisabled();
-  await expect(groupSelect.locator('option:checked')).toHaveText('Customers: Region');
-  await expect(chartNote).toContainText('Email');
-  await expect(chartNote).toContainText('Secret');
-  // A withheld field of a dataset with no data yet is still named in the note.
-  await expect(chartNote).toContainText('SupplierSecret (Suppliers)');
+  await expect(groupSelect.locator('option', { hasText: 'No data to group by yet' })).toBeDisabled();
+  await expect(groupSelect.locator('option:checked')).toHaveText('Customers by CustomerID: Region');
+  // Each withheld field once, also behind two links, and also one of a
+  // dataset with no data yet.
+  await expect(chartNote).toHaveText('Left out for an active PII flag: Email, Secret (Customers), SupplierSecret (Suppliers).');
   expect(await page.evaluate(() => window.__xss), 'no script ran from a linked field name').toBeUndefined();
 
   // An own grouping saves with no link, and its caption reads as before.
@@ -242,18 +239,19 @@ test('issue1339 freeform', async ({ page }) => {
   await chartBtn.click();
   await expect(chartForm).toBeVisible();
   await expect(groupSelect.locator('option:checked')).toHaveText('ShipCountry');
-  await groupSelect.selectOption({ label: 'Customers: Joined (over time)' });
+  await groupSelect.selectOption({ label: 'Customers by CustomerID: Joined (over time)' });
   unlinkedRows = 1;
   await chartSave.click();
   await expect.poll(() => chartPuts.length).toBe(2);
   expect(chartPuts[1].body).toEqual({
     aggregation: 'count', measure_field_id: null, group_by_field_id: 'c-joined',
-    group_by_link_id: 'link-customers', group_by_dataset_id: 'ds-customers', title: ITEM_TITLE,
+    group_by_link_id: 'link-customers', title: ITEM_TITLE,
   });
-  await expect(paneBody.locator('.dd-provenance')).toContainText('1 row had no match in Customers');
+  // The months are those of the customers' date, not of the orders'.
+  await expect(paneBody.locator('.dd-provenance')).toContainText('Rows by month of Joined (Customers) · 1 row had no match in Customers');
   await chartBtn.click();
   await expect(chartForm).toBeVisible();
-  await expect(groupSelect.locator('option:checked')).toHaveText('Customers: Joined (over time)');
+  await expect(groupSelect.locator('option:checked')).toHaveText('Customers by CustomerID: Joined (over time)');
   await chartForm.locator('[data-testid="tile-chart-cancel"]').click();
 
   // Even a count of 0 is stated.
@@ -264,15 +262,16 @@ test('issue1339 freeform', async ({ page }) => {
   await expect(panel).toBeVisible();
   await expect(paneBody.locator('.dd-provenance')).toContainText('0 rows had no match in Customers');
 
-  // A field id shared with the tile dataset still resolves to the link.
+  // A field id shared with the tile dataset still resolves to the link,
+  // and of the two links to the customers it is the chosen one.
   await chartBtn.click();
   await expect(chartForm).toBeVisible();
-  await groupSelect.selectOption({ label: 'Customers: Region' });
+  await groupSelect.selectOption({ label: 'Customers by PayerID: Region' });
   await chartSave.click();
   await expect.poll(() => chartPuts.length).toBe(3);
   expect(chartPuts[2].body).toEqual({
     aggregation: 'count', measure_field_id: null, group_by_field_id: SHARED_ID,
-    group_by_link_id: 'link-customers', group_by_dataset_id: 'ds-customers', title: ITEM_TITLE,
+    group_by_link_id: 'link-payer', title: ITEM_TITLE,
   });
   await expect(paneBody.locator('.dd-provenance')).toContainText('Rows by Region (Customers)');
   await expect(paneBody.locator('.dd-provenance')).toContainText('0 rows had no match in Customers');
@@ -282,22 +281,61 @@ test('issue1339 freeform', async ({ page }) => {
   await expect(rows.nth(1).locator('td').first()).toHaveText('North');
   await chartBtn.click();
   await expect(chartForm).toBeVisible();
-  await expect(groupSelect.locator('option:checked')).toHaveText('Customers: Region');
+  await expect(groupSelect.locator('option:checked')).toHaveText('Customers by PayerID: Region');
 
-  // A link offered by its dataset alone saves the dataset id, with no link id.
-  await groupSelect.selectOption({ label: 'Regions: Zone' });
+  // A new title alone keeps the link.
+  await chartForm.getByLabel('Title', { exact: true }).fill('Orders by paying region');
   await chartSave.click();
   await expect.poll(() => chartPuts.length).toBe(4);
   expect(chartPuts[3].body).toEqual({
+    aggregation: 'count', measure_field_id: null, group_by_field_id: SHARED_ID,
+    group_by_link_id: 'link-payer', title: 'Orders by paying region',
+  });
+  await expect(chartForm).toBeHidden();
+
+  // The only link to a dataset goes by the dataset's name alone.
+  await chartBtn.click();
+  await expect(chartForm).toBeVisible();
+  await groupSelect.selectOption({ label: 'Regions: Zone' });
+  await chartSave.click();
+  await expect.poll(() => chartPuts.length).toBe(5);
+  expect(chartPuts[4].body).toEqual({
     aggregation: 'count', measure_field_id: null, group_by_field_id: 'r-zone',
-    group_by_dataset_id: 'ds-regions', title: ITEM_TITLE,
+    group_by_link_id: 'link-regions', title: 'Orders by paying region',
   });
   await expect(paneBody.locator('.dd-provenance')).toContainText('Rows by Zone (Regions)');
   await expect(paneBody.locator('.dd-provenance')).toContainText('0 rows had no match in Regions');
+
+  // A tile that goes by a dataset whose rows are gone keeps its choice.
+  Object.assign(item, { group_by_field_id: 's-suppliername', group_by_link_id: 'link-suppliers' });
   await chartBtn.click();
   await expect(chartForm).toBeVisible();
-  await expect(groupSelect.locator('option:checked')).toHaveText('Regions: Zone');
-  await chartForm.locator('[data-testid="tile-chart-cancel"]').click();
+  await expect(groupSelect.locator('option:checked')).toHaveText('Suppliers: SupplierName');
+  await chartSave.click();
+  await expect.poll(() => chartPuts.length).toBe(6);
+  expect(chartPuts[5].body.group_by_field_id).toBe('s-suppliername');
+  expect(chartPuts[5].body.group_by_link_id).toBe('link-suppliers');
+  await expect(chartForm).toBeHidden();
+
+  // Without links the form reads as before.
+  links = [];
+  Object.assign(item, { group_by_field_id: 'f-shipcountry', group_by_link_id: null });
+  await chartBtn.click();
+  await expect(chartForm).toBeVisible();
+  expect((await groupStructure()).map((entry) => (entry.option ? entry.option.text : '[' + entry.group + ']'))).toEqual(ownTexts);
+  await expect(groupSelect.locator('option:checked')).toHaveText('ShipCountry');
+  await expect(chartNote).toHaveText('Left out for an active PII flag: Email.');
+
+  // A period over a linked date has left out the rows without a match
+  // before they were counted: the caption does not call that none.
+  const captions = await page.evaluate(() => {
+    const answer = { aggregation: 'count', source: 'landed', total_rows: 5, dimension: 'Joined', grain: 'month', linked: { name: 'Customer', dataset: 'Customers', unlinked_rows: 0 } };
+    const period = { field: 'Joined', from: '2026-01-01', to: '2026-12-31' };
+    return [Charts.caption(answer), Charts.caption(Object.assign({}, answer, { period })), Charts.caption(Object.assign({}, answer, { period, dimension: 'Region', grain: null }))].map((parts) => [].concat(parts).join(' · '));
+  });
+  expect(captions[0]).toContain('Rows by month of Joined (Customers) · 0 rows had no match in Customers · 5 rows');
+  expect(captions[1]).toContain('Rows by month of Joined (Customers) · 5 rows');
+  expect(captions[2]).toContain('Rows by Region (Customers) · 0 rows had no match in Customers · 5 rows');
 
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
   expect(pageErrors, 'no page error was raised').toEqual([]);
