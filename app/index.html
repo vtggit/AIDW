@@ -11,9 +11,10 @@
   <link rel="stylesheet" href="css/dashboards.css" />
   <link rel="stylesheet" href="css/charts.css" />
   <link rel="stylesheet" href="css/detail_table.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Loaded with the page, so its text is drawn in its own typeface from the start. -->
+  <link rel="preload" href="fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/ibm-plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
 </head>
 <body data-aidw-page="dashboards">
   <!-- Legacy top header: replaced by the shell sidebar (js/shell.js) on

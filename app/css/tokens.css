@@ -2,8 +2,8 @@
  *
  * The token set from docs/design/design-system.md, section "Tokens" —
  * screens use these variables, never raw values.  The typefaces are
- * IBM Plex Sans (UI text) and IBM Plex Mono (figures), loaded from
- * Google Fonts by the pages' <head>; tabular numbers throughout.
+ * IBM Plex Sans (UI text) and IBM Plex Mono (figures), served
+ * with the pages (css/fonts.css); tabular numbers throughout.
  */
 :root {
     /* Type */

@@ -120,8 +120,6 @@ test('issue1178 freeform', async ({ page }) => {
   const fulfill = (route, status, body) =>
     route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;

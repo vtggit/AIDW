@@ -209,8 +209,6 @@ test('issue1195 freeform', async ({ page }) => {
   page.on('pageerror', (err) => pageErrors.push(String(err)));
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
 
   await page.addInitScript(() => sessionStorage.setItem('aicrm_oidc_state', 'ca-boot'));
 

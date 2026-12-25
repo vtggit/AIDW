@@ -279,10 +279,6 @@ test('issue1061 freeform', async ({ page }) => {
 
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // The web fonts are aborted: the proof needs no external network.
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
-
   // The document route, registered before the api route: it rewrites
   // only the root document — the api route, registered after, keeps the
   // /api/** requests for the mock, and every other read keeps going to

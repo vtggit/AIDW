@@ -13,6 +13,7 @@ FROM nginxinc/nginx-unprivileged:1.25-alpine@sha256:8265b1df5a89cc1a0a067e472bf4
 # 404, not a silent disclosure.
 COPY index.html studio.html /usr/share/nginx/html/
 COPY css/ /usr/share/nginx/html/css/
+COPY fonts/ /usr/share/nginx/html/fonts/
 COPY js/ /usr/share/nginx/html/js/
 
 # Use custom nginx config that sets API base from env
