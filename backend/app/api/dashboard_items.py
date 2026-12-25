@@ -151,7 +151,7 @@ def get_dashboard_item_chart(
 def set_dashboard_item_chart(
     entity_id: str,
     payload: DashboardItemChartUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
 ):
     """Change the tile's chart (admin): its aggregation, measure and grouping
     fields, an optional link for the grouping field, and title.  The tile's
@@ -165,6 +165,7 @@ def set_dashboard_item_chart(
             group_by_field_id=payload.group_by_field_id,
             title=payload.title,
             group_by_link_id=payload.group_by_link_id,
+            actor=user.username or user.sub,
         )
     except LookupError:
         raise HTTPException(
