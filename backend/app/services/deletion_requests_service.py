@@ -18,8 +18,10 @@ class DeletionRequestService:
     def get_deletion_request(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_deletion_request(self, payload: DeletionRequestCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_deletion_request(
+        self, payload: DeletionRequestCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_deletion_request(
         self, entity_id: str, payload: DeletionRequestUpdate

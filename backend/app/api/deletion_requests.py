@@ -39,12 +39,12 @@ def list_deletion_requests(
 )
 def create_deletion_request(
     payload: DeletionRequestIntake,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: DeletionRequestService = Depends(get_service),
 ):
     """Intake only: the request is stored with status "received" and every
     workflow field empty — the body cannot state anything else."""
-    return service.create_deletion_request(payload)
+    return service.create_deletion_request(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=DeletionRequestResponse)

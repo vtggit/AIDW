@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 
 
@@ -32,7 +33,7 @@ class DeletionRequestPostgresRepository:
             row = cur.fetchone()
             return _row_to_dict(row) if row else None
 
-    def create(self, data: dict) -> dict:
+    def create(self, data: dict, actor: str | None = None) -> dict:
         new_id = data.get("id", _generate_id())
         now = datetime.now(timezone.utc)
         with get_cursor() as cur:
@@ -57,6 +58,15 @@ class DeletionRequestPostgresRepository:
                     now,
                 ),
             )
+            if actor:
+                record_audit(
+                    cur,
+                    actor,
+                    "create",
+                    "deletion_requests",
+                    new_id,
+                    detail="intake: received",
+                )
         return self.get_by_id(new_id)
 
     def update(self, entity_id: str, data: dict) -> dict | None:
