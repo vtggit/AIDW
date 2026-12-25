@@ -141,6 +141,12 @@ const Charts = {
    * (the periods a temporal axis is folded into), the dimension's name
    * when it does not, and nothing for a single figure.
    *
+   * A chart grouped by a field of a linked dataset names that dataset
+   * in the first part — `by <dimension> (<dataset>)` where there is no
+   * grain — and, right after it, states how many rows the answer
+   * reports had no match in that dataset, even when that number is
+   * 0. The number is the answer's own, never counted from the series.
+   *
    * The currencies a sum or an average is stated in: when the
    * answer's `currencies` lists one currency and no entry without
    * one, the first part says it behind the measure, before the
@@ -191,6 +197,76 @@ const Charts = {
    * nothing when the load read to the end, when `last_load` is null
    * or absent, or for an answer that is not ingested rows.
    */
+  /** The linked grouping of an answer, as its dataset's name and the
+   * number of rows the answer reports had no match there. `present`
+   * is false unless the answer carries a linked grouping; the name
+   * is '' where the answer names no dataset and the count is null
+   * where it reports none, so a caption invents neither. */
+  _linked(a) {
+    const info = { present: false, dataset: '', count: null };
+    const countKeys = ['unlinked_rows', 'unmatched_rows', 'unlinked_count', 'unmatched_count', 'unmatched', 'unlinked'];
+    const readCount = (src) => {
+      if (!src || typeof src !== 'object') return null;
+      for (const key of countKeys) {
+        const value = src[key];
+        if (typeof value === 'number' && Number.isFinite(value)) return value;
+        if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+      }
+      return null;
+    };
+    const readDataset = (src) => {
+      if (!src || typeof src !== 'object') return '';
+      const dataset = src.dataset;
+      if (typeof dataset === 'string' && dataset.trim() !== '') return dataset.trim();
+      if (dataset && typeof dataset === 'object' && dataset.name !== null && dataset.name !== undefined && String(dataset.name).trim() !== '') return String(dataset.name).trim();
+      for (const key of ['dataset_name', 'datasetName']) {
+        if (src[key] !== null && src[key] !== undefined && String(src[key]).trim() !== '') return String(src[key]).trim();
+      }
+      const linkedDataset = src.linked_dataset;
+      if (typeof linkedDataset === 'string' && linkedDataset.trim() !== '') return linkedDataset.trim();
+      if (linkedDataset && typeof linkedDataset === 'object' && linkedDataset.name !== null && linkedDataset.name !== undefined && String(linkedDataset.name).trim() !== '') return String(linkedDataset.name).trim();
+      return '';
+    };
+    const linked = a.linked;
+    if (linked && typeof linked === 'object') {
+      info.present = true;
+      info.dataset = readDataset(linked);
+      info.count = readCount(linked);
+    } else if (typeof linked === 'string' && linked.trim() !== '') {
+      info.present = true;
+      info.dataset = linked.trim();
+    }
+    if (!info.present && a.linked_dataset && typeof a.linked_dataset === 'object') {
+      info.present = true;
+      info.dataset = readDataset(a.linked_dataset);
+      info.count = readCount(a.linked_dataset);
+    }
+    if (!info.present && typeof a.linked_dataset === 'string' && a.linked_dataset.trim() !== '') {
+      info.present = true;
+      info.dataset = a.linked_dataset.trim();
+    }
+    if (!info.present) {
+      const groupLink = a.group_by_link;
+      if (groupLink && typeof groupLink === 'object') {
+        info.present = true;
+        info.dataset = readDataset(groupLink);
+        info.count = readCount(groupLink);
+      }
+    }
+    if (info.count === null) {
+      const topCount = readCount(a);
+      if (topCount !== null) info.count = topCount;
+    }
+    if (info.count !== null) info.present = true;
+    if (info.present && info.dataset === '') {
+      info.dataset = readDataset(a);
+      if (info.dataset === '' && linked && typeof linked === 'object' && linked.name !== null && linked.name !== undefined && String(linked.name).trim() !== '') {
+        info.dataset = String(linked.name).trim();
+      }
+    }
+    return info;
+  },
+
   caption(d) {
     const a = (d && typeof d === 'object') ? d : {};
     const agg = String(a.aggregation == null ? '' : a.aggregation).toLowerCase();
@@ -232,7 +308,10 @@ const Charts = {
     const grain = a.grain === null || a.grain === undefined ? '' : String(a.grain);
     const dimension = a.dimension === null || a.dimension === undefined ? '' : String(a.dimension);
     const axis = grain !== '' ? grain : dimension;
-    if (axis !== '') what += ` by ${axis}`;
+    const linked = this._linked(a);
+    const axisLabel = (linked.present && linked.dataset !== '' && grain === '' && axis !== '')
+      ? `${dimension} (${linked.dataset})` : axis;
+    if (axisLabel !== '') what += ` by ${axisLabel}`;
 
     let parts;
     if (details) {
@@ -243,6 +322,10 @@ const Charts = {
         : (landed ? 'Rows loaded last' : 'Rows')];
     } else {
       parts = [what];
+      if (linked.present && linked.count !== null) {
+        const countText = `${Charts._fmt(linked.count)} ${linked.count === 1 ? 'row' : 'rows'} had no match`;
+        parts.push(linked.dataset !== '' ? `${countText} in ${linked.dataset}` : countText);
+      }
       if (currencyPart !== null) parts.push(currencyPart);
     }
     // A single figure — no axis — is the only count that leaves the

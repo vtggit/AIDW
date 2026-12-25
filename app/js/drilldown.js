@@ -471,6 +471,18 @@ const Drilldown = {
    * on its first entry. Every label is escaped text — a field's name
    * is hostile input until it is text. The read's withheld field
    * names, in field order, ride back for the note.
+   *
+   * Group by then holds, as an optgroup under each linked dataset's
+   * name, that dataset's fields that are not withheld, read
+   * "<dataset>: <name>" (a date field still "<name> (over time)")
+   * and valued `link:<dataset id>:<field id>`, the two ids encoded
+   * so a field id reused in another dataset cannot stand for the
+   * tile dataset's field. A linked dataset with no loaded data
+   * holds a single disabled "No data yet" option and no field. The
+   * standing grouping marks its optgroup entry where the read
+   * names the link or the dataset it came through, and its bare
+   * field id where it is the tile dataset's own. Withheld linked
+   * fields ride back for the note, named with their dataset.
    */
   _chartOptions(chart) {
     const c = (chart && typeof chart === 'object') ? chart : {};
@@ -479,19 +491,72 @@ const Drilldown = {
       ? '' : String(c.measure_field_id);
     const groupId = (c.group_by_field_id === null || c.group_by_field_id === undefined)
       ? '' : String(c.group_by_field_id);
-    const rawFields = Array.isArray(c.fields) ? c.fields : [];
-    const fields = [];
-    for (const raw of rawFields) {
-      if (!raw || typeof raw !== 'object') continue;
+    const groupLinkId = (c.group_by_link_id === null || c.group_by_link_id === undefined)
+      ? '' : String(c.group_by_link_id);
+    const groupDatasetId = ['group_by_dataset_id', 'group_by_link_dataset_id', 'linked_dataset_id']
+      .map((key) => (c[key] === null || c[key] === undefined ? '' : String(c[key])))
+      .find((value) => value !== '') || '';
+    const parseField = (raw) => {
+      if (!raw || typeof raw !== 'object') return null;
       const fid = (raw.id === null || raw.id === undefined) ? '' : String(raw.id);
-      if (fid === '') continue;
-      fields.push({
+      if (fid === '') return null;
+      return {
         id: fid,
         name: String(raw.name == null ? '' : raw.name),
         kind: String(raw.kind == null ? '' : raw.kind),
         isKey: raw.is_key === true,
         withheld: raw.withheld === true,
-      });
+      };
+    };
+    const rawFields = Array.isArray(c.fields) ? c.fields : [];
+    const fields = [];
+    for (const raw of rawFields) {
+      const field = parseField(raw);
+      if (field) fields.push(field);
+    }
+    const datasetName = (c.dataset && typeof c.dataset === 'object' && c.dataset.name !== null
+      && c.dataset.name !== undefined) ? String(c.dataset.name) : '';
+    const linkedValue = (identifier, fieldId) =>
+      `link:${encodeURIComponent(identifier)}:${encodeURIComponent(fieldId)}`;
+    const links = [];
+    for (const raw of (Array.isArray(c.links) ? c.links : [])) {
+      if (!raw || typeof raw !== 'object') continue;
+      const dataset = raw.dataset;
+      const linkedDataset = raw.linked_dataset;
+      const datasetId = (dataset && typeof dataset === 'object' && dataset.id !== null
+        && dataset.id !== undefined) ? String(dataset.id)
+        : (linkedDataset && typeof linkedDataset === 'object' && linkedDataset.id !== null
+          && linkedDataset.id !== undefined) ? String(linkedDataset.id)
+        : (raw.dataset_id !== null && raw.dataset_id !== undefined) ? String(raw.dataset_id)
+        : (raw.linked_dataset_id !== null && raw.linked_dataset_id !== undefined)
+          ? String(raw.linked_dataset_id) : '';
+      const nameFrom = (value) => (value !== null && value !== undefined && String(value) !== '')
+        ? String(value) : '';
+      const datasetFromDataset = dataset && typeof dataset === 'object'
+        ? nameFrom(dataset.name) : (typeof dataset === 'string' ? nameFrom(dataset)
+        : (linkedDataset && typeof linkedDataset === 'object' ? nameFrom(linkedDataset.name) : ''));
+      const linkId = (raw.id === null || raw.id === undefined) ? '' : String(raw.id);
+      const datasetNameForLink = datasetFromDataset
+        || nameFrom(raw.dataset_name) || nameFrom(raw.name);
+      const identifier = datasetId || linkId;
+      if (datasetNameForLink === '' && identifier === '') continue;
+      const hasData = (() => {
+        if (typeof raw.loaded === 'boolean') return raw.loaded;
+        if (typeof raw.has_data === 'boolean') return raw.has_data;
+        if (typeof raw.hasData === 'boolean') return raw.hasData;
+        if (typeof raw.has_rows === 'boolean') return raw.has_rows;
+        if (dataset && typeof dataset === 'object') {
+          if (typeof dataset.loaded === 'boolean') return dataset.loaded;
+          if (typeof dataset.has_data === 'boolean') return dataset.has_data;
+        }
+        return true;
+      })();
+      const linkFields = [];
+      for (const rawField of (Array.isArray(raw.fields) ? raw.fields : [])) {
+        const field = parseField(rawField);
+        if (field) linkFields.push(field);
+      }
+      links.push({ id: linkId, datasetId, identifier, name: datasetNameForLink, hasData, fields: linkFields });
     }
     const show = [{ label: 'Count of rows', value: 'count' }];
     for (const field of fields) {
@@ -505,14 +570,53 @@ const Drilldown = {
       group.push({
         label: field.kind === 'date' ? `${field.name} (over time)` : field.name,
         value: field.id,
+        ...(datasetName !== '' ? { optgroup: datasetName } : {}),
       });
     }
+    const withheld = fields.filter((field) => field.withheld).map((field) => field.name);
+    for (const link of links) {
+      for (const field of link.fields) {
+        if (field.withheld) {
+          withheld.push(link.name !== '' ? `${field.name} (${link.name})` : field.name);
+        }
+      }
+      if (!link.hasData) {
+        group.push({
+          label: 'No data yet',
+          value: `__no_data__${link.identifier ? ':' + encodeURIComponent(link.identifier) : ''}`,
+          disabled: true,
+          ...(link.name !== '' ? { optgroup: link.name } : {}),
+        });
+        continue;
+      }
+      for (const field of link.fields) {
+        if (field.withheld) continue;
+        if (link.identifier === '') continue;
+        const baseLabel = field.kind === 'date' ? `${field.name} (over time)` : field.name;
+        group.push({
+          label: link.name !== '' ? `${link.name}: ${baseLabel}` : baseLabel,
+          value: linkedValue(link.identifier, field.id),
+          ...(link.name !== '' ? { optgroup: link.name } : {}),
+        });
+      }
+    }
     // The tile's standing choice in the lists' own values: `count`, or
-    // the aggregation with its measure's id, and the grouping's id —
-    // the empty grouping is "No grouping", the list's first entry.
+     // the aggregation with its measure's id, and the grouping's id —
+     // the empty grouping is "No grouping", the list's first entry.
     const showWanted = (aggregation === 'count') ? 'count'
       : (aggregation === 'sum' || aggregation === 'avg') ? `${aggregation}:${measureId}`
       : null;
+    let groupWanted = null;
+    if (groupId !== '') {
+      if (groupLinkId !== '' || groupDatasetId !== '') {
+        const matched = links.find((link) => groupLinkId !== '' && link.id !== '' && link.id === groupLinkId)
+          || links.find((link) => groupDatasetId !== '' && link.datasetId !== '' && link.datasetId === groupDatasetId);
+        groupWanted = (matched && matched.identifier !== '')
+          ? linkedValue(matched.identifier, groupId) : null;
+      } else {
+        groupWanted = groupId;
+      }
+    }
     const mark = (list, wanted) => {
       let marked = false;
       for (const option of list) {
@@ -524,9 +628,13 @@ const Drilldown = {
       if (!marked) list[0].selected = true;
     };
     mark(show, showWanted);
-    mark(group, groupId);
-    const withheld = fields.filter((field) => field.withheld).map((field) => field.name);
-    return { show, group, withheld };
+    mark(group, groupWanted);
+    return {
+      show,
+      group,
+      withheld,
+      links: links.map((link) => ({ id: link.id, datasetId: link.datasetId })),
+    };
   },
 
   /**
@@ -556,7 +664,10 @@ const Drilldown = {
    * focus on Cancel. A submit of a blank title shows its fixed
    * sentence and sends nothing; otherwise the Show value split at its
    * first colon — `count` sends no measure — and the grouping, empty
-   * for no grouping, PUT the choice with the title. A refused PUT
+   * for no grouping, PUT the choice with the title; a linked
+   * grouping sends its field id with the dataset the read offered
+   * for it, and the link where the read offers one, resolved from
+   * the pair its value carries. A refused PUT
    * shows the server's message and keeps the choice where the pane
    * still shows the item; a success hides the form there and re-reads
    * the pane in place with the focus back on Change chart, and it
@@ -583,9 +694,28 @@ const Drilldown = {
       chartBtn.focus();
     };
 
+    let chartLinks = [];
     const renderOptions = (list) => list.map((option) =>
       `<option value="${this._esc(option.value)}"${option.selected ? ' selected' : ''}>${this._esc(option.label)}</option>`
     ).join('');
+    const renderGroupOptions = (list) => {
+      let html = '';
+      let openGroup = null;
+      const closeGroup = () => { if (openGroup !== null) { html += '</optgroup>'; openGroup = null; } };
+      for (const option of list) {
+        const group = (option.optgroup === null || option.optgroup === undefined) ? '' : String(option.optgroup);
+        if (group !== openGroup) {
+          closeGroup();
+          if (group !== '') {
+            html += `<optgroup label="${this._esc(group)}">`;
+            openGroup = group;
+          }
+        }
+        html += `<option value="${this._esc(option.value)}"${option.selected ? ' selected' : ''}${option.disabled ? ' disabled' : ''}>${this._esc(option.label)}</option>`;
+      }
+      closeGroup();
+      return html;
+    };
 
     chartBtn.addEventListener('click', async () => {
       chartBtn.disabled = true;
@@ -600,6 +730,7 @@ const Drilldown = {
       if (!res.ok) {
         showSelect.innerHTML = '';
         groupSelect.innerHTML = '';
+        chartLinks = [];
         note.textContent = '';
         note.hidden = true;
         saveBtn.disabled = true;
@@ -608,8 +739,9 @@ const Drilldown = {
         return;
       }
       const options = this._chartOptions(res.data);
+      chartLinks = Array.isArray(options.links) ? options.links : [];
       showSelect.innerHTML = renderOptions(options.show);
-      groupSelect.innerHTML = renderOptions(options.group);
+      groupSelect.innerHTML = renderGroupOptions(options.group);
       const heading = body.querySelector('h3');
       titleInput.value = heading ? heading.textContent : '';
       if (options.withheld.length > 0) {
@@ -635,13 +767,39 @@ const Drilldown = {
       const colon = showValue.indexOf(':');
       const measure = colon === -1 ? '' : showValue.slice(colon + 1);
       const groupValue = String(groupSelect.value);
+      let groupByFieldId = null;
+      let groupByLinkId = null;
+      let groupByDatasetId = null;
+      if (groupValue !== '' && !groupValue.startsWith('__no_data__')) {
+        if (groupValue.startsWith('link:')) {
+          const rest = groupValue.slice('link:'.length);
+          const split = rest.indexOf(':');
+          if (split !== -1) {
+            const decode = (part) => { try { return decodeURIComponent(part); } catch (err) { return part; } };
+            const identifier = decode(rest.slice(0, split));
+            groupByFieldId = decode(rest.slice(split + 1));
+            const link = chartLinks.find((entry) =>
+              (entry.datasetId !== '' && entry.datasetId === identifier)
+              || (entry.id !== '' && entry.id === identifier));
+            if (link) {
+              if (link.id !== '') groupByLinkId = link.id;
+              if (link.datasetId !== '') groupByDatasetId = link.datasetId;
+            }
+          }
+        } else {
+          groupByFieldId = groupValue;
+        }
+      }
       const seq = this._seq;
-      const res = await ApiClient.put(`/dashboard-items/${encodeURIComponent(id)}/chart`, {
+      const payload = {
         aggregation: colon === -1 ? showValue : showValue.slice(0, colon),
         measure_field_id: measure === '' ? null : measure,
-        group_by_field_id: groupValue === '' ? null : groupValue,
+        group_by_field_id: groupByFieldId,
         title,
-      });
+      };
+      if (groupByLinkId !== null) payload.group_by_link_id = groupByLinkId;
+      if (groupByDatasetId !== null) payload.group_by_dataset_id = groupByDatasetId;
+      const res = await ApiClient.put(`/dashboard-items/${encodeURIComponent(id)}/chart`, payload);
       if (!res.ok) {
         // The pane may have moved on while the PUT was out: the error
         // stands only where its form still does.
