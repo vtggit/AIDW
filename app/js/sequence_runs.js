@@ -128,9 +128,12 @@ const SequenceRuns = {
       const effectiveStatus = this._effectiveStatus(run.status);
       const cells = this._timeCells(run, effectiveStatus, now);
       const reason = this._reason(run.error_detail);
+      let displayName = run.name;
+      if (run.triggered_by === 'schedule') displayName = 'By schedule';
+      else if (typeof run.name === 'string' && /^run-\d+$/.test(run.name)) displayName = 'By hand';
 
       rows += `<tr class="wh-run-row${reason !== '' ? ' has-error' : ''}" data-testid="run-row" data-id="${this._esc(run.id)}">`;
-      rows += `<td data-testid="run-name">${this._esc(run.name)}</td>`;
+      rows += `<td data-testid="run-name">${this._esc(displayName)}</td>`;
       rows += `<td><span data-testid="run-status" data-status="${this._esc(effectiveStatus)}">${this._esc(effectiveStatus)}</span></td>`;
       rows += cells.started;
       rows += cells.finished;
@@ -142,7 +145,7 @@ const SequenceRuns = {
           + this._esc(reason) + '</div></td></tr>';
       }
     }
-    return '<div class="wh-runs-region" data-testid="runs-region">'
+    return '<div class="wh-runs-region" data-testid="runs-region" tabindex="0">'
       + '<table class="wh-runs-table" data-testid="runs-table">'
       + '<thead><tr>'
       + '<th scope="col">Run</th>'
@@ -154,6 +157,15 @@ const SequenceRuns = {
       + '<tbody>' + rows + '</tbody>'
       + '</table>'
       + '</div>';
+  },
+
+  /** The word beside a step, or '' for a status with no word here. */
+  _stepStateWord(status) {
+    if (status === 'running') return 'Running';
+    if (status === 'success' || status === 'completed') return 'Done';
+    if (status === 'failed') return 'Failed';
+    if (status === 'skipped') return 'Skipped';
+    return '';
   },
 
   /**
@@ -169,6 +181,8 @@ const SequenceRuns = {
    * status.
    * A steps payload that is not a list is no steps — iterating it
    * would draw a row per character of it.
+   * A step without a reason carries its state word in an element of
+   * its own (data-testid "run-step-state") beside its row.
    */
   renderRunSteps(steps, runStatus) {
     const list = Array.isArray(steps) ? steps : [];
@@ -186,6 +200,7 @@ const SequenceRuns = {
       const label = step.label || step.name || '';
       const reason = this._reason(step.error_detail);
 
+      html += `<div class="wh-run-step-line">`;
       html += `<div data-testid="run-step-row" data-status="${this._esc(effectiveStatus)}">`;
       html += `${this._esc(label)}`;
       if (reason !== '') {
@@ -193,6 +208,13 @@ const SequenceRuns = {
           ? 'Failed: '
           : effectiveStatus === 'skipped' ? 'Skipped: ' : '';
         html += `<div class="wh-run-step-why" data-testid="run-step-why">${this._esc(prefix + reason)}</div>`;
+      }
+      html += `</div>`;
+      if (reason === '') {
+        const word = this._stepStateWord(effectiveStatus);
+        if (word !== '') {
+          html += `<div data-testid="run-step-state">${this._esc(word)}</div>`;
+        }
       }
       html += `</div>`;
     }
@@ -300,12 +322,24 @@ const SequenceRuns = {
     // skeleton rows.
     let runsOnScreenId = null;
 
-    // The shape the block shows for the run whose poll is active — see
-    // `_drawnShape` — or null while no run of a press is being polled.
-    // A row choice and a new press both set it, so a poll's answer is
-    // never compared against a shape drawn for another sequence or
-    // another run.
-    let drawnShape = null;
+    // The runs the block shows, in display order, and the sequence
+    // whose runs drew the Execute button.  The block's own drawing
+    // updates both, so a press uses the runs on screen rather than a
+    // list captured when a button was drawn.
+    let shownRuns = [];
+    let buttonSequenceId = null;
+    // The run whose steps stand above the history, and the shape
+    // those steps were drawn from: an answer that draws the same
+    // steps leaves their rows in place.
+    let stepsRunId = null;
+    let stepsShape = null;
+    // Followed runs, by id: one interval each, stopped for one run
+    // alone when its question is refused.  `failedPolls` holds the
+    // runs in that bounded failure state until their Retry, and
+    // `pollInFlight` keeps a run to one question at a time.
+    const followed = new Map();
+    const failedPolls = new Set();
+    const pollInFlight = new Set();
 
     // The sequence the latest row choice selected, or null before any
     // choice.  A press of an Execute button belongs to the sequence
@@ -322,42 +356,222 @@ const SequenceRuns = {
     // drops its answer rather than overwriting the run the press drew.
     let pollGeneration = 0;
 
-    // The runs block's one error line: the message is set as text (the
-    // server's message is untrusted) and an earlier press's line is
-    // replaced.  It is appended to the block without rewriting the
-    // block's HTML, so the Execute button keeps its handler; the
-    // note's sentence element, which carries the same test id, is not
-    // taken for the line.
-    const showRunsError = (message) => {
-      let line = null;
-      for (const el of container.querySelectorAll('[data-testid="runs-error"]')) {
-        if (!el.closest('[data-testid="runs-load-error"]')) {
-          line = el;
-          break;
-        }
-      }
-      if (!line) {
-        line = document.createElement('div');
-        line.setAttribute('data-testid', 'runs-error');
-        container.appendChild(line);
-      }
-      line.textContent = message;
+    // The heading and the Execute button share the block's first line,
+    // with the button ending it; notes and error lines go right below
+    // that line, above the steps and the history.
+    const headerAnchor = () => container.querySelector('[data-testid="sequence-execute"]')
+      || container.querySelector('[data-testid="runs-heading"]');
+    const insertBelowHeader = (node) => {
+      const anchor = headerAnchor();
+      if (anchor && anchor.nextSibling) container.insertBefore(node, anchor.nextSibling);
+      else container.appendChild(node);
+    };
+    const clearRunsError = () => {
+      container.querySelectorAll('[data-testid="runs-error"]').forEach((el) => {
+        if (!el.closest('[data-testid="runs-load-error"]')) el.remove();
+      });
+    };
+    const clearLoadNote = () => {
+      container.querySelectorAll('[data-testid="runs-load-error"]').forEach((el) => el.remove());
     };
 
-    // Redraw the block's content — heading, the executed run's steps,
-    // the history — around the Execute button: the button keeps its
-    // place and its handler, and an earlier press's error line or the
-    // failed read's note goes with the rest of the old content.
-    const redrawContent = (stepsHtml, runs) => {
-      const button = container.querySelector('[data-testid="sequence-execute"]');
-      for (const child of Array.from(container.children)) {
-        if (child !== button) container.removeChild(child);
-      }
+    // The runs block's one error line: the message is set as text (the
+    // server's message is untrusted) and an earlier press's line is
+    // replaced, right below the heading's line.  The block is not
+    // rewritten, so the Execute button keeps its place and handler.
+    const showRunsError = (message) => {
+      clearRunsError();
+      const line = document.createElement('div');
+      line.setAttribute('data-testid', 'runs-error');
+      line.setAttribute('role', 'alert');
+      line.textContent = message;
+      insertBelowHeader(line);
+    };
+    const showLoadNote = (apiError, onRetry) => {
+      clearLoadNote();
+      insertBelowHeader(this._buildLoadNote(apiError, onRetry));
+    };
+
+    // Draw the history in place: an existing runs-region keeps its
+    // element, its scroll, and the keyboard; the steps and the
+    // Execute button are not touched.  An empty history replaces it.
+    const updateHistory = (runs) => {
+      shownRuns = Array.isArray(runs) ? runs.slice() : [];
       const tmp = document.createElement('div');
-      tmp.innerHTML = runsHeading + stepsHtml + this.renderRuns(runs);
-      while (tmp.firstChild) {
-        container.insertBefore(tmp.firstChild, button);
+      tmp.innerHTML = this.renderRuns(shownRuns);
+      const newNode = tmp.firstElementChild;
+      if (!newNode) return;
+      const existing = container.querySelector('[data-testid="runs-region"]');
+      const existingEmpty = container.querySelector('[data-testid="runs-empty"]');
+      if (newNode.getAttribute('data-testid') === 'runs-region' && existing) {
+        const top = existing.scrollTop;
+        const left = existing.scrollLeft;
+        existing.innerHTML = newNode.innerHTML;
+        existing.scrollTop = top;
+        existing.scrollLeft = left;
+        return;
       }
+      const anchor = existing || existingEmpty;
+      if (anchor) {
+        anchor.replaceWith(newNode);
+      } else {
+        const stepsHolder = container.querySelector('.seq-run-steps');
+        if (stepsHolder) container.insertBefore(newNode, stepsHolder.nextSibling);
+        else container.appendChild(newNode);
+      }
+    };
+
+    const clearSteps = () => {
+      stepsRunId = null;
+      stepsShape = null;
+      const holder = container.querySelector('.seq-run-steps');
+      if (holder) holder.remove();
+    };
+
+    // Draw a run's steps above the history.  The holder keeps its
+    // element while a run's steps change, and an answer drawing the
+    // same steps leaves every step row in place.
+    const updateStepsForRun = (run) => {
+      if (!run || typeof run !== 'object') return;
+      const shape = this._drawnShape(run);
+      if (stepsRunId !== null && String(stepsRunId) === String(run.id)
+          && stepsShape === shape && container.querySelector('.seq-run-steps')) return;
+      stepsRunId = run.id;
+      stepsShape = shape;
+      let holder = container.querySelector('.seq-run-steps');
+      if (!holder) {
+        holder = document.createElement('div');
+        holder.className = 'seq-run-steps';
+        const historyNode = container.querySelector(
+          '[data-testid="runs-region"], [data-testid="runs-empty"]');
+        if (historyNode) container.insertBefore(holder, historyNode);
+        else container.appendChild(holder);
+      }
+      holder.innerHTML = this.renderRunSteps(run.steps || [], run.status);
+    };
+
+    // The reason a refused start shows: the string `detail` of the
+    // JSON error body when present, otherwise the HTTP status line.
+    const startReason = (result) => {
+      const body = result && result._responseBody;
+      if (body && typeof body.detail === 'string' && body.detail !== '') return body.detail;
+      if (result && typeof result.status === 'number') {
+        return 'Request failed (HTTP ' + result.status + ').';
+      }
+      if (result && typeof result.error === 'string' && result.error !== '') return result.error;
+      return 'Request failed.';
+    };
+
+    const isHidden = () => {
+      if (document.hidden) return true;
+      const section = container.closest ? container.closest('section.wh-panel') : null;
+      if (section && (section.hidden || (section.hasAttribute
+          && section.hasAttribute('hidden')))) return true;
+      return false;
+    };
+
+    const stopFollowingRun = (runId) => {
+      const key = String(runId);
+      if (followed.has(key)) {
+        clearInterval(followed.get(key));
+        followed.delete(key);
+      }
+    };
+    const stopAllPolling = () => {
+      followed.forEach((interval) => clearInterval(interval));
+      followed.clear();
+      failedPolls.clear();
+    };
+    const startFollowingRun = (runId) => {
+      const key = String(runId);
+      if (followed.has(key)) return;
+      followed.set(key, setInterval(() => { pollRun(runId, { checkHidden: true }); }, 2000));
+    };
+
+    // One question for one run.  A tick while the tab or the tool is
+    // hidden, or while a question for this run is still out, asks
+    // nothing.  A refusal stops this run alone, in the bounded
+    // failure state its note's Retry restarts; an answer refreshes
+    // the history (so ages go on) and, for the run whose steps are
+    // shown, its steps when they have changed.
+    const pollRun = async (runId, opts) => {
+      const checkHidden = !!(opts && opts.checkHidden);
+      if (checkHidden && isHidden()) return 'skipped';
+      const key = String(runId);
+      if (pollInFlight.has(key)) return 'in-flight';
+      pollInFlight.add(key);
+      const generationAtSend = pollGeneration;
+      const sequenceAtSend = activeSequenceId;
+      try {
+        const pollRes = await ApiClient.get('/sequence-runs/' + encodeURIComponent(runId));
+        if (generationAtSend !== pollGeneration || sequenceAtSend !== activeSequenceId) {
+          return 'stale';
+        }
+        if (!pollRes.ok) {
+          stopFollowingRun(runId);
+          failedPolls.add(key);
+          showLoadNote(pollRes.error, retryFailedPolls);
+          return 'stopped';
+        }
+        const polledRun = pollRes.data;
+        if (!polledRun || typeof polledRun !== 'object' || polledRun.id == null
+            || polledRun.id === '') {
+          stopFollowingRun(runId);
+          failedPolls.add(key);
+          showLoadNote(null, retryFailedPolls);
+          return 'stopped';
+        }
+        const index = shownRuns.findIndex((r) => r && String(r.id) === String(polledRun.id));
+        if (index >= 0) shownRuns[index] = polledRun;
+        else shownRuns.unshift(polledRun);
+        if (stepsRunId !== null && String(stepsRunId) === String(polledRun.id)) {
+          updateStepsForRun(polledRun);
+        }
+        updateHistory(shownRuns);
+        if (index === 0) followLast(sequenceAtSend, polledRun);
+        if (this.isTerminal(this._effectiveStatus(polledRun.status))) {
+          stopFollowingRun(runId);
+          return 'done';
+        }
+        return 'running';
+      } catch (_err) {
+        stopFollowingRun(runId);
+        failedPolls.add(key);
+        showLoadNote(null, retryFailedPolls);
+        return 'stopped';
+      } finally {
+        pollInFlight.delete(key);
+      }
+    };
+
+    const retryFailedPolls = async () => {
+      const failed = Array.from(failedPolls);
+      failedPolls.clear();
+      clearLoadNote();
+      for (const runId of failed) {
+        const result = await pollRun(runId, { checkHidden: false });
+        if (result === 'running') startFollowingRun(runId);
+      }
+    };
+
+    // Follow the unfinished runs standing before the first finished
+    // one of a list: each is asked every 2 s, and the first one's
+    // steps are asked for at once, with nothing said of them until
+    // the answer comes.
+    const setupFollowing = (runs) => {
+      stopAllPolling();
+      clearSteps();
+      const followedRuns = [];
+      for (const run of runs) {
+        if (!run || typeof run !== 'object') continue;
+        if (this.isTerminal(this._effectiveStatus(run.status))) break;
+        followedRuns.push(run);
+      }
+      if (followedRuns.length === 0) return;
+      stepsRunId = followedRuns[0].id;
+      stepsShape = null;
+      followedRuns.forEach((run) => startFollowingRun(run.id));
+      pollRun(followedRuns[0].id, { checkHidden: false });
     };
 
     // Redraw one sequence's last-run line from a run, when the
@@ -422,8 +636,12 @@ const SequenceRuns = {
       container.removeAttribute('aria-busy');
       if (!res.ok) {
         runsOnScreenId = null;
+        buttonSequenceId = null;
+        shownRuns = [];
+        clearSteps();
+        clearRunsError();
         container.innerHTML = runsHeading;
-        container.appendChild(this._buildLoadNote(res.error, () => loadRuns(id, token)));
+        insertBelowHeader(this._buildLoadNote(res.error, () => loadRuns(id, token)));
         return;
       }
 
@@ -432,186 +650,107 @@ const SequenceRuns = {
       // read of its sequence_id throws.
       const filteredRuns = allRuns.filter(r => r != null && r.sequence_id === id);
 
-      // Render heading + history + execute button (admin-only)
-      let html = runsHeading + this.renderRuns(filteredRuns);
+      // Render heading + history + execute button (admin-only),
+      // keeping an Execute button already on screen in its element:
+      // the heading stays first, the button ends its line.
+      const existingBtn = container.querySelector('[data-testid="sequence-execute"]');
+      if (existingBtn) existingBtn.remove();
+      container.innerHTML = runsHeading;
+      clearSteps();
+      clearRunsError();
       if (Auth.isAdmin()) {
-        html += `<button data-testid="sequence-execute" data-requires-role="admin">Execute</button>`;
+        const btn = existingBtn || document.createElement('button');
+        btn.setAttribute('data-testid', 'sequence-execute');
+        btn.setAttribute('data-requires-role', 'admin');
+        btn.textContent = 'Execute';
+        btn.removeAttribute('disabled');
+        btn.removeAttribute('aria-disabled');
+        container.appendChild(btn);
       }
-      container.innerHTML = html;
+      buttonSequenceId = id;
+      updateHistory(filteredRuns);
       // The "No runs yet" empty state is not the sequence's runs on screen:
       // a re-read of it goes to the skeleton rows.
       runsOnScreenId = filteredRuns.length > 0 ? id : null;
       followLast(id, filteredRuns.length > 0 ? filteredRuns[0] : null);
+      setupFollowing(filteredRuns);
+    };
 
-      // Bind execute click
-      const executeBtn = container.querySelector('[data-testid="sequence-execute"]');
+    // Execute, delegated so a button kept across a re-read still
+    // works: the run belongs to the sequence whose runs drew the
+    // button, not the row chosen while the press is carried out.
+    container.addEventListener('click', async (e) => {
+      const executeBtn = e.target.closest('[data-testid="sequence-execute"]');
       if (!executeBtn) return;
-
-      executeBtn.addEventListener('click', async () => {
-        // The created run belongs to the sequence whose runs this
-        // button sits under — the row whose choice drew it — not the
-        // row chosen last: another row may be chosen while the press
-        // is carried out.
-        const history = filteredRuns;
-
-        this._clearPolling();
-
-        if (!Auth.isAdmin()) {
-          showRunsError('Could not start a run. Not authorized to execute runs.');
-          return;
-        }
-
-        // One run per press: the button is off before anything is
-        // sent, so a press while a run is being created and started
-        // sends nothing.
-        executeBtn.disabled = true;
-
-        // Create run
+      if (e.detail > 1) return;
+      if (executeBtn.disabled || executeBtn.getAttribute('aria-disabled') === 'true') return;
+      if (!Auth.isAdmin()) {
+        showRunsError('Could not start a run. Not authorized to execute runs.');
+        return;
+      }
+      const id = buttonSequenceId || activeSequenceId;
+      if (!id) return;
+      executeBtn.removeAttribute('disabled');
+      executeBtn.disabled = false;
+      executeBtn.setAttribute('aria-disabled', 'true');
+      try {
         const createRes = await ApiClient.post('/sequence-runs', {
           name: 'run-' + Date.now(),
           sequence_id: id,
         });
-
         if (!createRes.ok) {
           if (activeSequenceId === id) {
-            showRunsError('Could not start a run. ' + createRes.error);
+            showRunsError('Could not start a run. ' + startReason(createRes));
           }
-          executeBtn.disabled = false;
           return;
         }
-
-        // The create may answer with no run: nothing to execute, so
-        // the press stops with the failed-press line and the button on
-        // again, and the block keeps what it shows.
         const run = createRes.data;
-        if (run == null || run.id == null || run.id === '') {
+        if (run == null || typeof run !== 'object' || run.id == null || run.id === '') {
           if (activeSequenceId === id) {
             showRunsError('Could not start a run. '
               + (createRes.error || 'The server did not return a run.'));
           }
-          executeBtn.disabled = false;
           return;
         }
-        const runId = run.id;
-
-        // Execute run
-        const execRes = await ApiClient.post(`/sequence-runs/${runId}/execute`);
-
+        const execRes = await ApiClient.post(
+          '/sequence-runs/' + encodeURIComponent(run.id) + '/execute');
         if (!execRes.ok) {
           if (activeSequenceId === id) {
-            showRunsError('Could not start a run. ' + execRes.error);
+            showRunsError('Could not start a run. ' + startReason(execRes));
           }
-          executeBtn.disabled = false;
           return;
         }
-
         const finalRun = execRes.data;
-
-        // The started run is the newest of its sequence whether or
-        // not the block still shows this sequence: its row's line
-        // follows it even when the press's block is dropped below.
         if (finalRun && typeof finalRun === 'object') {
           followLast(id, finalRun);
         }
-
-        // The run is created and started: the button is on again.
-        executeBtn.disabled = false;
-
-        // Another row was chosen while the press was carried out: the
-        // run was created and started, but neither the run nor a
-        // refused start's line is drawn into the runs of the row
-        // chosen afterwards, and the run is not polled.  Choosing the
-        // sequence whose button was pressed again keeps this block, so
-        // its run is drawn and polled like any other press.
         if (activeSequenceId !== id) return;
-
-        // The block shows this press's run from here on: the answer of
-        // an earlier press's poll, still in flight, finds its
-        // generation superseded and draws nothing.
-        const generation = ++pollGeneration;
-        // The block is drawn, not loading: the busy mark the re-read
-        // that is still out set for it goes off with the draw.
+        // A run without a usable id cannot be drawn or followed.
+        if (!finalRun || typeof finalRun !== 'object' || finalRun.id == null
+            || finalRun.id === '') return;
+        pollGeneration += 1;
         container.removeAttribute('aria-busy');
-
-        // Render heading + steps + re-render history
-        drawnShape = this._drawnShape(finalRun);
-        redrawContent(
-          this.renderRunSteps(finalRun.steps || [], finalRun.status),
-          history.concat([finalRun])
-        );
+        clearRunsError();
+        clearLoadNote();
+        updateStepsForRun(finalRun);
+        updateHistory([finalRun].concat(
+          shownRuns.filter((r) => r && String(r.id) !== String(finalRun.id))));
+        // The run that was started comes first, so the history goes to
+        // its top, where that run stands.
+        const region = container.querySelector('[data-testid="runs-region"]');
+        if (region) region.scrollTop = 0;
         runsOnScreenId = id;
-
-        // Poll until terminal
-        const effectiveStatus = this._effectiveStatus(finalRun.status);
-        if (this.isTerminal(effectiveStatus)) {
-          return;
+        if (!this.isTerminal(this._effectiveStatus(finalRun.status))) {
+          startFollowingRun(finalRun.id);
         }
-
-        // One poll of the press's run: a refusal stops polling and
-        // adds the failed read's note after the run's steps and
-        // history, which stay — the block is not re-parsed — and the
-        // note's Retry removes it and polls the run again, at once
-        // and then on the same 2 s interval until the run finishes; an
-        // answer that shows the run and its steps as the block already
-        // shows them leaves every element in place, and any other
-        // answer redraws the block with them — a finished run with the
-        // run listed at its new status.  A later row selection may
-        // have superseded the poll while it was in flight: its answer
-        // describes the executed run of the earlier selection and must
-        // not overwrite the runs of the row chosen afterwards.  The
-        // same holds for a newer press of this block's own Execute
-        // button, which took the block over: only the answer is
-        // dropped, and the run the block shows now keeps polling.
-        const pollOnce = async () => {
-          const pollRes = await ApiClient.get(`/sequence-runs/${runId}`);
-          if (generation !== pollGeneration) return 'stale';
-          if (!pollRes.ok) {
-            this._clearPolling();
-            const note = this._buildLoadNote(pollRes.error, async () => {
-              note.remove();
-              if ((await pollOnce()) === 'running') startPolling();
-            });
-            const earlier = container.querySelector('[data-testid="runs-load-error"]');
-            if (earlier) earlier.remove();
-            container.appendChild(note);
-            return 'stopped';
-          }
-
-          const polledRun = pollRes.data;
-          const polledStatus = this._effectiveStatus(polledRun.status);
-          const terminal = this.isTerminal(polledStatus);
-          const shape = this._drawnShape(polledRun);
-          // Nothing new to show: the steps and the run's row already
-          // on screen are what the answer describes, so they stay —
-          // no element is replaced — and the polling goes on.
-          if (shape === drawnShape && !terminal) return 'running';
-
-          if (terminal) this._clearPolling();
-          drawnShape = shape;
-          // The finished run stays listed, with its new status, after
-          // the runs read before the press.
-          redrawContent(
-            this.renderRunSteps(polledRun.steps || [], polledRun.status),
-            history.concat([polledRun])
-          );
-          followLast(id, polledRun);
-          runsOnScreenId = id;
-          return terminal ? 'done' : 'running';
-        };
-
-        // The run's polling: the first poll goes out 2 s after the
-        // press, and the note's Retry after a failed poll starts the
-        // same interval again.
-        const startPolling = () => {
-          this._clearPolling();
-          this._pollInterval = setInterval(() => {
-            pollOnce();
-          }, 2000);
-        };
-
-        startPolling();
-      });
-    };
+      } catch (_err) {
+        if (activeSequenceId === id) {
+          showRunsError('Could not start a run. Request failed.');
+        }
+      } finally {
+        executeBtn.removeAttribute('aria-disabled');
+      }
+    });
 
     // Bind delegated click listener for sequence rows (rendered by sequences.js)
     document.addEventListener('click', async (e) => {
@@ -621,13 +760,14 @@ const SequenceRuns = {
       const id = row.dataset.id;
       const token = ++selectionToken;
       activeSequenceId = id;
-      // The choice ends the poll of an earlier press: what its own poll
-      // may later be compared against starts fresh, and its answer no
-      // longer draws anything — a press of this sequence's Execute
-      // button takes ownership of the block again.
-      drawnShape = null;
+      // The choice ends polling: what its own poll may later be
+      // compared against starts fresh, and its answer no longer
+      // draws anything — a press of this sequence's Execute button
+      // takes ownership of the block again.
       pollGeneration += 1;
-      this._clearPolling();
+      stopAllPolling();
+      clearRunsError();
+      clearLoadNote();
       loadRuns(id, token);
     });
   },

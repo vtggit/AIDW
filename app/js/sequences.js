@@ -129,9 +129,10 @@ const Sequences = {
       tasks = process.getElementsByTagNameNS('*', 'serviceTask');
     }
 
-    // Build vertical flow layout: start → [arrow + step]* → arrow → end
+    // Build horizontal flow layout: start → [arrow + step]* → arrow → end,
+    // wrapping to the next line when the pane runs out of room.
     let html = '<div class="wh-flow">';
-    html += '<div class="wh-flow-node" data-testid="flow-start"></div>';
+    html += '<div class="wh-flow-node" data-testid="flow-start">Start</div>';
 
     for (let i = 0; i < tasks.length; i++) {
       const name = tasks[i].getAttribute('name') || '';
@@ -140,8 +141,11 @@ const Sequences = {
     }
 
     html += '<div class="wh-flow-arrow"></div>';
-    html += '<div class="wh-flow-node" data-testid="flow-end"></div>';
+    html += '<div class="wh-flow-node" data-testid="flow-end">End</div>';
     html += '</div>';
+    if (tasks.length === 0) {
+      html += '<div data-testid="flow-empty">This sequence has no steps yet.</div>';
+    }
 
     return html;
   },
@@ -175,7 +179,26 @@ const Sequences = {
    * rows — or the empty/error note — go into the rows area that scrolls
    * on its own below them.
    */
-  _commitList(rowsEl, headEl, data) {
+  _commitList(rowsEl, headEl, data, createInfo) {
+    // The head and the rows are about to be replaced: remember what a
+    // person had typed and where the keyboard was, so a re-read does
+    // not lose either.  A successful create has emptied the field
+    // already when it still held the name that was sent, so a field
+    // that is empty, or still holds that name, means nobody went on
+    // and the new row takes the keyboard.  A newer name typed
+    // meanwhile stays, with the keyboard.
+    const oldInput = headEl ? headEl.querySelector('[data-testid="sequence-name-input"]') : null;
+    const oldInputValue = oldInput ? oldInput.value : null;
+    const oldActive = document.activeElement;
+    const inputHadFocus = !!(oldInput && oldActive === oldInput);
+    const buttonHadFocus = !!(oldActive && typeof oldActive.matches === 'function'
+      && oldActive.matches('[data-testid="sequence-create"]'));
+    let activeRowId = null;
+    if (oldActive && typeof oldActive.matches === 'function'
+        && oldActive.matches('[data-testid="sequence-row"]')
+        && oldActive.dataset && oldActive.dataset.id !== undefined) {
+      activeRowId = oldActive.dataset.id;
+    }
     const tmp = document.createElement('div');
     tmp.innerHTML = this.renderList(data);
     if (headEl) {
@@ -190,6 +213,45 @@ const Sequences = {
       if (child.matches('[data-testid="sequence-name-input"], [data-testid="sequence-create"]')) return;
       rowsEl.appendChild(child);
     });
+    const newInput = headEl ? headEl.querySelector('[data-testid="sequence-name-input"]') : null;
+    if (newInput && oldInputValue !== null) {
+      const sentName = createInfo && typeof createInfo.name === 'string' ? createInfo.name : null;
+      const nobodyWentOn = oldInputValue === '' || oldInputValue.trim() === sentName;
+      if (sentName !== null && nobodyWentOn) {
+        newInput.value = '';
+        if ((inputHadFocus || buttonHadFocus) && activeRowId === null) {
+          let targetRow = null;
+          if (createInfo.id !== undefined && createInfo.id !== null && createInfo.id !== '') {
+            rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
+              if (!targetRow && r.dataset && String(r.dataset.id) === String(createInfo.id)) targetRow = r;
+            });
+          }
+          if (!targetRow) {
+            rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
+              if (targetRow) return;
+              const nameEl = r.querySelector('.wh-seq-name');
+              if (nameEl && nameEl.textContent.trim() === sentName) targetRow = r;
+            });
+          }
+          if (targetRow) targetRow.focus();
+          else newInput.focus();
+        }
+      } else {
+        newInput.value = oldInputValue;
+        if (inputHadFocus) newInput.focus();
+        else if (buttonHadFocus) {
+          const newCreateBtn = headEl.querySelector('[data-testid="sequence-create"]');
+          if (newCreateBtn) newCreateBtn.focus();
+        }
+      }
+    }
+    if (activeRowId !== null) {
+      let targetRow = null;
+      rowsEl.querySelectorAll('[data-testid="sequence-row"]').forEach((r) => {
+        if (!targetRow && r.dataset && String(r.dataset.id) === String(activeRowId)) targetRow = r;
+      });
+      if (targetRow) targetRow.focus();
+    }
     // The empty state's start control is bound when the state is
     // rendered, so every re-render — a repeated empty state among
     // them — hands out a working control: the press moves the focus
@@ -384,6 +446,12 @@ const Sequences = {
     // The sequences of the last list answer, so a chosen row's line
     // can be drawn without another read.
     let lastSequences = [];
+    // A create that is out, and the one a successful create is
+    // re-reading the list for: the re-read clears the field only
+    // when it still holds the name that was sent, and hands the
+    // keyboard to the new row unless a person has gone on meanwhile.
+    let createInFlight = false;
+    let pendingCreate = null;
 
     const showSchedule = (seq) => {
       if (typeof SequenceSchedule === 'undefined' || !SequenceSchedule
@@ -408,7 +476,7 @@ const Sequences = {
     // after a Create) stay until the answer, the chosen row keeping
     // its mark.  The latest answer removes the busy mark whatever it
     // is; an answer a newer load superseded changes nothing.
-    const loadList = async () => {
+    const loadList = async (createInfoOverride) => {
       const token = ++listToken;
       rowsEl.setAttribute('aria-busy', 'true');
       if (!rowsEl.querySelector('[data-testid="sequence-row"]')) {
@@ -428,7 +496,8 @@ const Sequences = {
         ));
         return;
       }
-      this._commitList(rowsEl, headEl, result.data);
+      this._commitList(rowsEl, headEl, result.data,
+        createInfoOverride !== undefined ? createInfoOverride : pendingCreate);
       lastSequences = Array.isArray(result.data) ? result.data : [];
       if (currentId !== null) {
         let chosenRow = null;
@@ -484,7 +553,7 @@ const Sequences = {
         downloadBtn.hidden = true;
       }
 
-      const res = await ApiClient.get(`/load-sequences/${id}/bpmn`);
+      const res = await ApiClient.get(`/load-sequences/${encodeURIComponent(id)}/bpmn`);
       // A later row selection superseded this read: drop its answer —
       // it neither fills the detail nor clears its busy mark.
       if (token !== selectionToken) return;
@@ -548,15 +617,78 @@ const Sequences = {
     // The rows' and the Create's listeners are bound before the first
     // list read, so a list a Retry has read works at once.
 
+    // A Create attempt, shared by the button and by Enter in the
+    // name field.  While one is out the button carries
+    // aria-disabled (not disabled, so it keeps the keyboard) and a
+    // second attempt sends nothing; a refusal leaves the name and
+    // the keyboard where they are and works the button again.
+    const attemptCreate = async () => {
+      if (createInFlight) return;
+      const btn = listPane.querySelector('[data-testid="sequence-create"]');
+      if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return;
+      const input = listPane.querySelector('[data-testid="sequence-name-input"]');
+      if (!input) return;
+      const name = typeof input.value === 'string' ? input.value.trim() : '';
+      if (!name) {
+        this._showNameRequiredError(headEl, input);
+        return;
+      }
+      createInFlight = true;
+      btn.removeAttribute('disabled');
+      btn.disabled = false;
+      btn.setAttribute('aria-disabled', 'true');
+      let createResult = null;
+      try {
+        createResult = await ApiClient.post('/load-sequences', { name });
+      } catch (_err) {
+        createResult = { ok: false, error: 'Network error' };
+      }
+      if (!createResult || !createResult.ok) {
+        btn.removeAttribute('aria-disabled');
+        createInFlight = false;
+        this._showCreateError(headEl, createResult ? createResult.error : undefined);
+        return;
+      }
+      const createdId = createResult.data && typeof createResult.data === 'object'
+        ? createResult.data.id : undefined;
+      const createInfo = { name, id: createdId };
+      pendingCreate = createInfo;
+      this._clearCreateError(headEl);
+      // The create has landed: the field is emptied now, unless another
+      // name stands in it by then, so the next name can be typed while
+      // the list is read again.
+      const field = listPane.querySelector('[data-testid="sequence-name-input"]');
+      if (field && field.value.trim() === name) field.value = '';
+      // The create itself is done: the button works again while the
+      // re-read is out, so a second create can go out before the
+      // first re-read answers.  The re-read carries its own create
+      // info, so a later create does not rewrite this one's commit.
+      createInFlight = false;
+      btn.removeAttribute('aria-disabled');
+      try {
+        await loadList(createInfo);
+      } finally {
+        if (pendingCreate === createInfo) pendingCreate = null;
+      }
+    };
+
     // Enter or Space on a focused row does what a click on it does: the
     // click reaches both this flow's loader and the run history's own
     // click listener (js/sequence_runs.js), so the sequence's runs load
     // too.  The key's own default action is prevented, so Space does not
-    // scroll.  A key pressed in the name field or the Create button is
-    // left to that control.
+    // scroll.  Enter in the name field does what the Create button
+    // does, except an Enter that ends the input of a character.
     listPane.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
       const target = event.target;
+      if (target && typeof target.matches === 'function'
+          && target.matches('[data-testid="sequence-name-input"]')) {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        if (!listPane.querySelector('[data-testid="sequence-create"]')) return;
+        event.preventDefault();
+        attemptCreate();
+        return;
+      }
+      if (event.key !== 'Enter' && event.key !== ' ') return;
       if (!target || typeof target.closest !== 'function') return;
       const row = target.closest('[data-testid="sequence-row"]');
       if (!row || target !== row) return;
@@ -579,39 +711,10 @@ const Sequences = {
     });
 
     // Bind delegated click handler for create sequence button
-    listPane.addEventListener('click', async (e) => {
+    listPane.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-testid="sequence-create"]');
-      // A create in flight holds the button off, so a second press
-      // meanwhile sends nothing.
-      if (!btn || btn.disabled) return;
-
-      const input = listPane.querySelector('[data-testid="sequence-name-input"]');
-      const name = input.value.trim();
-      // A blank name sends nothing: the head's alert says why, the
-      // field takes the invalid mark, and the focus returns to it.
-      if (!name) {
-        this._showNameRequiredError(headEl, input);
-        return;
-      }
-
-      // Off until the server answers the create; the redraw after a
-      // successful one hands out a fresh button.
-      btn.disabled = true;
-      let createResult;
-      try {
-        createResult = await ApiClient.post('/load-sequences', { name });
-      } finally {
-        btn.disabled = false;
-      }
-      if (!createResult.ok) {
-        this._showCreateError(headEl, createResult.error);
-        return;
-      }
-
-      // The create landed: an earlier refusal's line goes with it,
-      // before the re-read, so a re-read that fails cannot leave it.
-      this._clearCreateError(headEl);
-      await loadList();
+      if (!btn) return;
+      attemptCreate();
     });
 
     // A name typed into the invalid field clears the head's alert the

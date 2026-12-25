@@ -326,12 +326,12 @@ test('issue966 freeform', async ({ page }) => {
   await expect.poll(() => startRunIds.length, 'one create and one start are sent').toBe(2);
   const doubleRunId = startRunIds[startRunIds.length - 1];
   await expect(block.locator('[data-testid="run-row"][data-id="' + doubleRunId + '"]'),
-    'the run is listed after the earlier run').toBeVisible();
+    'the run is listed before the earlier run').toBeVisible();
   await expect.poll(() => pollRunIds.includes(doubleRunId), 'the run is polled').toBe(true);
   await expect(block.locator('[data-testid="run-row"][data-id="' + doubleRunId + '"] [data-testid="run-status"]'),
     'the finished run is listed with its new status').toHaveText('completed');
-  expect(await runRowIds(), 'the finished run stays after the runs read before the press')
-    .toEqual([EARLIER_RUN.id, doubleRunId]);
+  expect(await runRowIds(), 'the finished run stands before the runs read before the press')
+    .toEqual([doubleRunId, EARLIER_RUN.id]);
 
   // ------------------------------------------------------------------
   // The second sequence chosen during a held create: once released,
