@@ -1,4 +1,13 @@
-"""Validate a proposed delta over a process definition without persisting anything."""
+"""Validate a proposed delta over a process definition without persisting anything.
+
+Text fields are capped at 255 characters, the width of the VARCHAR(255)
+columns they map to in the process tables, so an accepted delta fits those
+columns without truncation. ``candidate_groups`` holds at most 32 entries,
+and each of the four delta lists holds at most 200 entries; a delta adding
+more than 200 steps and flows together is rejected as too large.
+"""
+
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -15,6 +24,9 @@ from app.observability.logging import get_request_id
 
 router = APIRouter(prefix="/api/process-definitions", tags=["process-validate"])
 
+# A text field capped at the width of the VARCHAR(255) columns it maps to.
+BoundedString = Annotated[str, Field(max_length=255)]
+
 
 def _split_groups(value):
     """The candidate_groups column is a single VARCHAR; the ir contract wants list[str] | None."""
@@ -30,28 +42,28 @@ def _int_version(value):
 
 
 class StepDelta(BaseModel):
-    step_key: str
-    name: str | None = None
+    step_key: str = Field(..., max_length=255)
+    name: str | None = Field(default=None, max_length=255)
     ordinal: int
-    step_type: str
-    service_impl: str | None = None
-    candidate_groups: list[str] | None = None
-    form_key: str | None = None
+    step_type: str = Field(..., max_length=255)
+    service_impl: str | None = Field(default=None, max_length=255)
+    candidate_groups: list[BoundedString] | None = Field(default=None, max_length=32)
+    form_key: str | None = Field(default=None, max_length=255)
 
 
 class FlowDelta(BaseModel):
-    flow_key: str
-    source_step: str
-    target_step: str
-    condition_expression: str | None = None
+    flow_key: str = Field(..., max_length=255)
+    source_step: str = Field(..., max_length=255)
+    target_step: str = Field(..., max_length=255)
+    condition_expression: str | None = Field(default=None, max_length=255)
     is_default: bool = False
 
 
 class ValidateRequest(BaseModel):
-    add_steps: list[StepDelta] = Field(default_factory=list)
-    add_flows: list[FlowDelta] = Field(default_factory=list)
-    remove_step_keys: list[str] = Field(default_factory=list)
-    remove_flow_keys: list[str] = Field(default_factory=list)
+    add_steps: list[StepDelta] = Field(default_factory=list, max_length=200)
+    add_flows: list[FlowDelta] = Field(default_factory=list, max_length=200)
+    remove_step_keys: list[BoundedString] = Field(default_factory=list, max_length=200)
+    remove_flow_keys: list[BoundedString] = Field(default_factory=list, max_length=200)
 
 
 @router.post("/{definition_id}/validate")
