@@ -62,14 +62,21 @@
     overflow-wrap: anywhere;
 }
 
-/* Each part of the caption stands in a span of its own: a line break
-   falls between the parts.  A part of more than 32 characters flows
-   as inline text instead of standing in a box of its own, so it
-   breaks at its spaces and the dot behind it follows its last word;
-   a shorter part stays in its box and never breaks inside itself —
-   the caption breaks the same way it does in the tile. */
+/* Each part of the caption stands in a span of its own, in one group
+   with the dot behind it: a line break falls between the groups, so no
+   line starts with a dot.  A part of more than 32 characters flows as
+   inline text instead of standing in a box of its own, so it breaks at
+   its spaces and the dot behind it follows its last word; a shorter
+   part stays in its box and never breaks inside itself — the caption
+   breaks the same way it does in the tile (warehouse.css). */
+#drilldown-body .dd-provenance .dd-prov-group {
+    white-space: nowrap;
+}
+
 #drilldown-body .dd-provenance .dd-prov-part {
     display: inline-block;
+    max-width: calc(100% - 1em);
+    white-space: normal;
     overflow-wrap: anywhere;
 }
 

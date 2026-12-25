@@ -343,7 +343,7 @@ test('issue1061 freeform', async ({ page }) => {
   // The caption's parts: its element children, each a span holding one
   // part as text.
   const partsOf = (id) => meta(id).evaluate((el) =>
-    [...el.children].map((c) => ({ tag: c.tagName, text: c.textContent })));
+    [...el.querySelectorAll('.wh-chart-meta-part')].map((c) => ({ tag: c.tagName, text: c.textContent })));
 
   // ------------------------------------------------------------------
   // The same page without js/time_format.js: TimeFormat is unavailable,
@@ -499,7 +499,7 @@ test('issue1061 freeform', async ({ page }) => {
     // ------------------------------------------------------------------
     const dayCap = await tile('item-1061-day').evaluate((el) => {
       const metaEl = el.querySelector('[data-testid="chart-meta"]');
-      const parts = [...metaEl.children].map((p) => ({
+      const parts = [...metaEl.querySelectorAll('.wh-chart-meta-part')].map((p) => ({
         text: p.textContent,
         h: p.getBoundingClientRect().height,
       }));
@@ -523,7 +523,7 @@ test('issue1061 freeform', async ({ page }) => {
       const cs = getComputedStyle(el);
       const contentWidth = box.width
         - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const parts = [...el.querySelector('[data-testid="chart-meta"]').children].map((p) => {
+      const parts = [...el.querySelectorAll('[data-testid="chart-meta"] .wh-chart-meta-part')].map((p) => {
         const lines = p.getClientRects().length;
         const r = p.getBoundingClientRect();
         const saved = p.style.cssText;

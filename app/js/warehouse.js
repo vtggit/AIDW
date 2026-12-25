@@ -1075,7 +1075,8 @@ const Warehouse = {
      * figures are, which rows they cover, how fresh they are — with a
      * " · " between them, each part in a span of its own and put in as
      * text, never as HTML.  A caption that needs a second line breaks
-     * between its parts (css); a part of more than 32 characters
+     * between its parts, behind the dot: a part and its dot stand in
+     * one group (css).  A part of more than 32 characters
      * carries the wh-chart-meta-flows class and flows as inline text,
      * breaking at its spaces, while a shorter part stays in a box of
      * its own.  A page without the charts module falls back to the
@@ -1085,8 +1086,10 @@ const Warehouse = {
             const parts = Charts.caption(d);
             if (parts.length) {
                 const spans = parts
-                    .map((p) => `<span class="wh-chart-meta-part${p.length > 32 ? ' wh-chart-meta-flows' : ''}">${Warehouse._esc(p)}</span>`)
-                    .join(' \u00b7 ');
+                    .map((p, i) => '<span class="wh-chart-meta-group">'
+                        + `<span class="wh-chart-meta-part${p.length > 32 ? ' wh-chart-meta-flows' : ''}">${Warehouse._esc(p)}</span>`
+                        + `${i < parts.length - 1 ? '\u00a0\u00b7' : ''}</span>`)
+                    .join(' ');
                 return `<div class="wh-chart-meta" data-testid="chart-meta">${spans}</div>`;
             }
         }

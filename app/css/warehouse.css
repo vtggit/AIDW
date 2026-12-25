@@ -566,13 +566,21 @@
     overflow-wrap: anywhere;
 }
 
-/* Each part of the caption stands in a span of its own: a line break
-   falls between the parts.  A part of more than 32 characters flows
-   as inline text instead of standing in a box of its own, so it
-   breaks at its spaces and the dot behind it follows its last word;
-   a shorter part stays in its box and never breaks inside itself. */
+/* Each part of the caption stands in a span of its own, in one group
+   with the dot behind it: a line break falls between the groups, so no
+   line starts with a dot.  A part of more than 32 characters flows as
+   inline text instead of standing in a box of its own, so it breaks at
+   its spaces and the dot behind it follows its last word; a shorter
+   part stays in its box and never breaks inside itself. */
+.wh-chart-meta-group {
+    white-space: nowrap;
+}
+
 .wh-chart-meta-part {
     display: inline-block;
+    /* Room for the dot beside a part as wide as the caption. */
+    max-width: calc(100% - 1em);
+    white-space: normal;
     overflow-wrap: anywhere;
 }
 

@@ -43,7 +43,7 @@ const REFRESHED = '2026-12-17T06:00:00Z';
 const REFRESHED_PART = 'refreshed 2026-12-17 06:00 UTC';
 const FAILED_AT = '2026-12-17T06:01:00Z';
 const FAILED_PART = 'last load failed 2026-12-17 06:01 UTC';
-const SEP = ' \u00b7 ';
+const SEP = '\u00a0\u00b7 '; // a no-break space: the dot stays with the part before it
 
 // One tile per case, with its whole expected caption as its parts.
 // `includeLastLoad` is false only for the case whose answer has no
@@ -237,7 +237,7 @@ test('issue1194 freeform', async ({ page }) => {
         return {
           text: meta ? meta.textContent : null,
           tile: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
-          parts: meta ? [...meta.children].map((p) => {
+          parts: meta ? [...meta.querySelectorAll('.wh-chart-meta-part')].map((p) => {
             const r = p.getBoundingClientRect();
             return {
               tag: p.tagName, text: p.textContent,
