@@ -112,9 +112,8 @@ class LoadSequencePostgresRepository:
                     now,
                 ),
             )
-            if (
-                actor
-            ):  # same cursor: the write and its audit row commit or roll back together
+            # same cursor: the write and its audit row commit or roll back together
+            if actor:
                 record_audit(cur, actor, "create", "load_sequences", new_id)
         return self.get_by_id(new_id)
 
