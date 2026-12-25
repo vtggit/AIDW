@@ -18,13 +18,17 @@ class DashboardItemService:
     def get_dashboard_item(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_dashboard_item(self, payload: DashboardItemCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_dashboard_item(
+        self, payload: DashboardItemCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_dashboard_item(
-        self, entity_id: str, payload: DashboardItemUpdate
+        self, entity_id: str, payload: DashboardItemUpdate, actor: str | None = None
     ) -> dict | None:
-        return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+        return self.repository.update(
+            entity_id, payload.model_dump(exclude_unset=True), actor=actor
+        )
 
-    def delete_dashboard_item(self, entity_id: str) -> bool:
-        return self.repository.delete(entity_id)
+    def delete_dashboard_item(self, entity_id: str, actor: str | None = None) -> bool:
+        return self.repository.delete(entity_id, actor=actor)
