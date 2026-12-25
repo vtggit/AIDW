@@ -142,14 +142,11 @@ const CHIP_ORDER = ['all', 'contact', 'direct_identifier', 'financial', 'health'
 test.setTimeout(240 * 1000); // 300-row DOM, several document loads
 
 test('issue781 freeform', async ({ page }) => {
-  // Mock every /api/** request BEFORE the page boots. The web fonts are
-  // aborted too, so the proof needs no external network at all.
+  // Mock every /api/** request BEFORE the page boots.
   let flags = makeFlags();
   let piiListRequests = 0;
   const requests = []; // every /api request: { method, path, auth, body }
   const responses = []; // every mocked /api response: { method, path, status, body }
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
   await page.route('**/api/**', (route) => {
     const url = route.request().url();
     const path = new URL(url).pathname;

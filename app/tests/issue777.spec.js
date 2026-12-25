@@ -97,13 +97,10 @@ function makeRows() {
 test.setTimeout(180 * 1000); // 300-row DOM, four document loads
 
 test('issue777 freeform', async ({ page }) => {
-  // Mock every /api/** request BEFORE the page boots. The web fonts are
-  // aborted too, so the proof needs no external network at all.
+  // Mock every /api/** request BEFORE the page boots.
   let rows = makeRows();
   let listRequests = 0;
   const mutationRequests = [];
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
   await page.route('**/api/**', (route) => {
     const url = route.request().url();
     const path = new URL(url).pathname;

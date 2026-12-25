@@ -143,10 +143,6 @@ async function installRoutes(page) {
     const responses = [];  // every mocked /api response: { method, path, status, body }
     let piiListRequests = 0;
 
-    // The web fonts are aborted too, so the proof needs no external network.
-    await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-    await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
-
     const record = (request) => {
         let body = null;
         const raw = request.postData();

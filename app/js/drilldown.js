@@ -286,8 +286,10 @@ const Drilldown = {
     if (typeof Charts !== 'undefined' && typeof Charts.caption === 'function') {
       const parts = Charts.caption(d);
       html += `<p class="dd-provenance">${parts
-        .map((p) => `<span class="dd-prov-part${p.length > 32 ? ' dd-prov-flows' : ''}">${this._esc(p)}</span>`)
-        .join(' \u00b7 ')}</p>`;
+        .map((p, i) => '<span class="dd-prov-group">'
+          + `<span class="dd-prov-part${p.length > 32 ? ' dd-prov-flows' : ''}">${this._esc(p)}</span>`
+          + `${i < parts.length - 1 ? '\u00a0\u00b7' : ''}</span>`)
+        .join(' ')}</p>`;
     } else if (d.source === 'landed') {
       html += `<p class="dd-provenance">${this._esc(this._fmt(d.total_rows))} rows · refreshed ${this._esc(d.refreshed_at)}</p>`;
     } else {

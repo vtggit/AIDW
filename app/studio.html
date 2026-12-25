@@ -19,9 +19,10 @@
     <link rel="stylesheet" href="css/sources.css">
     <link rel="stylesheet" href="css/wizard.css">
     <link rel="stylesheet" href="css/feed_keys.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Loaded with the page, so its text is drawn in its own typeface from the start. -->
+    <link rel="preload" href="fonts/ibm-plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="fonts/ibm-plex-mono-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/fonts.css">
     <style>
         /* Data retention panel: styles live in css/retention.css (issue #800). */
         /* Ingestion panel: styles live in css/ingestion.css (issue #808). */

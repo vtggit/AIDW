@@ -57,6 +57,9 @@ the full terms; the summary below does not replace them.
 This is a **proprietary** license, **not** an open-source license. All rights are reserved by
 Virtual Technology Group LLC.
 
+The typefaces in `app/fonts/` are IBM Plex, copyright IBM Corp., under the SIL Open Font License
+1.1 ([app/fonts/OFL.txt](app/fonts/OFL.txt)); the License above does not cover them.
+
 > Note on forks: GitHub lets users fork a public repository, and the License permits that only to
 > the extent the hosting platform's terms require it. A fork grants no further rights: the License
 > still does not permit redistribution or modification.

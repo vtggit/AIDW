@@ -209,8 +209,6 @@ test('issue1195 freeform', async ({ page }) => {
   page.on('pageerror', (err) => pageErrors.push(String(err)));
 
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
 
   await page.addInitScript(() => sessionStorage.setItem('aicrm_oidc_state', 'ca-boot'));
 
@@ -261,7 +259,8 @@ test('issue1195 freeform', async ({ page }) => {
       const parts = [];
       const separators = [];
       let prev = null;
-      for (const node of [...root.childNodes]) {
+      // Each part stands in one group with the dot behind it.
+      for (const node of [...root.childNodes].flatMap((group) => [...group.childNodes])) {
         if (node.nodeType === 1) {
           parts.push({
             tag: node.tagName,
@@ -331,6 +330,32 @@ test('issue1195 freeform', async ({ page }) => {
     }
   };
 
+  // Whatever the font and however wide the caption is: a line may
+  // break behind a dot, never before one.
+  const dotsAtLineStart = (selector) => page.evaluate((selector) => {
+    const root = document.querySelector(selector);
+    const width = root.style.width;
+    const found = [];
+    for (let px = 160; px <= 480; px += 1) {
+      root.style.width = px + 'px';
+      for (const group of root.children) {
+        const [part, dot] = group.childNodes;
+        if (!dot) continue;
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        const lastLine = [...range.getClientRects()].pop();
+        const at = dot.textContent.indexOf('\u00b7');
+        range.setStart(dot, at);
+        range.setEnd(dot, at + 1);
+        if (range.getBoundingClientRect().top > lastLine.bottom - 3) {
+          found.push(px + ' px: before the dot behind ' + part.textContent);
+        }
+      }
+    }
+    root.style.width = width;
+    return found;
+  }, selector);
+
   const checkPane = async () => {
     await tile('item-1195-six-null').locator('.wh-title').click();
     await expect(page.locator('#drilldown'), 'the detail pane opens').toBeVisible();
@@ -338,6 +363,10 @@ test('issue1195 freeform', async ({ page }) => {
     await expect(paneCaption, 'the pane shows the six-currencies caption')
       .toHaveText(CAPTIONS['item-1195-six-null']);
     const info = await inspect('#drilldown-body .dd-provenance', '#drilldown');
+    expect(await dotsAtLineStart('#drilldown-body .dd-provenance'),
+      'detail pane: no line starts with a dot').toEqual([]);
+    expect(await dotsAtLineStart('[data-id="item-1195-six-null"] [data-testid="chart-meta"]'),
+      'tile: no line starts with a dot').toEqual([]);
     checkCaption(info, CAPTIONS['item-1195-six-null'], 'dd-prov-flows', 'detail pane');
     const currencyPart = info.parts[1];
     expect(currencyPart.text, 'the pane currency part').toBe(

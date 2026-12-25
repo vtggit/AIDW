@@ -183,10 +183,6 @@ test('issue1058 freeform', async ({ page }) => {
 
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  // The web fonts are aborted: the proof needs no external network.
-  await page.route('**/fonts.googleapis.com/**', (route) => route.abort());
-  await page.route('**/fonts.gstatic.com/**', (route) => route.abort());
-
   // The production boot: the tab's pending-login state is stored before
   // every document load, so the token in the hash is judged against it.
   await page.addInitScript((state) => {
