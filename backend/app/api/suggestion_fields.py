@@ -40,10 +40,10 @@ def list_suggestion_fields(
 )
 def create_suggestion_field(
     payload: SuggestionFieldCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SuggestionFieldService = Depends(get_service),
 ):
-    return service.create_suggestion_field(payload)
+    return service.create_suggestion_field(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=SuggestionFieldResponse)
@@ -65,10 +65,12 @@ def get_suggestion_field(
 def update_suggestion_field(
     entity_id: str,
     payload: SuggestionFieldUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SuggestionFieldService = Depends(get_service),
 ):
-    entity = service.update_suggestion_field(entity_id, payload)
+    entity = service.update_suggestion_field(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -80,10 +82,10 @@ def update_suggestion_field(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_suggestion_field(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SuggestionFieldService = Depends(get_service),
 ):
-    if not service.delete_suggestion_field(entity_id):
+    if not service.delete_suggestion_field(entity_id, actor=user.username or user.sub):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"SuggestionField '{entity_id}' not found.",
