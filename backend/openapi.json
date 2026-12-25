@@ -13859,20 +13859,24 @@
         "properties": {
           "flow_key": {
             "type": "string",
+            "maxLength": 255,
             "title": "Flow Key"
           },
           "source_step": {
             "type": "string",
+            "maxLength": 255,
             "title": "Source Step"
           },
           "target_step": {
             "type": "string",
+            "maxLength": 255,
             "title": "Target Step"
           },
           "condition_expression": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -17790,12 +17794,14 @@
         "properties": {
           "step_key": {
             "type": "string",
+            "maxLength": 255,
             "title": "Step Key"
           },
           "name": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -17809,12 +17815,14 @@
           },
           "step_type": {
             "type": "string",
+            "maxLength": 255,
             "title": "Step Type"
           },
           "service_impl": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -17826,9 +17834,11 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 255
                 },
-                "type": "array"
+                "type": "array",
+                "maxItems": 32
               },
               {
                 "type": "null"
@@ -17839,7 +17849,8 @@
           "form_key": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 255
               },
               {
                 "type": "null"
@@ -18578,6 +18589,7 @@
               "$ref": "#/components/schemas/StepDelta"
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Add Steps"
           },
           "add_flows": {
@@ -18585,20 +18597,25 @@
               "$ref": "#/components/schemas/FlowDelta"
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Add Flows"
           },
           "remove_step_keys": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 255
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Remove Step Keys"
           },
           "remove_flow_keys": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 255
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Remove Flow Keys"
           }
         },
