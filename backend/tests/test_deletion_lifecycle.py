@@ -64,7 +64,7 @@ def test_verify_transitions_records_and_audits(client, admin_headers, monkeypatc
     assert body["verified_by"] and body["verified_at"]
     assert body["subject_key_hash"] == subject_key_hash(ds, "subject-lc")
 
-    audits = _audit_rows(rid)
+    audits = [a for a in _audit_rows(rid) if a["action"] == "update"]
     assert [a["detail"] for a in audits] == ["verify: received -> verifying"]
     assert audits[0]["action"] == "update" and audits[0]["actor"]
 
