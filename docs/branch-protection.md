@@ -17,6 +17,10 @@ in GitHub, as described below, is a separate switch for the repository owner.
 - **`CodeAgent contract gate`**: the per-push gate job. It first runs the gate scripts' own
   tests (`tests/ca_gate/`); a failure there fails the job, because a broken gate's verdict
   means nothing.
+  On a pull request that changes the frontend it also runs every page test (`app/tests/`),
+  and a page test the pull request newly breaks fails the job, whatever tests prove the pull
+  request itself. A test that was red on `main` already, or that passes when it is run again,
+  is named in the job's summary and does not fail it.
 - **`codeagent-contract-revalidate`**: the daily re-validation check
   (`.github/workflows/codeagent-gate-revalidate.yml`), so a governance veto raised after a
   pull request's last push still shows on it once the schedule re-runs.
