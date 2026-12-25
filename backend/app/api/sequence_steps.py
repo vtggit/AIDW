@@ -40,10 +40,10 @@ def list_sequence_steps(
 )
 def create_sequence_step(
     payload: SequenceStepCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SequenceStepService = Depends(get_service),
 ):
-    return service.create_sequence_step(payload)
+    return service.create_sequence_step(payload, actor=user.username or user.sub)
 
 
 @router.get("/{entity_id}", response_model=SequenceStepResponse)
@@ -65,10 +65,12 @@ def get_sequence_step(
 def update_sequence_step(
     entity_id: str,
     payload: SequenceStepUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SequenceStepService = Depends(get_service),
 ):
-    entity = service.update_sequence_step(entity_id, payload)
+    entity = service.update_sequence_step(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -80,10 +82,10 @@ def update_sequence_step(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_sequence_step(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: SequenceStepService = Depends(get_service),
 ):
-    if not service.delete_sequence_step(entity_id):
+    if not service.delete_sequence_step(entity_id, actor=user.username or user.sub):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"SequenceStep '{entity_id}' not found.",
