@@ -29,6 +29,7 @@ not exist, ChartEditError when no dataset resolves.
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from app.audit.recorder import record_audit
 from app.db.connection import get_cursor
 from app.discovery.links import links_from
 from app.repositories.dashboard_items_postgres_repository import (
@@ -257,6 +258,7 @@ def set_chart(
     group_by_field_id: str | None = None,
     title: str | None = None,
     group_by_link_id: str | None = None,
+    actor: str | None = None,
 ) -> dict:
     """Rewrite the tile's chart and return the tile as the repository reads it.
 
@@ -266,7 +268,9 @@ def set_chart(
     dataset, and the grouping against the linked dataset when a link is
     given, for membership, active PII flags and (for the measure) a number
     kind, and a change that leaves no field on a tile that would then find
-    no dataset is refused. Nothing else of the tile changes. Raises
+    no dataset is refused. When an actor is given, an `update` audit row for
+    the tile, with detail `chart`, is written on the same cursor, so it
+    commits or rolls back with the change. Nothing else of the tile changes. Raises
     LookupError when the tile does not exist and ChartEditError, with the
     refusal's message, when it refuses; a refused change stores nothing.
     """
@@ -453,6 +457,11 @@ def set_chart(
                 "UPDATE dashboard_items SET item_type = %s, aggregation = %s, "
                 "updated_at = %s WHERE id = %s",
                 (new_type, aggregation, now, item_id),
+            )
+
+        if actor is not None:
+            record_audit(
+                cur, actor, "update", "dashboard_items", item_id, detail="chart"
             )
 
     return DashboardItemPostgresRepository().get_by_id(item_id)
