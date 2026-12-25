@@ -68,10 +68,10 @@ def list_load_sequences(
 )
 def create_load_sequence(
     payload: LoadSequenceCreate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: LoadSequenceService = Depends(get_service),
 ):
-    return service.create_load_sequence(payload)
+    return service.create_load_sequence(payload, actor=user.username or user.sub)
 
 
 @router.get("/due", response_model=list[DueLoadSequenceResponse])
@@ -150,10 +150,12 @@ def get_load_sequence(
 def update_load_sequence(
     entity_id: str,
     payload: LoadSequenceUpdate,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: LoadSequenceService = Depends(get_service),
 ):
-    entity = service.update_load_sequence(entity_id, payload)
+    entity = service.update_load_sequence(
+        entity_id, payload, actor=user.username or user.sub
+    )
     if entity is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -165,10 +167,10 @@ def update_load_sequence(
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_load_sequence(
     entity_id: str,
-    _user: AuthUser = Depends(require_role(ROLE_ADMIN)),
+    user: AuthUser = Depends(require_role(ROLE_ADMIN)),
     service: LoadSequenceService = Depends(get_service),
 ):
-    if not service.delete_load_sequence(entity_id):
+    if not service.delete_load_sequence(entity_id, actor=user.username or user.sub):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"LoadSequence '{entity_id}' not found.",
