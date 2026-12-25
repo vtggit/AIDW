@@ -21,13 +21,22 @@ class DashboardItemFieldService:
     def get_dashboard_item_field(self, entity_id: str) -> dict | None:
         return self.repository.get_by_id(entity_id)
 
-    def create_dashboard_item_field(self, payload: DashboardItemFieldCreate) -> dict:
-        return self.repository.create(payload.model_dump())
+    def create_dashboard_item_field(
+        self, payload: DashboardItemFieldCreate, actor: str | None = None
+    ) -> dict:
+        return self.repository.create(payload.model_dump(), actor=actor)
 
     def update_dashboard_item_field(
-        self, entity_id: str, payload: DashboardItemFieldUpdate
+        self,
+        entity_id: str,
+        payload: DashboardItemFieldUpdate,
+        actor: str | None = None,
     ) -> dict | None:
-        return self.repository.update(entity_id, payload.model_dump(exclude_unset=True))
+        return self.repository.update(
+            entity_id, payload.model_dump(exclude_unset=True), actor=actor
+        )
 
-    def delete_dashboard_item_field(self, entity_id: str) -> bool:
-        return self.repository.delete(entity_id)
+    def delete_dashboard_item_field(
+        self, entity_id: str, actor: str | None = None
+    ) -> bool:
+        return self.repository.delete(entity_id, actor=actor)
