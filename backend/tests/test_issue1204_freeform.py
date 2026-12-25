@@ -120,7 +120,8 @@ def test_issue1204_freeform(client, admin_headers, user_headers, monkeypatch):
     assert all(s["label"] is None for s in first)
     assert _get_steps(client, admin_headers, sequence_id) == first
     assert _audit_rows(sequence_id) == [
-        ("update", "admin", "steps: PipeAlpha, PipeBeta")
+        ("create", "admin", None),
+        ("update", "admin", "steps: PipeAlpha, PipeBeta"),
     ]
 
     # The other sequence gets a step of its own, for the cross-sequence refusal.
